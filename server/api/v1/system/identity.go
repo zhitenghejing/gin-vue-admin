@@ -78,6 +78,16 @@ func (*IdentityApi) IdentityOptions(c *gin.Context) {
 // @Failure 503 {object} response.Response
 // @Router /admin/auth/login [get]
 func (*IdentityApi) IdentityLogin(c *gin.Context) {
+	// A LAN/loopback entry must switch origins before issuing the browser-bound
+	// state cookie, since OAuth returns to the configured HTTPS callback origin.
+	cfg := global.GVA_CONFIG.Identity
+	callback, parseErr := url.Parse(cfg.RedirectURL)
+	if cfg.Enabled && parseErr == nil && callback.User == nil && callback.Host != "" && callback.Host != c.Request.Host && callback.RawQuery == "" && callback.Fragment == "" && strings.HasSuffix(callback.Path, "/callback") && (callback.Scheme == "https" || callback.Scheme == "http" && cfg.AllowsHTTPHost(callback.Hostname())) {
+		callback.Path = strings.TrimSuffix(callback.Path, "/callback") + "/login"
+		c.Header("Cache-Control", "no-store")
+		c.Redirect(http.StatusFound, callback.String())
+		return
+	}
 	r, err := identityService.Runtime()
 	if err != nil {
 		identityFailure(c, err)

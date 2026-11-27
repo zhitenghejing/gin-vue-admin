@@ -9,10 +9,11 @@
 - 验证结果：历史真实 OIDC、账号创建/停用/归档、平台与 Keycloak 主动退出均通过；最新主分支已修复旧测试基线，rebase 后完整 make verify-all 通过。
 - 当前部署：共享 Keycloak 状态独立于 checkout，保留原数据卷和用户、切换前离线备份；当前 preview 使用独立 SQLite、专属 Client、签名/加密密钥及 `gva-dev2.zhiteng.win`/30411。原 18081 同源方案归档，其他 preview 和主平台不接管。
 - 共享边界：共享 realm/身份账号与目录客户端；每个 preview 的本地身份映射、业务角色、Cookie、OIDC Client 和平台会话独立。stop/destroy 不调用共享 Compose 或认证隧道。
-- 本次验收：make verify-all 全部通过（设施 25、Go 135、embed 23，含 vet/race）；真实 HTTPS OIDC/PKCE、刷新/退出和旧入口拒绝通过。双 preview 同一 subject 分别建档、最小权限、重复登录复用、跨库 token 拒绝、销毁临时实例不影响主 preview/共享 issuer、Keycloak 经 LAN 网关签名退出通知均通过。
+- 本次验收：make verify-all 全部通过（设施 25、Go 136、embed 23，含 vet/race）；真实 HTTPS OIDC/PKCE、刷新/退出和旧入口拒绝通过。双 preview 同一 subject 分别建档、最小权限、重复登录复用、跨库 token 拒绝、销毁临时实例不影响主 preview/共享 issuer、Keycloak 经 LAN 网关签名退出通知均通过。
 - 验收账号：独立 `gva-preview-check` 仅取得最小权限；不依赖已失配的旧 dev-admin 测试密码，不重置原账户密码。已有 `test_user01` 已确认保留且启用。旧 18081/18888 手工进程已停止，8888 主平台及其他 worktree 保持运行。
 - 开发机网络：域名出站转发可复现 TLS EOF，公开 IPv4 目标连接正常；清理 DNS 缓存未稳定修复。增加独立、白名单、回环 CONNECT relay，按公开 DoH TTL 解析，保留原 hostname 的 TLS 验证；只配置认证与 preview 探测，不修改系统全局路由/hosts。验收遇到 I/O 丢失会开启新登录事务，不重放授权码或刷新凭据。
 - 验证边界：无可用 Agent 浏览器，未做人工页面验收；微信、生产数据库/高可用和正式常驻平台切换仍未实施。
+- LAN 登录：局域网地址发起登录时先跳转到已配置的规范平台 origin，再签发事务 Cookie，防止 HTTPS 回调缺少绑定 Cookie。目标固定来自服务端配置，不沿用请求 Host 或查询参数。
 - 操作与限制：[本地实施说明](../../../../deploy/keycloak/README.md)。
 - 新 preview 接入及运维：[共享身份运行手册](../../../../deploy/keycloak/SHARED.md)。
 - 后续：确认本地验收后再切换正式运行配置；微信适配与机器身份为后续范围。

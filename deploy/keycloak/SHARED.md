@@ -2,7 +2,7 @@
 
 共享认证入口为 <https://gva-auth.zhiteng.win>，issuer 为 `https://gva-auth.zhiteng.win/realms/gva-local`。管理台 <https://gva-auth.zhiteng.win/admin/> 使用 `bootstrap-admin`，平台既有测试管理员为 `dev-admin`。既有 `test_user01` 等用户保留在同一个 realm，密码以 Keycloak 当前设置为准。
 
-当前 identity worktree 的预览入口为 <https://gva-dev2.zhiteng.win>，LAN 网关为 `http://192.168.0.152:30411`。浏览器从 HTTPS 入口发起登录，回调、刷新 Cookie 和退出返回也固定在该 HTTPS origin。LAN 地址可检查页面和 API 连通性；账号登录应统一使用 HTTPS 入口，避免跨 origin 丢失登录状态。地址没有预设到期时间，有效期取决于服务持续运行；以 `make preview-status` 的实际结果为准。另一 worktree 的 `gva-dev1` 和端口 30410 独立保留。
+当前 identity worktree 的预览入口为 <https://gva-dev2.zhiteng.win>，LAN 网关为 `http://192.168.0.152:30411`。LAN 页面点击登录会先跳转到规范 HTTPS 平台入口，再创建浏览器事务 Cookie；OAuth 回调、刷新 Cookie 和退出返回也固定在该 HTTPS origin，避免跨 origin 丢失登录状态。地址没有预设到期时间，有效期取决于服务持续运行；以 `make preview-status` 的实际结果为准。另一 worktree 的 `gva-dev1` 和端口 30410 独立保留。
 
 ## 生命周期与数据
 

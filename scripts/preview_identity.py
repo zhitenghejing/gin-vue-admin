@@ -74,10 +74,10 @@ class LoginForm(HTMLParser):
             self.action = attrs.get('action')
 
 
-def login(origin, issuer, username, password, https_proxy=None):
+def login(origin, issuer, username, password, https_proxy=None, start_origin=None):
     for attempt in range(3):
         try:
-            return login_once(origin, issuer, username, password, https_proxy)
+            return login_once(origin, issuer, username, password, https_proxy, start_origin)
         except OSError:
             if attempt == 2:
                 raise
@@ -86,9 +86,9 @@ def login(origin, issuer, username, password, https_proxy=None):
             time.sleep(0.2)
 
 
-def login_once(origin, issuer, username, password, https_proxy=None):
+def login_once(origin, issuer, username, password, https_proxy=None, start_origin=None):
     opener = browser(https_proxy)
-    page = fetch(opener, origin + '/api/admin/auth/login')
+    page = fetch(opener, (start_origin or origin) + '/api/admin/auth/login')
     action = LoginForm(page).action
     if not action or urllib.parse.urlsplit(action)[:2] != urllib.parse.urlsplit(issuer)[:2]:
         raise RuntimeError('expected a login form from the configured Keycloak origin')

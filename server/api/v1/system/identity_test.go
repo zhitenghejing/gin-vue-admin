@@ -34,3 +34,17 @@ func TestIdentityOriginAndCookies(t *testing.T) {
 	require.Equal(t, http.SameSiteLaxMode, cookies[0].SameSite)
 	require.Equal(t, "no-store", recorder.Header().Get("Cache-Control"))
 }
+
+func TestIdentityLANLoginStartsOnCanonicalHTTPSOrigin(t *testing.T) {
+	previous := global.GVA_CONFIG.Identity
+	t.Cleanup(func() { global.GVA_CONFIG.Identity = previous })
+	global.GVA_CONFIG.Identity.Enabled = true
+	global.GVA_CONFIG.Identity.RedirectURL = "https://preview.example/api/admin/auth/callback"
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodGet, "http://192.168.0.152:30411/admin/auth/login?untrusted=value", nil)
+	new(IdentityApi).IdentityLogin(c)
+	require.Equal(t, http.StatusFound, recorder.Code)
+	require.Equal(t, "https://preview.example/api/admin/auth/login", recorder.Header().Get("Location"))
+	require.Empty(t, recorder.Result().Cookies(), "the transaction cookie must be issued on the canonical origin")
+}

@@ -97,7 +97,9 @@ def main():
                       'firstName': 'Preview', 'lastName': 'Fixture', 'email': username + '@example.invalid',
                       'credentials': [{'type': 'password', 'value': password, 'temporary': False}]}, expected=201)
         subject = kc('/users?' + urllib.parse.urlencode({'username': username, 'exact': 'true'}))[0]['id']
-        _, first = identity.login(origin, issuer, username, password, https_proxy)
+        network = json.loads((primary_home / 'network.json').read_text())
+        lan_origin = f'http://{network["host"]}:{network["port"]}'
+        _, first = identity.login(origin, issuer, username, password, https_proxy, start_origin=lan_origin)
         _, second = identity.login(secondary_origin, issuer, username, password, https_proxy)
         for value in (first, second):
             assert value['user']['authorityId'] == 999001, 'first-login privilege escalation'
@@ -130,7 +132,7 @@ def main():
             if time.monotonic() >= deadline:
                 raise RuntimeError('shared Keycloak logout did not revoke the primary session')
             time.sleep(0.1)
-        print('PASS: same Keycloak subject in two isolated preview databases; JIT/minimal role/repeat login; '
+        print('PASS: LAN entry canonicalizes before OIDC; same Keycloak subject in two isolated preview databases; JIT/minimal role/repeat login; '
               'cross-preview token rejection; secondary destroy preserves primary login and shared issuer; '
               'real Keycloak backchannel logout through the owned LAN gateway.')
     finally:
