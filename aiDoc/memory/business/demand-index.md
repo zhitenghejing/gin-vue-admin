@@ -2,7 +2,7 @@
 
 ## Active
 
-暂无。
+- [Keycloak 集中身份管理](active/keycloak-identity.md)：本地 Compose、后台统一身份与首次登录自动映射。
 
 ## Done
 

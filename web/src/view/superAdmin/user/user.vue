@@ -125,9 +125,11 @@
               type="primary"
               link
               icon="magic-stick"
+              v-if="!userStore.identityMode"
               @click="resetPasswordFunc(scope.row)"
               >重置密码</el-button
             >
+            <el-button v-if="userStore.identityMode" type="primary" link @click="bindUserIdentity(scope.row)">绑定身份</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -261,6 +263,8 @@
   import { getAuthorityList } from '@/api/authority'
   import CustomPic from '@/components/customPic/index.vue'
   import WarningBar from '@/components/warningBar/warningBar.vue'
+  import { useUserStore } from '@/pinia/modules/user'
+  import { bindIdentity } from '@/api/identity'
   import { setUserInfo, resetPassword } from '@/api/user.js'
 
   import { nextTick, ref, watch } from 'vue'
@@ -274,6 +278,18 @@
   })
 
   const appStore = useAppStore()
+  const userStore = useUserStore()
+  const bindUserIdentity = async (row) => {
+    try {
+      const { value } = await ElMessageBox.prompt(
+        `为 ${row.userName} 绑定身份中心用户 ID。请确认用户身份，绑定后不能在此替换。`,
+        '绑定统一身份',
+        { inputPlaceholder: 'Keycloak 用户 ID（subject）', inputValidator: (value) => Boolean(value?.trim()) || '请输入用户 ID' }
+      )
+      const res = await bindIdentity({ userId: row.ID, subject: value.trim() })
+      if (res.code === 0) ElMessage.success('身份绑定成功')
+    } catch { /* Cancel and request errors are handled by the shared request client. */ }
+  }
 
   const searchInfo = ref({
     username: '',
@@ -470,7 +486,7 @@
   }
 
   const deleteUserFunc = async (row) => {
-    ElMessageBox.confirm('确定要删除吗?', '提示', {
+    ElMessageBox.confirm(userStore.identityMode ? '删除后台用户将停用其统一身份，并撤销关联的平台登录态，是否继续？' : '确定要删除吗?', '提示', {
       confirmButtonText: '确定',
       cancelButtonText: '取消',
       type: 'warning'
@@ -501,7 +517,7 @@
     ],
     password: [
       { required: true, message: '请输入用户密码', trigger: 'blur' },
-      { min: 6, message: '最低6位字符', trigger: 'blur' }
+      { min: userStore.identityMode ? 8 : 6, message: userStore.identityMode ? '最低8位字符' : '最低6位字符', trigger: 'blur' }
     ],
     nickName: [{ required: true, message: '请输入用户昵称', trigger: 'blur' }],
     phone: [

@@ -1,5 +1,9 @@
 <template>
   <div class="profile-container">
+    <el-alert v-if="userStore.identityMode" type="info" :closable="false" class="mb-4">
+      身份资料和密码由统一身份中心管理。
+      <el-link :href="userStore.identityAccountURL" target="_blank" rel="noopener noreferrer" type="primary">前往身份中心</el-link>
+    </el-alert>
     <!-- 顶部个人信息卡片 -->
     <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-sm mb-8">
       <!-- 顶部背景图 -->
@@ -32,6 +36,7 @@
                   >
                     {{ userStore.userInfo.nickName }}
                     <el-icon
+                      v-if="!userStore.identityMode"
                       class="cursor-pointer text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors duration-200"
                       @click="openEdit"
                     >
@@ -116,6 +121,7 @@
                 link
                 type="primary"
                 class="ml-auto"
+                v-if="!userStore.identityMode"
                 @click="changeEmailFlag = true"
               >
                 修改
@@ -131,6 +137,7 @@
                 link
                 type="primary"
                 class="ml-auto"
+                v-if="!userStore.identityMode"
                 @click="showPassword = true"
               >
                 修改

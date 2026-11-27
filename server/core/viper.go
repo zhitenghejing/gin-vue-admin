@@ -40,6 +40,12 @@ func Viper() *viper.Viper {
 	}
 	configurePreview()
 
+	if global.GVA_CONFIG.Identity.Enabled {
+		if err := global.GVA_CONFIG.Identity.WithEnvironment().Validate(global.GVA_CONFIG.JWT.SigningKey); err != nil {
+			panic(err)
+		}
+	}
+
 	// root 适配性 根据root位置去找到对应迁移位置,保证root路径有效
 	global.GVA_CONFIG.AutoCode.Root, _ = filepath.Abs("..")
 	return v

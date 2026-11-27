@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -56,13 +55,8 @@ func OperationRecord() gin.HandlerFunc {
 		claims, _ := utils.GetClaims(c)
 		if claims != nil && claims.BaseClaims.ID != 0 {
 			userId = int(claims.BaseClaims.ID)
-		} else {
-			id, err := strconv.Atoi(c.Request.Header.Get("x-user-id"))
-			if err != nil {
-				userId = 0
-			}
-			userId = id
 		}
+
 		record := system.SysOperationRecord{
 			Ip:     c.ClientIP(),
 			Method: c.Request.Method,
@@ -79,7 +73,14 @@ func OperationRecord() gin.HandlerFunc {
 			if len(body) > bufferSize {
 				record.Body = "[超出记录长度]"
 			} else {
-				record.Body = string(body)
+				var sanitized any
+				if json.Unmarshal(body, &sanitized) == nil {
+					redactIdentitySecrets(sanitized)
+					encoded, _ := json.Marshal(sanitized)
+					record.Body = string(encoded)
+				} else {
+					record.Body = "[无法解析的请求内容]"
+				}
 			}
 		}
 
@@ -126,4 +127,23 @@ type responseBodyWriter struct {
 func (r responseBodyWriter) Write(b []byte) (int, error) {
 	r.body.Write(b)
 	return r.ResponseWriter.Write(b)
+}
+
+// Credential fields are never persisted to operation history.
+func redactIdentitySecrets(value any) {
+	switch v := value.(type) {
+	case map[string]any:
+		for key, child := range v {
+			lower := strings.ToLower(key)
+			if strings.Contains(lower, "password") || strings.Contains(lower, "token") || strings.Contains(lower, "secret") || lower == "code" {
+				v[key] = "[已隐藏]"
+			} else {
+				redactIdentitySecrets(child)
+			}
+		}
+	case []any:
+		for _, child := range v {
+			redactIdentitySecrets(child)
+		}
+	}
 }

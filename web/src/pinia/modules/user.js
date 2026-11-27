@@ -1,3 +1,4 @@
+import { getIdentityOptions, refreshIdentity, logoutIdentity } from '@/api/identity'
 import { login, getUserInfo } from '@/api/user'
 import { jsonInBlacklist } from '@/api/jwt'
 import router from '@/router/index'
@@ -20,9 +21,14 @@ export const useUserStore = defineStore('user', () => {
     headerImg: '',
     authority: {}
   })
-  const token = useStorage('token', '')
+  const legacyToken = useStorage('token', '')
+  const token = ref('')
+  const identityMode = ref(false)
+  const identityAccountURL = ref('')
+  let identityInitialization
+  let refreshFlight
   const xToken = useCookies()
-  const currentToken = computed(() => token.value || xToken.get('x-token') || '')
+  const currentToken = computed(() => identityMode.value ? token.value : legacyToken.value || xToken.get('x-token') || '')
 
   const setUserInfo = (val) => {
     userInfo.value = val
@@ -36,8 +42,11 @@ export const useUserStore = defineStore('user', () => {
   }
 
   const setToken = (val) => {
-    token.value = val
-    xToken.value = val
+    if (identityMode.value) {
+      token.value = val
+    } else {
+      legacyToken.value = val
+    }
   }
 
   const NeedInit = async () => {
@@ -50,6 +59,58 @@ export const useUserStore = defineStore('user', () => {
       ...userInfo.value,
       ...value
     }
+  }
+  const RefreshIdentity = () => {
+    if (!refreshFlight) {
+      const refresh = async () => {
+        let res
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            res = await refreshIdentity()
+            break
+          } catch (error) {
+            if (error.response?.status !== 409 || attempt === 2) throw error
+            await new Promise((resolve) => setTimeout(resolve, 500))
+          }
+        }
+        if (res.code !== 0) throw new Error('统一登录刷新失败')
+        setToken(res.data.token)
+        setUserInfo(res.data.user)
+        return res
+      }
+      // Serialize cookie rotation across tabs where Web Locks is available.
+      refreshFlight = (navigator.locks
+        ? navigator.locks.request('gva-identity-refresh', refresh)
+        : refresh()).finally(() => { refreshFlight = null })
+    }
+    return refreshFlight
+  }
+  const InitializeIdentity = () => {
+    if (!identityInitialization) {
+      identityInitialization = (async () => {
+        const res = await getIdentityOptions()
+        if (res.code !== 0) throw new Error('无法读取登录方式')
+        identityMode.value = res.data.enabled
+        identityAccountURL.value = res.data.accountUrl
+        if (identityMode.value) {
+          legacyToken.value = ''
+          xToken.remove('x-token')
+          try { await RefreshIdentity() } catch { token.value = '' }
+        }
+      })().catch((error) => { identityInitialization = null; throw error })
+    }
+    return identityInitialization
+  }
+  const CompleteIdentityLogin = async () => {
+    await InitializeIdentity()
+    if (!identityMode.value) throw new Error('统一身份认证未启用')
+    if (!token.value) await RefreshIdentity()
+    const routerStore = useRouterStore()
+    await routerStore.SetAsyncRouter()
+    routerStore.asyncRouters.forEach((route) => router.addRoute(route))
+    const target = userInfo.value.authority?.defaultRouter
+    if (!target || !router.hasRoute(target)) throw new Error('未配置可访问首页')
+    await router.replace({ name: target })
   }
   /* 获取用户信息*/
   const GetUserInfo = async () => {
@@ -111,6 +172,18 @@ export const useUserStore = defineStore('user', () => {
   }
   /* 登出*/
   const LoginOut = async () => {
+    if (identityMode.value) {
+      let logoutUrl
+      try {
+        const res = await logoutIdentity()
+        if (res.code === 0) logoutUrl = res.data.logoutUrl
+      } finally {
+        await ClearStorage()
+        if (logoutUrl) window.location.assign(logoutUrl)
+        else await router.replace({ name: 'Login' })
+      }
+      return
+    }
     const res = await jsonInBlacklist()
 
     // 登出失败
@@ -127,8 +200,9 @@ export const useUserStore = defineStore('user', () => {
   /* 清理数据 */
   const ClearStorage = async () => {
     token.value = ''
+    legacyToken.value = ''
     // 使用remove方法正确删除cookie
-    xToken.remove()
+    xToken.remove('x-token')
     sessionStorage.clear()
     // 清理所有相关的localStorage项
     localStorage.removeItem('originSetting')
@@ -141,6 +215,11 @@ export const useUserStore = defineStore('user', () => {
     NeedInit,
     ResetUserInfo,
     GetUserInfo,
+    identityMode,
+    identityAccountURL,
+    InitializeIdentity,
+    RefreshIdentity,
+    CompleteIdentityLogin,
     LoginIn,
     LoginOut,
     setToken,

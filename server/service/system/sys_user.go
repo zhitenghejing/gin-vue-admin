@@ -1,6 +1,7 @@
 package system
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"time"
@@ -26,6 +27,13 @@ type UserService struct{}
 var UserServiceApp = new(UserService)
 
 func (userService *UserService) Register(u system.SysUser) (userInter system.SysUser, err error) {
+	if identityEnabled() {
+		r, e := (&IdentityService{}).Runtime()
+		if e != nil {
+			return u, e
+		}
+		return r.CreateManagedAdmin(context.Background(), u)
+	}
 	var user system.SysUser
 	if !errors.Is(global.GVA_DB.Where("username = ?", u.Username).First(&user).Error, gorm.ErrRecordNotFound) { // 判断用户名是否注册
 		return userInter, errors.New("用户名已注册")
@@ -228,6 +236,13 @@ func (userService *UserService) SetUserAuthorities(adminAuthorityID, id uint, au
 //@return: err error
 
 func (userService *UserService) DeleteUser(id int) (err error) {
+	if identityEnabled() {
+		r, e := (&IdentityService{}).Runtime()
+		if e != nil {
+			return e
+		}
+		return r.DeleteManagedAdmin(context.Background(), uint(id))
+	}
 	return global.GVA_DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("id = ?", id).Delete(&system.SysUser{}).Error; err != nil {
 			return err
@@ -246,6 +261,13 @@ func (userService *UserService) DeleteUser(id int) (err error) {
 //@return: err error, user model.SysUser
 
 func (userService *UserService) SetUserInfo(req system.SysUser) error {
+	if identityEnabled() {
+		r, e := (&IdentityService{}).Runtime()
+		if e != nil {
+			return e
+		}
+		return r.UpdateManagedAdmin(context.Background(), req)
+	}
 	return global.GVA_DB.Model(&system.SysUser{}).
 		Select("updated_at", "nick_name", "header_img", "phone", "email", "enable").
 		Where("id=?", req.ID).
@@ -266,6 +288,19 @@ func (userService *UserService) SetUserInfo(req system.SysUser) error {
 //@return: err error, user model.SysUser
 
 func (userService *UserService) SetSelfInfo(req system.SysUser) error {
+	if identityEnabled() {
+		if req.NickName != "" || req.Email != "" || req.Enable != 0 {
+			return errors.New("身份资料请通过统一身份中心修改")
+		}
+		updates := map[string]any{}
+		if req.HeaderImg != "" {
+			updates["header_img"] = req.HeaderImg
+		}
+		if req.Phone != "" {
+			updates["phone"] = req.Phone
+		}
+		return global.GVA_DB.Model(&system.SysUser{}).Where("id = ?", req.ID).Updates(updates).Error
+	}
 	return global.GVA_DB.Model(&system.SysUser{}).
 		Where("id=?", req.ID).
 		Updates(req).Error

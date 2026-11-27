@@ -1,0 +1,21 @@
+name: gva-identity-local
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: [start-dev, --import-realm]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: bootstrap-admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:?Run setup.py first}
+      KC_HOSTNAME: http://${GVA_IDENTITY_HOST:-127.0.0.1}:18081/keycloak
+      KC_HTTP_ENABLED: 'true'
+      KC_HEALTH_ENABLED: 'true'
+    ports:
+      - '127.0.0.1:18080:8080'
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+    volumes:
+      - keycloak-data:/opt/keycloak/data
+      - ./.local/import:/opt/keycloak/data/import:ro
+    restart: unless-stopped
+volumes:
+  keycloak-data:

@@ -1,6 +1,7 @@
 package system
 
 type ServiceGroup struct {
+	IdentityService
 	JwtService
 	ApiService
 	MenuService

@@ -46,6 +46,13 @@ func RegisterTables() {
 		system.SysApi{},
 		system.SysIgnoreApi{},
 		system.SysUser{},
+		system.IdentityAccount{},
+		system.AuthSession{},
+		system.AuthRefreshGrant{},
+		system.OIDCLoginTransaction{},
+		system.OIDCLogoutEvent{},
+		system.IdentityRateBucket{},
+
 		system.SysBaseMenu{},
 		system.JwtBlacklist{},
 		system.SysAuthority{},

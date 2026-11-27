@@ -3,6 +3,7 @@ package system
 import "github.com/flipped-aurora/gin-vue-admin/server/service"
 
 type ApiGroup struct {
+	IdentityApi
 	DBApi
 	JwtApi
 	BaseApi
@@ -31,6 +32,7 @@ type ApiGroup struct {
 }
 
 var (
+	identityService          = service.ServiceGroupApp.SystemServiceGroup.IdentityService
 	apiService               = service.ServiceGroupApp.SystemServiceGroup.ApiService
 	jwtService               = service.ServiceGroupApp.SystemServiceGroup.JwtService
 	menuService              = service.ServiceGroupApp.SystemServiceGroup.MenuService

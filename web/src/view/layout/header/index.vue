@@ -129,7 +129,8 @@
     return device.value === 'mobile'
   })
   const toPerson = () => {
-    router.push({ name: 'person' })
+    const name = router.hasRoute('person') ? 'person' : userStore.userInfo.authority?.defaultRouter
+    if (name && router.hasRoute(name)) router.push({ name })
   }
   const goLicensedDemo = () => {
     toDoc(DEMO_SITES.licensed.url)

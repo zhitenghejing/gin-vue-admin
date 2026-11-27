@@ -19,6 +19,299 @@ const docTemplate = `{
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
     "paths": {
+        "/admin/auth/backchannel-logout": {
+            "post": {
+                "consumes": [
+                    "application/x-www-form-urlencoded"
+                ],
+                "tags": [
+                    "Identity"
+                ],
+                "summary": "Keycloak 后端退出通知",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "签名的 OIDC Logout Token",
+                        "name": "logout_token",
+                        "in": "formData",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/auth/callback": {
+            "get": {
+                "tags": [
+                    "Identity"
+                ],
+                "summary": "Keycloak 登录回调，首次认证自动创建平台用户映射",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "登录事务 state",
+                        "name": "state",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "授权码",
+                        "name": "code",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "302": {
+                        "description": "设置刷新 Cookie 并返回配置的前端页面",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "未开通平台访问",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/auth/login": {
+            "get": {
+                "tags": [
+                    "Identity"
+                ],
+                "summary": "跳转 Keycloak 登录",
+                "responses": {
+                    "302": {
+                        "description": "重定向到 Keycloak；设置浏览器事务 Cookie",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/auth/logout": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "Identity"
+                ],
+                "summary": "退出后台并发起统一退出",
+                "responses": {
+                    "200": {
+                        "description": "data.logoutUrl 为 Keycloak 退出地址",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/auth/me": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "Identity"
+                ],
+                "summary": "当前后台用户",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/auth/options": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Identity"
+                ],
+                "summary": "获取登录方式",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/response.IdentityOptions"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/auth/refresh": {
+            "post": {
+                "tags": [
+                    "Identity"
+                ],
+                "summary": "后台刷新登录态",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "配置的前端 Origin",
+                        "name": "Origin",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/response.IdentityLogin"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/user/bindIdentity": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Identity"
+                ],
+                "summary": "将已有后台用户显式绑定到 Keycloak 身份",
+                "parameters": [
+                    {
+                        "description": "后台用户与 Keycloak subject",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/request.IdentityBinding"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/api/createApi": {
             "post": {
                 "security": [
@@ -6530,6 +6823,83 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "request.IdentityBinding": {
+            "type": "object",
+            "required": [
+                "subject",
+                "userId"
+            ],
+            "properties": {
+                "subject": {
+                    "type": "string",
+                    "maxLength": 191
+                },
+                "userId": {
+                    "type": "integer"
+                }
+            }
+        },
+        "response.IdentityOptions": {
+            "type": "object",
+            "properties": {
+                "accountUrl": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "loginUrl": {
+                    "type": "string"
+                }
+            }
+        },
+        "response.IdentityLogin": {
+            "type": "object",
+            "properties": {
+                "expiresAt": {
+                    "type": "integer"
+                },
+                "refreshToken": {
+                    "type": "string"
+                },
+                "token": {
+                    "type": "string"
+                },
+                "user": {}
+            }
+        },
+        "config.Identity": {
+            "type": "object",
+            "properties": {
+                "auto-provision": {"type": "boolean"},
+                "default-authority-id": {"type": "integer"},
+                "development-http-host": {"type": "string"},
+                "allow-loopback-http": {
+                    "type": "boolean"
+                },
+                "client-id": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "frontend-url": {
+                    "type": "string"
+                },
+                "issuer": {
+                    "type": "string"
+                },
+                "logout-redirect-url": {
+                    "type": "string"
+                },
+                "redirect-url": {
+                    "type": "string"
+                },
+                "service-client-id": {
+                    "type": "string"
+                }
+            }
+        },
         "common.JSONMap": {
             "type": "object",
             "additionalProperties": true
@@ -7156,6 +7526,7 @@ const docTemplate = `{
         "config.Server": {
             "type": "object",
             "properties": {
+                "identity": {"$ref": "#/definitions/config.Identity"},
                 "aliyun-oss": {
                     "$ref": "#/definitions/config.AliyunOSS"
                 },

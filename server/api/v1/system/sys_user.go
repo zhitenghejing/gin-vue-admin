@@ -25,6 +25,10 @@ import (
 // @Success  200   {object}  response.Response{data=systemRes.LoginResponse,msg=string}  "返回包括用户信息,token,过期时间"
 // @Router   /base/login [post]
 func (b *BaseApi) Login(c *gin.Context) {
+	if global.GVA_CONFIG.Identity.Enabled {
+		response.FailWithMessage("请通过统一身份中心登录或管理密码", c)
+		return
+	}
 	var l systemReq.Login
 	err := c.ShouldBindJSON(&l)
 	if err != nil {
@@ -108,11 +112,11 @@ func (b *BaseApi) TokenNext(c *gin.Context, user system.SysUser) {
 	}
 	// 记录登录成功日志
 	loginLogService.CreateLoginLog(system.SysLoginLog{
-		Username: user.Username,
-		Ip:       c.ClientIP(),
-		Agent:    c.Request.UserAgent(),
-		Status:   true,
-		UserID:   user.ID,
+		Username:     user.Username,
+		Ip:           c.ClientIP(),
+		Agent:        c.Request.UserAgent(),
+		Status:       true,
+		UserID:       user.ID,
 		ErrorMessage: "登录成功",
 	})
 	if !global.GVA_CONFIG.System.UseMultipoint {
@@ -204,6 +208,10 @@ func (b *BaseApi) Register(c *gin.Context) {
 // @Success   200   {object}  response.Response{msg=string}  "用户修改密码"
 // @Router    /user/changePassword [post]
 func (b *BaseApi) ChangePassword(c *gin.Context) {
+	if global.GVA_CONFIG.Identity.Enabled {
+		response.FailWithMessage("请通过统一身份中心登录或管理密码", c)
+		return
+	}
 	var req systemReq.ChangePasswordReq
 	err := c.ShouldBindJSON(&req)
 	if err != nil {
@@ -289,6 +297,17 @@ func (b *BaseApi) SetUserAuthority(c *gin.Context) {
 		return
 	}
 	claims := utils.GetUserInfo(c)
+	if global.GVA_CONFIG.Identity.Enabled {
+		runtime, runtimeErr := identityService.Runtime()
+		if runtimeErr != nil {
+			identityFailure(c, runtimeErr)
+			return
+		}
+		if err := runtime.ActivateRole(c.Request.Context(), claims.SessionID, sua.AuthorityId); err != nil {
+			identityFailure(c, err)
+			return
+		}
+	}
 	claims.AuthorityId = sua.AuthorityId
 	token, err := utils.NewJWT().CreateToken(*claims)
 	if err != nil {
@@ -298,7 +317,9 @@ func (b *BaseApi) SetUserAuthority(c *gin.Context) {
 	}
 	c.Header("new-token", token)
 	c.Header("new-expires-at", strconv.FormatInt(claims.ExpiresAt.Unix(), 10))
-	utils.SetToken(c, token, int(claims.ExpiresAt.Unix()-time.Now().Unix()))
+	if !global.GVA_CONFIG.Identity.Enabled {
+		utils.SetToken(c, token, int(claims.ExpiresAt.Unix()-time.Now().Unix()))
+	}
 	response.OkWithMessage("修改成功", c)
 }
 
@@ -500,6 +521,10 @@ func (b *BaseApi) GetUserInfo(c *gin.Context) {
 // @Success   200   {object}  response.Response{msg=string}  "重置用户密码"
 // @Router    /user/resetPassword [post]
 func (b *BaseApi) ResetPassword(c *gin.Context) {
+	if global.GVA_CONFIG.Identity.Enabled {
+		response.FailWithMessage("请通过统一身份中心登录或管理密码", c)
+		return
+	}
 	var rps systemReq.ResetPassword
 	err := c.ShouldBindJSON(&rps)
 	if err != nil {

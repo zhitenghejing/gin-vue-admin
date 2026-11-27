@@ -13,7 +13,7 @@ Nprogress.configure({
 })
 
 // 白名单路由
-const WHITE_LIST = ['Login', 'Init']
+const WHITE_LIST = ['Login', 'Init', 'IdentityCallback']
 
 function isExternalUrl(val) {
   return typeof val === 'string' && /^(https?:)?\/\//.test(val)
@@ -156,6 +156,12 @@ const removeLoading = () => {
 router.beforeEach(async (to, from) => {
   const userStore = useUserStore()
   const routerStore = useRouterStore()
+  try {
+    await userStore.InitializeIdentity()
+  } catch {
+    return to.name === 'Login' ? true : { name: 'Login' }
+  }
+  if (to.name === 'IdentityCallback') return true
   const token = userStore.token
 
   Nprogress.start()

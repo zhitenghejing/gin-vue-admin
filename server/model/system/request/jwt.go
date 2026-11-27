@@ -8,7 +8,10 @@ import (
 // CustomClaims structure
 type CustomClaims struct {
 	BaseClaims
-	BufferTime int64
+	SessionID     string `json:"sid,omitempty"`
+	PrincipalType string `json:"principal_type,omitempty"`
+	TokenUse      string `json:"token_use,omitempty"`
+	BufferTime    int64
 	jwt.RegisteredClaims
 }
 

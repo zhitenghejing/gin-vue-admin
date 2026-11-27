@@ -289,3 +289,19 @@ mcp:
     version: v1.0.0
     addr: 8889
     separate: false
+
+# Unified identity: enable only after configuring Keycloak and binding administrators.
+identity:
+  enabled: false
+  auto-provision: true
+  default-authority-id: 999001
+  allow-loopback-http: false
+  development-http-host: ""
+  issuer: ""
+  client-id: "gva-admin"
+  service-client-id: "gva-directory"
+  redirect-url: ""
+  frontend-url: ""
+  logout-redirect-url: ""
+  # Secrets: GVA_IDENTITY_CLIENT_SECRET, GVA_IDENTITY_SERVICE_CLIENT_SECRET,
+  # GVA_IDENTITY_ENCRYPTION_KEY (base64-encoded 32 bytes).

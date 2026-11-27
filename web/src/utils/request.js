@@ -138,7 +138,7 @@ service.interceptors.request.use(
 
     return config
   },
-  (error) => {
+  async (error) => {
     if (!error.config?.donNotShowLoading) {
       closeLoading(error.config?.loadingOption)
     }
@@ -187,7 +187,7 @@ service.interceptors.response.use(
 
     return response.data.msg ? response.data : response
   },
-  (error) => {
+  async (error) => {
     if (!error.config?.donNotShowLoading) {
       closeLoading(error.config?.loadingOption)
     }
@@ -202,6 +202,18 @@ service.interceptors.response.use(
     }
 
     if (error.response.status === 401) {
+      const userStore = useUserStore()
+      const config = error.config
+      if (userStore.identityMode && !config.skipIdentityRefresh && !config._identityRetry) {
+        config._identityRetry = true
+        try {
+          await userStore.RefreshIdentity()
+          return service(config)
+        } catch {
+          await userStore.ClearStorage()
+        }
+      }
+      if (config.quietAuth) return Promise.reject(error)
       emitter.emit('show-error', {
         code: '401',
         message: getErrorMessage(error),
@@ -213,6 +225,8 @@ service.interceptors.response.use(
       })
       return Promise.reject(error)
     }
+
+    if (error.config?.quietAuth) return Promise.reject(error)
 
     emitter.emit('show-error', {
       code: error.response.status,
