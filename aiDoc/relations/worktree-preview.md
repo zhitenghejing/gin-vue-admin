@@ -1,5 +1,7 @@
 # Worktree 预览运行手册
 
+启用共享 Keycloak 的 preview 额外遵循[共享身份运行手册](../../deploy/keycloak/SHARED.md)。认证服务和账号库独立于 preview；每个实例配置专属 Client、精确 HTTPS 回调和各自业务映射。身份模式的 preview-check 验证真实 OIDC 登录，默认模式继续验证本地账号登录。下文 `gva-dev1`/30410 是最初 worktree 的部署记录，其他 worktree 应选择自己的空闲端口和域名。
+
 ## 启动与验收
 
 Linux 上准备好开发工作流规定的工具链后，在任务 worktree 根目录执行：

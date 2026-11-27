@@ -2,6 +2,8 @@
 
 本次实现管理后台身份集中、OIDC 登录、平台短期 JWT、数据库会话和统一退出。微信小程序暂不实施。现有角色、菜单、按钮和 Casbin 继续由平台维护。
 
+**当前 preview 使用共享 HTTPS Keycloak，见[共享身份运行手册](SHARED.md)。** 以下 18081 同源方案保留为早期本地开发记录，不能再用于启动已迁移的共享数据卷。
+
 
 ## 局域网运行
 
@@ -158,10 +160,8 @@ go run ./cmd/identity --config ../deploy/keycloak/.local/backend.yaml --cleanup
 ## 验证
 
 ```bash
-# 本次新增认证测试；vet=off 仅用于避开仓库旧测试的格式字符串 vet 错误。
-cd server
-go test -vet=off ./service/system ./api/v1/system ./config ./middleware -run '^TestIdentity' -count=1
-go build ./...
+make verify
+make verify-all
 
 # 仓库根目录：需要本地 Keycloak、已绑定测试账号和平台实例均运行。
 python3 deploy/keycloak/smoke.py
@@ -169,7 +169,7 @@ python3 deploy/keycloak/smoke.py
 
 冒烟覆盖真实授权码/PKCE、Cookie、刷新轮换、用户/菜单读取、旧登录入口禁用、错误 Origin 拒绝及退出后令牌失效。真实账号管理验证覆盖新增、停用、重新启用和归档删除；真实 Keycloak 主动退出验证覆盖后端通知。自动化测试还覆盖签名算法、受众/身份混用、账号冻结、绑定冲突、重放、有效期、加密和签名退出通知。
 
-已知仓库基线：不筛选用例运行 `service/system` 的旧代码生成测试时，会因全局数据库未初始化而 panic；其旧测试另有非常量格式字符串的 vet 错误。本次独立认证测试不依赖该全局初始化。
+rebase 到最新 `origin/main` 后，历史代码生成测试的临时数据库与 vet 问题已由主分支修复；全包验证使用统一门禁，不再以旧基线跳过检查。
 
 ## 登录入口 502 回归
 

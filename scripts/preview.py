@@ -169,12 +169,15 @@ def stop(record):
 def spawn(record):
     log_path = directory() / 'server.log'
     with open(log_path, 'ab', opener=lambda p, flags: os.open(p, flags, 0o600)) as log:
+        identity_file = directory() / 'identity.json'
+        identity = json.loads(identity_file.read_text()) if identity_file.exists() else {}
         process = subprocess.Popen([record['binary'], '-c', str(directory() / 'config.yaml')],
                                    cwd=record['runtime'], stdout=log, stderr=subprocess.STDOUT,
                                    start_new_session=True,
                                    env={**os.environ, 'GIN_MODE': 'release', 'GVA_PREVIEW_BUILD_ID': record['buildId'],
                                         'GVA_PREVIEW_DATA_DIR': str(directory() / 'data'),
-                                        'GVA_PREVIEW_PORT': str(urlsplit(record['url']).port)})
+                                        'GVA_PREVIEW_PORT': str(urlsplit(record['url']).port),
+                                        'GVA_IDENTITY_HTTP_PROXY': identity.get('httpsProxy') or ''})
     record['pid'] = process.pid
     record['processStart'] = process_start(process.pid)
     save(record)  # Keep ownership metadata even if startup fails.
@@ -235,13 +238,19 @@ def check(record, login=False):
         status, _ = request(record, '/api/user/getUserInfo')
         if status != 401:
             raise RuntimeError('anonymous user request was not rejected')
-        value = api(record, '/api/base/login', credentials)
-        api(record, '/api/user/getUserInfo', token=value['token'])
+        if (directory() / 'identity.json').exists():
+            import preview_identity
+            preview_identity.check(record)
+        else:
+            value = api(record, '/api/base/login', credentials)
+            api(record, '/api/user/getUserInfo', token=value['token'])
 
 
 def up(refresh=False):
     previous = load()
     if previous and owns_process(previous) and not refresh:
+        import preview_network
+        preview_network.start(directory(), ROOT)
         return status()
     before = source_identity()
     subprocess.run(['make', 'build-embed'], cwd=ROOT, check=True, stdout=sys.stderr)
@@ -285,8 +294,14 @@ def up(refresh=False):
                                            'dbName': 'preview', 'dbPath': str(home / 'data')})
             stop(record)
             spawn(record)
+        # OIDC callbacks require the stable public route during acceptance.
+        # Network lifetime remains owned by this preview, never by shared auth.
+        import preview_network
+        preview_network.start(directory(), ROOT, refresh=refresh)
         check(record, login=True)
     except Exception:
+        import preview_network
+        preview_network.stop(directory())
         stop(record)
         # Failed refreshes keep prior runtime and data; restore its process when possible.
         if previous:
@@ -296,6 +311,8 @@ def up(refresh=False):
                 shutil.copy2(backup, home / 'data/preview.db')
             (home / 'config.yaml').write_bytes(old_config)
             spawn(previous)
+            import preview_network
+            preview_network.start(directory(), ROOT, refresh=True)
         raise
     if backup:
         backup.unlink()
@@ -314,6 +331,11 @@ def status():
                   sourceChanged=source_identity()['fingerprint'] != record['source']['fingerprint'],
                   credentialsFile=str(directory() / 'credentials.json'),
                   logFile=str(directory() / 'server.log'))
+    identity_file = directory() / 'identity.json'
+    if identity_file.exists():
+        identity = json.loads(identity_file.read_text())
+        result.update(authentication='keycloak', loginUsername=identity['username'],
+                      credentialsFile=identity['credentialsFile'], loginOrigin=identity['origin'])
     if running:
         try:
             check(record)
@@ -333,7 +355,7 @@ def main():
         record = load()
         if action in ('up', 'refresh'):
             result = up(refresh=action == 'refresh')
-            preview_network.start(directory(), ROOT, refresh=action == 'refresh')
+            # up() starts the public route before the optional real OIDC check.
         elif action in ('stop', 'destroy'):
             preview_network.stop(directory())
             if record:

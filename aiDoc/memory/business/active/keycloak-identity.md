@@ -3,12 +3,18 @@
 - 提出日期：2026-11-27
 - 当前状态：active（本地实现与验证；尚未切换现有常驻平台）
 - 用户意图：集中身份账号到 Keycloak，平台保留业务资料和权限。
-- 最新范围：用户指定本地 Docker Compose 启动 Keycloak，微信小程序暂不处理；明确要求使用局域网地址直接暴露。
+- 最新范围：rebase origin/main 后使用最新隔离 preview 工作流；用户明确选定 `gva-auth.zhiteng.win` 作为跨 preview 共享认证域名，微信小程序暂不处理。
 - 实现：后台 OIDC/PKCE、首次登录自动建档映射（保留管理员显式绑定）、旧用户迁移 CLI、账号管理代理、短期 JWT、数据库会话、刷新轮换和退出通知。
 - 约束：姓名/邮箱/密码/启用状态以 Keycloak 为准；本地业务用户 ID 和 Casbin 保留。新认证默认关闭，启用时旧认证入口停止使用。
-- 验证结果：真实 OIDC、账号创建/停用/归档、平台与 Keycloak 主动退出均通过；新增测试、竞态检测及前后端构建通过。旧代码生成测试存在未初始化数据库的基线失败。
-- 本地验证：平台 http://192.168.0.152:18081，Keycloak http://192.168.0.152:18081/keycloak/；后端 18888，测试数据库 gva_identity_dev。精确配置开发 HTTP 地址，保留账户 ID 迁移 issuer 并撤销旧会话；局域网完整登录与独立容器访问已验证。
+- 验证结果：历史真实 OIDC、账号创建/停用/归档、平台与 Keycloak 主动退出均通过；最新主分支已修复旧测试基线，rebase 后完整 make verify-all 通过。
+- 当前部署：共享 Keycloak 状态独立于 checkout，保留原数据卷和用户、切换前离线备份；当前 preview 使用独立 SQLite、专属 Client、签名/加密密钥及 `gva-dev2.zhiteng.win`/30411。原 18081 同源方案归档，其他 preview 和主平台不接管。
+- 共享边界：共享 realm/身份账号与目录客户端；每个 preview 的本地身份映射、业务角色、Cookie、OIDC Client 和平台会话独立。stop/destroy 不调用共享 Compose 或认证隧道。
+- 本次验收：make verify-all 全部通过（设施 25、Go 135、embed 23，含 vet/race）；真实 HTTPS OIDC/PKCE、刷新/退出和旧入口拒绝通过。双 preview 同一 subject 分别建档、最小权限、重复登录复用、跨库 token 拒绝、销毁临时实例不影响主 preview/共享 issuer、Keycloak 经 LAN 网关签名退出通知均通过。
+- 验收账号：独立 `gva-preview-check` 仅取得最小权限；不依赖已失配的旧 dev-admin 测试密码，不重置原账户密码。已有 `test_user01` 已确认保留且启用。旧 18081/18888 手工进程已停止，8888 主平台及其他 worktree 保持运行。
+- 开发机网络：域名出站转发可复现 TLS EOF，公开 IPv4 目标连接正常；清理 DNS 缓存未稳定修复。增加独立、白名单、回环 CONNECT relay，按公开 DoH TTL 解析，保留原 hostname 的 TLS 验证；只配置认证与 preview 探测，不修改系统全局路由/hosts。验收遇到 I/O 丢失会开启新登录事务，不重放授权码或刷新凭据。
+- 验证边界：无可用 Agent 浏览器，未做人工页面验收；微信、生产数据库/高可用和正式常驻平台切换仍未实施。
 - 操作与限制：[本地实施说明](../../../../deploy/keycloak/README.md)。
+- 新 preview 接入及运维：[共享身份运行手册](../../../../deploy/keycloak/SHARED.md)。
 - 后续：确认本地验收后再切换正式运行配置；微信适配与机器身份为后续范围。
 
 - 502 修复：用户反馈 18080 登录/首页均报错，未开启代理。服务端直连正常；一条本机代理路径可复现 18080 502、18081 200。改为同源 `/keycloak` 入口，18080 仅回环监听，迁移 issuer 并撤销旧会话。通过原失败转发路径验证登录表单、静态资源和完整登录/退出；不认定客户端代理是根因。

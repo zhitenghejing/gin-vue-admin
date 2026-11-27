@@ -11,6 +11,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
+	"os"
 	"strconv"
 	"sync"
 	"time"
@@ -57,12 +59,33 @@ func (*IdentityService) Runtime() (*identityRuntime, error) {
 	defer identityRuntimeCache.Unlock()
 	r := identityRuntimeCache.runtime
 	if r == nil || r.cfg != cfg || r.db != global.GVA_DB || r.jwt != global.GVA_CONFIG.JWT {
-		client := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
+		client, err := identityHTTPClient(os.Getenv("GVA_IDENTITY_HTTP_PROXY"))
+		if err != nil {
+			return nil, err
+		}
 		r = &identityRuntime{db: global.GVA_DB, cfg: cfg, jwt: global.GVA_CONFIG.JWT, http: client, providerState: &identityProviderState{}}
 		r.directory = &keycloakDirectory{cfg: cfg, client: client}
 		identityRuntimeCache.runtime = r
 	}
 	return r, nil
+}
+
+// The optional developer relay applies only to identity traffic. It keeps TLS
+// certificate verification enabled and must listen on explicit IPv4 loopback.
+func identityHTTPClient(proxy string) (*http.Client, error) {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	if proxy != "" {
+		u, err := url.Parse(proxy)
+		if err != nil || u.Scheme != "http" || u.Hostname() != "127.0.0.1" || u.Port() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+			return nil, errors.New("身份开发代理必须是显式的回环 HTTP 端口")
+		}
+		port, err := strconv.Atoi(u.Port())
+		if err != nil || port < 1024 || port > 65535 {
+			return nil, errors.New("身份开发代理端口无效")
+		}
+		transport.Proxy = http.ProxyURL(u)
+	}
+	return &http.Client{Transport: transport, Timeout: 10 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}, nil
 }
 
 func secret() string {

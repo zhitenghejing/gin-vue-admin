@@ -1,0 +1,21 @@
+name: gva-shared-auth
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: [start-dev]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: bootstrap-admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:?Missing shared credentials}
+      KC_HOSTNAME: ${KC_PUBLIC_URL:?Missing public HTTPS URL}
+      KC_HTTP_ENABLED: 'true'
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: 'true'
+    ports:
+      - '127.0.0.1:18080:8080'
+    volumes:
+      - identity-data:/opt/keycloak/data
+    restart: unless-stopped
+volumes:
+  identity-data:
+    external: true
+    name: ${KC_DATA_VOLUME:?Missing persistent volume}

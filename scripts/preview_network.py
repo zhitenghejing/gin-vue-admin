@@ -123,8 +123,8 @@ def status(home):
             'publicService': 'running' if active(tunnel) else 'stopped'}
 
 
-def probe(url, record):
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+def probe(url, record, https_proxy=None):
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({'https': https_proxy} if https_proxy else {}))
     def fetch(address, require_build=False):
         request = urllib.request.Request(address, headers={'User-Agent': 'GVA-Preview-Probe/1.0'})
         with opener.open(request, timeout=15) as response:
@@ -167,7 +167,7 @@ def check(home, record):
     if endpoints.get('lanService') != 'running' or endpoints.get('publicService') != 'running' or not endpoints.get('publicUrl'):
         raise RuntimeError('configured preview network services are not running')
     lan = probe(endpoints['lanUrl'], record)
-    public = probe(endpoints['publicUrl'], record)
+    public = probe(endpoints['publicUrl'], record, config(home).get('httpsProxy'))
     return {'lanProbe': 'passed', 'publicProbe': 'passed', 'networkIntegrity': {'lan': lan, 'public': public}}
 
 
