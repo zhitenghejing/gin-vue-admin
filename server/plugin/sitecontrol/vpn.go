@@ -156,7 +156,10 @@ func vpnClientKey(csrPEM string) (*ecdsa.PublicKey, string, error) {
 	return publicKey, hex.EncodeToString(fingerprint[:]), nil
 }
 
-func (s Service) enrollVPN(ctx context.Context, cfg *vpnConfig, code, csrPEM string) (vpnProfile, error) {
+func (s Service) enrollVPN(ctx context.Context, cfg *vpnConfig, code, expectedSiteID, csrPEM string) (vpnProfile, error) {
+	if expectedSiteID != "" && !idOK(expectedSiteID) {
+		return vpnProfile{}, ErrInvalid
+	}
 	digest, err := vpnCredential(code)
 	if err != nil {
 		return vpnProfile{}, err
@@ -172,7 +175,7 @@ func (s Service) enrollVPN(ctx context.Context, cfg *vpnConfig, code, csrPEM str
 		if err != nil {
 			return err
 		}
-		if !cfg.hasSite(row.SiteID) || !now.Before(row.CodeExpiresAt) {
+		if !cfg.hasSite(row.SiteID) || !now.Before(row.CodeExpiresAt) || expectedSiteID != "" && expectedSiteID != row.SiteID {
 			return ErrDenied
 		}
 		publicKey, hash, err := vpnClientKey(csrPEM)

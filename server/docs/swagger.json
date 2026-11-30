@@ -7908,6 +7908,182 @@
                     }
                 }
             }
+        },
+        "/site-control/vpn/code": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "SiteControl"
+                ],
+                "summary": "授权管理员为站点生成一次性 VPN 接入码",
+                "parameters": [
+                    {
+                        "description": "已登记的站点",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/sitecontrol.vpnCodeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/sitecontrol.vpnCode"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/site-control/vpn/status": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "SiteControl"
+                ],
+                "summary": "查看站点 VPN 签发和就绪状态",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "站点 ID",
+                        "name": "siteId",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/sitecontrol.vpnStatus"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/site-vpn/enroll": {
+            "post": {
+                "tags": [
+                    "SiteControl"
+                ],
+                "summary": "站点连接服务凭一次性接入码和 CSR 领取 VPN 配置",
+                "parameters": [
+                    {
+                        "description": "站点配对凭证，已知站点 ID 时须匹配",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/sitecontrol.vpnEnrollRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/sitecontrol.vpnProfile"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/site-vpn/renew": {
+            "post": {
+                "tags": [
+                    "SiteControl"
+                ],
+                "summary": "站点连接服务凭本站续期令牌及原密钥的 CSR 续签 VPN 证书",
+                "parameters": [
+                    {
+                        "description": "站点续期凭证",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/sitecontrol.vpnRenewRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/sitecontrol.vpnProfile"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
@@ -11524,6 +11700,108 @@
                 },
                 "version": {
                     "type": "integer"
+                }
+            }
+        },
+        "sitecontrol.vpnCode": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "expiresAt": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitecontrol.vpnCodeRequest": {
+            "type": "object",
+            "properties": {
+                "siteId": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitecontrol.vpnEnrollRequest": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "csrPem": {
+                    "type": "string"
+                },
+                "expectedSiteId": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitecontrol.vpnProfile": {
+            "type": "object",
+            "properties": {
+                "caPem": {
+                    "type": "string"
+                },
+                "certificatePem": {
+                    "type": "string"
+                },
+                "expiresAt": {
+                    "type": "string"
+                },
+                "protocol": {
+                    "type": "string"
+                },
+                "remoteHost": {
+                    "type": "string"
+                },
+                "remotePort": {
+                    "type": "integer"
+                },
+                "renewalToken": {
+                    "type": "string"
+                },
+                "serverName": {
+                    "type": "string"
+                },
+                "siteId": {
+                    "type": "string"
+                },
+                "tlsCryptKey": {
+                    "type": "string"
+                },
+                "tunnelAddress": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitecontrol.vpnRenewRequest": {
+            "type": "object",
+            "properties": {
+                "csrPem": {
+                    "type": "string"
+                },
+                "renewalToken": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitecontrol.vpnStatus": {
+            "type": "object",
+            "properties": {
+                "available": {
+                    "type": "boolean"
+                },
+                "enrolled": {
+                    "type": "boolean"
+                },
+                "expiresAt": {
+                    "type": "string"
+                },
+                "gatewayHealthy": {
+                    "type": "boolean"
+                },
+                "healthy": {
+                    "type": "boolean"
                 }
             }
         }

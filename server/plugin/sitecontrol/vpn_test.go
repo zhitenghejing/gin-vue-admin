@@ -65,6 +65,27 @@ func testVPNCSR(t *testing.T, key *ecdsa.PrivateKey) string {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der}))
 }
 
+func TestVPNConfigurationRejectsUnsupportedConnectionParameters(t *testing.T) {
+	const siteID = "92dfd7e1-2e7a-4791-8445-126425cbb4a0"
+	config := vpnConfigForTest(t, map[string]string{siteID: "10.253.17.10"})
+	for name, change := range map[string]func(*vpnFileConfig){
+		"public tunnel address": func(input *vpnFileConfig) { input.Sites = map[string]string{siteID: "203.0.113.10"} },
+		"invalid VPN hostname":  func(input *vpnFileConfig) { input.RemoteHost = "vpn..example.org" },
+		"noncanonical site ID":  func(input *vpnFileConfig) { input.Sites = map[string]string{strings.ToUpper(siteID): "10.253.17.10"} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			input := config.vpnFileConfig
+			change(&input)
+			data, err := json.Marshal(input)
+			require.NoError(t, err)
+			path := filepath.Join(t.TempDir(), "invalid.json")
+			require.NoError(t, os.WriteFile(path, data, 0600))
+			_, err = loadVPNConfig(path)
+			require.Error(t, err)
+		})
+	}
+}
+
 func TestVPNEnrollmentAndRenewalAreSiteAndKeyBound(t *testing.T) {
 	service := openService(t)
 	require.NoError(t, service.DB.AutoMigrate(&vpnEnrollment{}))
@@ -91,12 +112,15 @@ func TestVPNEnrollmentAndRenewalAreSiteAndKeyBound(t *testing.T) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 	csr := testVPNCSR(t, key)
-	_, err = service.enrollVPN(ctx, config, old.Code, csr)
+	_, err = service.enrollVPN(ctx, config, old.Code, site.ID, csr)
 	require.ErrorIs(t, err, ErrDenied)
-	_, err = service.enrollVPN(ctx, config, pair.Code, "not a CSR")
+	_, err = service.enrollVPN(ctx, config, pair.Code, site.ID, "not a CSR")
 	require.ErrorIs(t, err, ErrInvalid)
 
-	profile, err := service.enrollVPN(ctx, config, pair.Code, csr)
+	_, err = service.enrollVPN(ctx, config, pair.Code, other.ID, csr)
+	require.ErrorIs(t, err, ErrDenied)
+
+	profile, err := service.enrollVPN(ctx, config, pair.Code, site.ID, csr)
 	require.NoError(t, err)
 	require.Equal(t, site.ID, profile.SiteID)
 	require.Equal(t, "10.253.17.10", profile.TunnelAddress)
@@ -119,7 +143,7 @@ func TestVPNEnrollmentAndRenewalAreSiteAndKeyBound(t *testing.T) {
 	require.NoError(t, err)
 	_, err = leaf.Verify(x509.VerifyOptions{Roots: roots, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}})
 	require.Error(t, err)
-	_, err = service.enrollVPN(ctx, config, pair.Code, csr)
+	_, err = service.enrollVPN(ctx, config, pair.Code, site.ID, csr)
 	require.ErrorIs(t, err, ErrDenied)
 
 	ackReady(t, service, site.ID, []int64{1})
@@ -158,7 +182,7 @@ func TestVPNEnrollmentAndRenewalAreSiteAndKeyBound(t *testing.T) {
 	require.NoError(t, service.DB.First(&renewalAudit, "site_id = ? AND action = ?", site.ID, "vpn.renew").Error)
 	require.Equal(t, newLeaf.SerialNumber.Text(16), renewalAudit.RequestID)
 
-	replaced, err := service.enrollVPN(ctx, config, replacement.Code, otherCSR)
+	replaced, err := service.enrollVPN(ctx, config, replacement.Code, site.ID, otherCSR)
 	require.NoError(t, err)
 	require.NotEqual(t, profile.RenewalToken, replaced.RenewalToken)
 	_, err = service.renewVPN(ctx, config, profile.RenewalToken, csr)

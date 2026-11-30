@@ -40,7 +40,7 @@ sudo GVA_SITE_VPN_HUB_DIR=/srv/gva-site-vpn \
 
 ## 更新和检查
 
-- 新增站点时，同步更新公司侧和 GVA 的注册表并再次运行 `prepare.py`。OpenVPN 在新连接握手时读取 CCD。调整监听地址、隧道网段或防火墙端口时，用 Compose 重启 hub，给现有站点留出重连窗口。
+- 新增或移除站点时，同步更新公司侧和 GVA 的注册表，再运行 `prepare.py` 并滚动更新 GVA。GVA 在启动时加载注册表，OpenVPN 在新连接握手时读取 CCD。调整监听地址、隧道网段或防火墙端口时，用 Compose 重启 hub，给现有站点留出重连窗口。
 - 停用某个客户的远程入口时，先在 GVA 撤销对应站点 Web 授权，再从连接注册表移除该站点并重建 CCD。证书失效按 VPN CA 的吊销流程更新 `crl.pem`，并断开该站点现有的 VPN 连接。CRL 和 CCD 作用在连接校验上，已有连接需要另行终止。
 - 在 GVA「访问审计」按站点查看 `vpn.enroll`、`vpn.renew`。对应的「关联 ID」是 VPN 证书的十六进制序列号，供查找并吊销本站曾签发的证书。
 - 用 `docker compose ... logs openvpn` 检查公司接入日志，用 `docker compose ... exec openvpn cat /run/openvpn-status.log` 核对证书名称和分配的虚拟地址。再从站点网关使用正式信任链和客户端证书请求夜莺 `/site/v17/health`，期望返回 `204`。在 GVA 检查授权同步，再用工程师账号进入夜莺原有界面。演练站点连接服务断开和重连，核对该站点的远程入口和院内访问。

@@ -46,6 +46,18 @@ type vpnConfig struct {
 
 var vpnHostPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}$`)
 
+func vpnHostValid(value string) bool {
+	if !vpnHostPattern.MatchString(value) {
+		return false
+	}
+	for label := range strings.SplitSeq(value, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+	}
+	return true
+}
+
 func loadVPNConfig(path string) (*vpnConfig, error) {
 	if path == "" {
 		return nil, nil
@@ -58,15 +70,15 @@ func loadVPNConfig(path string) (*vpnConfig, error) {
 	if err := json.Unmarshal(data, &input); err != nil {
 		return nil, fmt.Errorf("parse site VPN configuration: %w", err)
 	}
-	if !vpnHostPattern.MatchString(input.RemoteHost) || !vpnHostPattern.MatchString(input.ServerName) ||
+	if !vpnHostValid(input.RemoteHost) || !vpnHostValid(input.ServerName) ||
 		input.RemotePort < 1 || input.RemotePort > 65535 || input.Protocol != "udp" && input.Protocol != "tcp" {
 		return nil, errors.New("site VPN endpoint or server name is invalid")
 	}
 	addresses := make(map[netip.Addr]bool, len(input.Sites))
 	for siteID, address := range input.Sites {
 		ip, err := netip.ParseAddr(address)
-		if !idOK(siteID) || err != nil || !ip.Is4() || !ip.IsGlobalUnicast() || addresses[ip] {
-			return nil, errors.New("site VPN requires unique IPv4 addresses for registered site IDs")
+		if !idOK(siteID) || siteID != strings.ToLower(siteID) || err != nil || !ip.Is4() || !ip.IsPrivate() || addresses[ip] {
+			return nil, errors.New("site VPN requires unique private IPv4 addresses for registered site IDs")
 		}
 		addresses[ip] = true
 	}

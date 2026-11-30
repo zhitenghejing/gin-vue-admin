@@ -2493,6 +2493,72 @@ definitions:
       triggerTime:
         type: integer
     type: object
+  sitecontrol.vpnCode:
+    properties:
+      code:
+        type: string
+      expiresAt:
+        type: string
+    type: object
+  sitecontrol.vpnCodeRequest:
+    properties:
+      siteId:
+        type: string
+    type: object
+  sitecontrol.vpnEnrollRequest:
+    properties:
+      code:
+        type: string
+      csrPem:
+        type: string
+      expectedSiteId:
+        type: string
+    type: object
+  sitecontrol.vpnProfile:
+    properties:
+      caPem:
+        type: string
+      certificatePem:
+        type: string
+      expiresAt:
+        type: string
+      protocol:
+        type: string
+      remoteHost:
+        type: string
+      remotePort:
+        type: integer
+      renewalToken:
+        type: string
+      serverName:
+        type: string
+      siteId:
+        type: string
+      tlsCryptKey:
+        type: string
+      tunnelAddress:
+        type: string
+    type: object
+  sitecontrol.vpnRenewRequest:
+    properties:
+      csrPem:
+        type: string
+      renewalToken:
+        type: string
+    type: object
+  sitecontrol.vpnStatus:
+    properties:
+      available:
+        type: boolean
+      enrolled:
+        type: boolean
+      expiresAt:
+        type: string
+      gatewayHealthy:
+        type: boolean
+      healthy:
+        type: boolean
+    type: object
 info:
   contact: {}
   description: 使用gin+vue进行极速开发的全栈开发基础平台
@@ -7044,6 +7110,105 @@ paths:
       summary: 解绑微信并作废小程序会话
       tags:
       - SiteWechat
+  /site-control/vpn/code:
+    post:
+      parameters:
+      - description: 已登记的站点
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.vpnCodeRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/sitecontrol.vpnCode'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - ApiKeyAuth: []
+      summary: 授权管理员为站点生成一次性 VPN 接入码
+      tags:
+      - SiteControl
+  /site-control/vpn/status:
+    get:
+      parameters:
+      - description: 站点 ID
+        in: query
+        name: siteId
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/sitecontrol.vpnStatus'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - ApiKeyAuth: []
+      summary: 查看站点 VPN 签发和就绪状态
+      tags:
+      - SiteControl
+  /site-vpn/enroll:
+    post:
+      parameters:
+      - description: 站点配对凭证，已知站点 ID 时须匹配
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.vpnEnrollRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/sitecontrol.vpnProfile'
+              type: object
+      summary: 站点连接服务凭一次性接入码和 CSR 领取 VPN 配置
+      tags:
+      - SiteControl
+  /site-vpn/renew:
+    post:
+      parameters:
+      - description: 站点续期凭证
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.vpnRenewRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/sitecontrol.vpnProfile'
+              type: object
+      summary: 站点连接服务凭本站续期令牌及原密钥的 CSR 续签 VPN 证书
+      tags:
+      - SiteControl
 securityDefinitions:
   ApiKeyAuth:
     in: header
