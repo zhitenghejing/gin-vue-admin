@@ -65,7 +65,7 @@ func newIdentityTestRuntime(t *testing.T) (*identityRuntime, *identityTestDirect
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	require.NoError(t, db.AutoMigrate(&model.IdentityAccount{}, &model.AuthSession{}, &model.AuthRefreshGrant{}, &model.OIDCLoginTransaction{}, &model.OIDCLogoutEvent{}, &model.IdentityRateBucket{}, &model.SysUser{}, &model.SysAuthority{}))
+	require.NoError(t, db.AutoMigrate(&model.IdentityAccount{}, &model.ConsoleAdmission{}, &model.AuthSession{}, &model.AuthRefreshGrant{}, &model.OIDCLoginTransaction{}, &model.OIDCLogoutEvent{}, &model.IdentityRateBucket{}, &model.SysUser{}, &model.SysAuthority{}))
 	directory := &identityTestDirectory{users: map[string]directoryUser{}}
 	r := &identityRuntime{db: db, cfg: config.Identity{Enabled: true, Issuer: "https://id.example/realms/test", ClientID: "admin", ClientSecret: "client-secret", ServiceClientID: "directory", ServiceClientSecret: "directory-secret", RedirectURL: "https://app.example/api/admin/auth/callback", FrontendURL: "https://app.example/#/auth/callback", LogoutRedirectURL: "https://app.example/#/login", EncryptionKey: base64.StdEncoding.EncodeToString(make([]byte, 32))}, jwt: config.JWT{Issuer: "platform", SigningKey: strings.Repeat("b", 32)}, directory: directory, http: &http.Client{Timeout: time.Second}, providerState: &identityProviderState{}}
 	r.refreshSessionProvider = func(context.Context, *model.AuthSession) error { return nil }
@@ -107,6 +107,33 @@ func TestIdentityAdminSessionIsolation(t *testing.T) {
 	require.NoError(t, replica.Revoke(ctx, claims.SessionID))
 	_, _, err = r.Validate(ctx, login.Token, "admin")
 	require.ErrorIs(t, err, ErrIdentityDenied)
+}
+
+func TestCompanyConsoleAdmissionAndMFA(t *testing.T) {
+	r, d := newIdentityTestRuntime(t)
+	ctx := context.Background()
+	login, err := testAdminLogin(t, r, d, "employee")
+	require.NoError(t, err)
+	user := login.User.(model.SysUser)
+	r.cfg.RequireCompanyAdmission = true
+	r.cfg.ConsoleMFAACR = "company-mfa"
+	_, _, err = r.Validate(ctx, login.Token, "admin")
+	require.ErrorIs(t, err, ErrIdentityDenied)
+
+	require.NoError(t, r.SetCompanyConsoleAdmission(ctx, user.ID, true))
+	_, _, err = r.Validate(ctx, login.Token, "admin")
+	require.ErrorIs(t, err, ErrIdentityDenied, "a pre-MFA session must not acquire the new capability")
+	var account model.IdentityAccount
+	require.NoError(t, r.db.First(&account, "admin_user_id = ?", user.ID).Error)
+	mfa, err := r.newSession(ctx, model.AuthSession{IdentityAccountID: account.ID, Kind: identityAdmin, UserID: user.ID, AuthorityID: user.AuthorityId, AuthenticationACR: r.cfg.ConsoleMFAACR}, user)
+	require.NoError(t, err)
+	_, _, err = r.Validate(ctx, mfa.Token, "admin")
+	require.NoError(t, err)
+	require.NoError(t, r.SetCompanyConsoleAdmission(ctx, user.ID, false))
+	_, _, err = r.Validate(ctx, mfa.Token, "admin")
+	require.ErrorIs(t, err, ErrIdentityDenied)
+	require.True(t, d.users["employee"].Enabled)
+	require.Empty(t, d.ended)
 }
 
 func TestIdentityRefreshRotationReplayAndAbsoluteLifetime(t *testing.T) {
@@ -250,13 +277,13 @@ func TestIdentityOIDCAndSignedLogout(t *testing.T) {
 	user := model.SysUser{Username: "admin", UUID: uuid.New(), Enable: 1, AuthorityId: 17, Authority: role, Authorities: []model.SysAuthority{role}}
 	require.NoError(t, r.db.Create(&user).Error)
 	require.NoError(t, r.BindAdmin(ctx, user.ID, "admin-subject"))
-	target, browser, err := r.BeginLogin(ctx)
+	target, state, browser, err := r.BeginLogin(ctx)
 	require.NoError(t, err)
 	u, err := url.Parse(target)
 	require.NoError(t, err)
 	nonce = u.Query().Get("nonce")
 	challenge = u.Query().Get("code_challenge")
-	state := u.Query().Get("state")
+	require.Equal(t, state, u.Query().Get("state"))
 	_, err = r.CompleteLogin(ctx, state, "wrong-browser", "valid-code")
 	require.ErrorIs(t, err, ErrIdentityDenied)
 	require.Zero(t, exchanges)
@@ -287,13 +314,13 @@ func TestIdentityOIDCAndSignedLogout(t *testing.T) {
 	require.NoError(t, r.InitLoginRole(ctx))
 	subject = "first-login-subject"
 	d.users[subject] = directoryUser{ID: subject, Username: "kc-first-login", Enabled: true}
-	target, browser, err = r.BeginLogin(ctx)
+	target, state, browser, err = r.BeginLogin(ctx)
 	require.NoError(t, err)
 	u, err = url.Parse(target)
 	require.NoError(t, err)
 	nonce = u.Query().Get("nonce")
 	challenge = u.Query().Get("code_challenge")
-	firstLogin, err := r.CompleteLogin(ctx, u.Query().Get("state"), browser, "valid-code")
+	firstLogin, err := r.CompleteLogin(ctx, state, browser, "valid-code")
 	require.NoError(t, err)
 	require.Equal(t, uint(999001), firstLogin.User.(model.SysUser).AuthorityId)
 	_, _, err = r.Validate(ctx, firstLogin.Token, "admin")

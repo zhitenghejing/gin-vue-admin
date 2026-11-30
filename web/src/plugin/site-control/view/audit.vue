@@ -1,0 +1,89 @@
+<template>
+  <section class="gva-table-box">
+    <div class="gva-btn-list">
+      <h2>访问审计</h2>
+      <el-select v-model="filter.tenantId" clearable filterable placeholder="客户" class="!w-36" @change="search">
+        <el-option v-for="row in labels.tenants" :key="row.id" :label="row.name" :value="row.id" />
+      </el-select>
+      <el-select v-model="filter.siteId" clearable filterable placeholder="站点" class="!w-36" @change="search">
+        <el-option v-for="row in labels.sites" :key="row.id" :label="row.name" :value="row.id" />
+      </el-select>
+      <el-select v-model="filter.personId" clearable filterable placeholder="业务人员" class="!w-36" @change="search">
+        <el-option v-for="row in labels.people" :key="row.id" :label="row.name" :value="row.id" />
+      </el-select>
+      <el-date-picker v-model="period" type="daterange" start-placeholder="开始日期" end-placeholder="结束日期" @change="search" />
+      <el-button :loading="loading" @click="load">刷新</el-button>
+    </div>
+    <el-table v-loading="loading" :data="records" row-key="id" empty-text="暂无匹配的审计记录">
+      <el-table-column label="时间" min-width="170">
+        <template #default="{ row }">{{ row.at ? formatDate(row.at) : '—' }}</template>
+      </el-table-column>
+      <el-table-column label="业务人员" min-width="160">
+        <template #default="{ row }">{{ nameOf('people', row.personId) }}</template>
+      </el-table-column>
+      <el-table-column label="站点" min-width="150">
+        <template #default="{ row }">{{ nameOf('sites', row.siteId) }}</template>
+      </el-table-column>
+      <el-table-column label="操作人 ID" width="105">
+        <template #default="{ row }">{{ row.actorId || '—' }}</template>
+      </el-table-column>
+      <el-table-column prop="action" label="动作" min-width="140" />
+      <el-table-column prop="requestId" label="关联 ID" min-width="200" show-overflow-tooltip />
+    </el-table>
+    <el-pagination v-model:current-page="page" :page-size="pageSize" :total="total" layout="total, prev, pager, next" @current-change="load" />
+  </section>
+</template>
+
+<script setup>
+import { onMounted, ref } from 'vue'
+import { formatDate } from '@/utils/format'
+import { getSiteAudit, getSiteControl } from '../api/site-control.js'
+
+defineOptions({ name: 'SiteControlAudit' })
+
+const records = ref([])
+const labels = ref({ tenants: [], people: [], sites: [] })
+const filter = ref({ tenantId: '', siteId: '', personId: '' })
+const page = ref(1)
+const pageSize = 30
+const total = ref(0)
+const period = ref()
+const loading = ref(false)
+let currentRequest = 0
+
+function nameOf(kind, id) {
+  return labels.value[kind].find((row) => row.id === id)?.name ?? (id || '—')
+}
+
+function search() {
+  if (page.value === 1) load()
+  else page.value = 1
+}
+
+async function load() {
+  const request = ++currentRequest
+  const params = { ...filter.value, page: page.value, pageSize }
+  if (period.value?.length) {
+    const [start, end] = period.value
+    const followingDay = new Date(end)
+    followingDay.setDate(followingDay.getDate() + 1)
+    Object.assign(params, { from: start.toISOString(), to: followingDay.toISOString() })
+  }
+  loading.value = true
+  try {
+    const res = await getSiteAudit(params)
+    if (res.code === 0 && request === currentRequest) {
+      records.value = res.data.list ?? []
+      total.value = res.data.total
+    }
+  } finally {
+    if (request === currentRequest) loading.value = false
+  }
+}
+
+onMounted(async () => {
+  const [res] = await Promise.all([getSiteControl(), load()])
+  if (res.code !== 0) return
+  labels.value = Object.fromEntries(Object.keys(labels.value).map((kind) => [kind, res.data[kind] ?? []]))
+})
+</script>

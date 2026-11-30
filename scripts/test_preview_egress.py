@@ -1,16 +1,28 @@
 import http.client
 import http.server
+import io
 import json
 from pathlib import Path
 import tempfile
 import threading
 import unittest
-from unittest.mock import patch
+import urllib.error
+from unittest.mock import Mock, patch
 
 import preview_egress as egress
 
 
 class EgressTests(unittest.TestCase):
+    def test_relay_falls_back_to_second_tls_resolver(self):
+        opener = Mock()
+        opener.open.side_effect = [urllib.error.URLError('offline'), io.BytesIO(
+            b'{"Status":0,"Answer":[{"type":1,"data":"1.2.3.4","TTL":30}]}')]
+        with patch.object(egress, 'CACHE', {}), patch.object(egress.urllib.request, 'build_opener', return_value=opener):
+            self.assertEqual(egress.resolve('auth.example.test'), ['1.2.3.4'])
+            self.assertEqual(egress.resolve('auth.example.test'), ['1.2.3.4'])
+        self.assertEqual(opener.open.call_count, 2)
+        self.assertTrue(opener.open.call_args.args[0].full_url.startswith('https://1.0.0.1/dns-query?'))
+
     def test_relay_is_not_an_open_proxy(self):
         with tempfile.TemporaryDirectory() as temporary:
             settings = Path(temporary) / 'settings.json'

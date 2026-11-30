@@ -1,0 +1,564 @@
+package sitecontrol
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	identity "github.com/flipped-aurora/gin-vue-admin/server/model/system"
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+var (
+	ErrInvalid     = errors.New("站点权限参数无效")
+	ErrDenied      = errors.New("站点访问未授权")
+	ErrConflict    = errors.New("站点状态已改变，请刷新后重试")
+	ErrUnavailable = errors.New("站点尚未同步或不可用")
+)
+
+type Service struct {
+	DB *gorm.DB
+}
+
+func (s Service) Migrate() error {
+	return s.DB.AutoMigrate(&Tenant{}, &Site{}, &MachineIdentity{}, &Person{}, &Assignment{}, &Grant{},
+		&GrantRevision{}, &Launch{}, &LaunchReceipt{}, &Audit{}, &Invitation{})
+}
+
+func lock(db *gorm.DB) *gorm.DB {
+	return db.Clauses(clause.Locking{Strength: "UPDATE"})
+}
+
+func canonicalHTTPS(raw string) (*url.URL, error) {
+	value, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || value.Scheme != "https" || value.Hostname() == "" || value.User != nil ||
+		value.RawQuery != "" || value.ForceQuery || value.Fragment != "" || value.RawPath != "" {
+		return nil, ErrInvalid
+	}
+	return value, nil
+}
+
+func fingerprint(raw string) (string, bool) {
+	normalized := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(raw), ":", ""))
+	decoded, err := hex.DecodeString(normalized)
+	return normalized, err == nil && len(decoded) == sha256.Size
+}
+
+func textField(raw *string, max int) bool {
+	*raw = strings.TrimSpace(*raw)
+	return *raw != "" && utf8.RuneCountInString(*raw) <= max
+}
+
+func idOK(id string) bool {
+	_, err := uuid.Parse(id)
+	return err == nil && len(id) == 36
+}
+
+func orderedGroups(groups []int64) ([]int64, error) {
+	if len(groups) > 10000 {
+		return nil, ErrInvalid
+	}
+	result := append([]int64{}, groups...)
+	for _, id := range result {
+		if id < 1 {
+			return nil, ErrInvalid
+		}
+	}
+	slices.Sort(result)
+	return slices.Compact(result), nil
+}
+
+func recordAudit(db *gorm.DB, a Audit) error {
+	a.ID, a.At = uuid.NewString(), time.Now().UTC()
+	return db.Create(&a).Error
+}
+
+func siteByID(db *gorm.DB, id string) (Site, error) {
+	var site Site
+	err := db.First(&site, "id = ?", id).Error
+	return site, err
+}
+
+func personByID(db *gorm.DB, id string) (Person, error) {
+	var person Person
+	err := db.First(&person, "id = ?", id).Error
+	return person, err
+}
+
+func (s Service) SaveTenant(ctx context.Context, actor uint, input Tenant) (Tenant, error) {
+	if !textField(&input.Name, 255) || input.ID != "" && !idOK(input.ID) {
+		return Tenant{}, ErrInvalid
+	}
+	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if input.ID == "" {
+			input.ID = uuid.NewString()
+			if err := tx.Create(&input).Error; err != nil {
+				return err
+			}
+		} else {
+			var prior Tenant
+			if err := lock(tx).First(&prior, "id = ?", input.ID).Error; err != nil {
+				return err
+			}
+			if err := tx.Model(&prior).Update("name", input.Name).Error; err != nil {
+				return err
+			}
+		}
+		return recordAudit(tx, Audit{ActorID: actor, Action: "tenant.save"})
+	})
+	return input, err
+}
+
+type SiteInput struct {
+	ID                 string  `json:"id"`
+	TenantID           string  `json:"tenantId"`
+	Name               string  `json:"name"`
+	RemoteOrigin       string  `json:"remoteOrigin"`
+	Consent            string  `json:"consent"`
+	AgentFingerprint   string  `json:"agentFingerprint"`
+	GatewayFingerprint string  `json:"gatewayFingerprint"`
+	ApprovedGroupIDs   []int64 `json:"approvedGroupIds"`
+	MobileEnabled      bool    `json:"mobileEnabled"`
+	NotifyEnabled      bool    `json:"notifyEnabled"`
+}
+
+func (s Service) SaveSite(ctx context.Context, actor uint, input SiteInput) (Site, error) {
+	if !textField(&input.Name, 255) || !textField(&input.Consent, 1024) || !idOK(input.TenantID) ||
+		input.ID != "" && !idOK(input.ID) {
+		return Site{}, ErrInvalid
+	}
+	entry, err := canonicalHTTPS(input.RemoteOrigin)
+	if err != nil || entry.Path != "" && entry.Path != "/" || len(entry.Host) > 220 {
+		return Site{}, ErrInvalid
+	}
+	agent, agentOK := fingerprint(input.AgentFingerprint)
+	gateway, gatewayOK := fingerprint(input.GatewayFingerprint)
+	if !agentOK || !gatewayOK || agent == gateway {
+		return Site{}, ErrInvalid
+	}
+	approved, err := orderedGroups(input.ApprovedGroupIDs)
+	if err != nil {
+		return Site{}, err
+	}
+	site := Site{ID: input.ID, TenantID: input.TenantID, Name: input.Name, Consent: input.Consent,
+		RemoteOrigin: "https://" + strings.ToLower(entry.Host), AgentFingerprint: agent, GatewayFingerprint: gateway,
+		ApprovedGroupIDs: approved, MobileEnabled: input.MobileEnabled, NotifyEnabled: input.NotifyEnabled}
+	err = s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var tenant Tenant
+		if err := lock(tx).First(&tenant, "id = ?", site.TenantID).Error; err != nil {
+			return err
+		}
+		var existingSite int64
+		if err := tx.Model(&Site{}).Where("tenant_id = ? AND id <> ?", site.TenantID, site.ID).Count(&existingSite).Error; err != nil {
+			return err
+		}
+		if existingSite != 0 {
+			return ErrConflict
+		}
+		var replaceMachines bool
+		if site.ID == "" {
+			site.ID, site.Version = uuid.NewString(), 1
+			replaceMachines = true
+			if err := tx.Create(&site).Error; err != nil {
+				return err
+			}
+		} else {
+			prior, err := siteByID(lock(tx), site.ID)
+			if err != nil {
+				return err
+			}
+			if prior.TenantID != site.TenantID {
+				return ErrConflict
+			}
+			replaceMachines = prior.AgentFingerprint != agent || prior.GatewayFingerprint != gateway
+			consentChanged := prior.Consent != site.Consent || !slices.Equal(prior.ApprovedGroupIDs, approved)
+			site.Version = prior.Version + 1
+			site.GroupIDs = prior.GroupIDs
+			site.ObservedAt = prior.ObservedAt
+			if prior.RemoteOrigin == site.RemoteOrigin && !replaceMachines && !consentChanged {
+				site.ReadyVersion, site.ReadyGrantIDs, site.Healthy = prior.ReadyVersion, prior.ReadyGrantIDs, prior.Healthy
+				site.GatewayHealthy, site.GatewayObservedAt = prior.GatewayHealthy, prior.GatewayObservedAt
+			}
+			if err := tx.Save(&site).Error; err != nil {
+				return err
+			}
+			// Consent and network identity changes require an explicit reissue.
+			if consentChanged || prior.RemoteOrigin != site.RemoteOrigin || replaceMachines {
+				if err := revokeGrants(tx, actor, "site_id = ?", site.ID); err != nil {
+					return err
+				}
+			} else {
+				disabled := make([]string, 0, 2)
+				if prior.MobileEnabled && !site.MobileEnabled {
+					disabled = append(disabled, Mobile)
+				}
+				if prior.NotifyEnabled && !site.NotifyEnabled {
+					disabled = append(disabled, Notify)
+				}
+				if len(disabled) > 0 {
+					if err := revokeGrants(tx, actor, "site_id = ? AND channel IN ?", site.ID, disabled); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		if replaceMachines {
+			if err := tx.Where("site_id = ?", site.ID).Delete(&MachineIdentity{}).Error; err != nil {
+				return err
+			}
+			identities := []MachineIdentity{{Fingerprint: agent, SiteID: site.ID, Kind: "agent"},
+				{Fingerprint: gateway, SiteID: site.ID, Kind: "gateway"}}
+			if err := tx.Create(&identities).Error; err != nil {
+				return err
+			}
+		}
+		return recordAudit(tx, Audit{ActorID: actor, Action: "site.save", SiteID: site.ID})
+	})
+	return site, err
+}
+
+func revokeGrants(tx *gorm.DB, actor uint, condition string, args ...any) error {
+	var grants []Grant
+	if err := lock(tx).Where("active = ?", true).Where(condition, args...).Order("id").Find(&grants).Error; err != nil {
+		return err
+	}
+	for _, grant := range grants {
+		grant.Active, grant.Version, grant.ActorID = false, grant.Version+1, actor
+		if err := tx.Save(&grant).Error; err != nil {
+			return err
+		}
+		if err := recordRevision(tx, grant); err != nil {
+			return err
+		}
+		if err := recordAudit(tx, Audit{ActorID: actor, Action: "grant.revoke", SiteID: grant.SiteID, PersonID: grant.PersonID, GrantID: grant.ID}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func recordRevision(tx *gorm.DB, grant Grant) error {
+	return tx.Create(&GrantRevision{GrantID: grant.ID, Version: grant.Version, StartsAt: grant.StartsAt,
+		EndsAt: grant.EndsAt, GroupIDs: grant.GroupIDs, Consent: grant.Consent, Active: grant.Active,
+		ActorID: grant.ActorID, At: time.Now().UTC()}).Error
+}
+
+func (s Service) GrantHistory(ctx context.Context, grantID string, page, pageSize int) ([]GrantRevision, int64, error) {
+	if !idOK(grantID) {
+		return nil, 0, ErrInvalid
+	}
+	query := s.DB.WithContext(ctx).Model(&GrantRevision{}).Where("grant_id = ?", grantID)
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	rows := []GrantRevision{}
+	err := query.Order("version desc").Offset((page - 1) * pageSize).Limit(pageSize).Find(&rows).Error
+	return rows, total, err
+}
+
+func (site Site) ChannelEnabled(channel string) bool {
+	switch channel {
+	case Web:
+		return true
+	case Mobile:
+		return site.MobileEnabled
+	case Notify:
+		return site.NotifyEnabled
+	default:
+		return false
+	}
+}
+
+func (s Service) SavePerson(ctx context.Context, actor uint, person Person) (Person, error) {
+	issuer, err := canonicalHTTPS(person.Issuer)
+	if err != nil || len(issuer.String()) > 255 || !textField(&person.Name, 255) ||
+		!textField(&person.Subject, 191) || person.ID != "" && !idOK(person.ID) {
+		return Person{}, ErrInvalid
+	}
+	if person.Kind != Engineer && person.Kind != Employee {
+		return Person{}, ErrInvalid
+	}
+	person.Issuer = issuer.String()
+	person.LocalUsername = strings.TrimSpace(person.LocalUsername)
+	if utf8.RuneCountInString(person.LocalUsername) > 160 ||
+		person.Kind == Employee && (!idOK(person.TenantID) || person.AdminUserID != nil) ||
+		person.Kind == Engineer && (person.TenantID != "" || person.LocalUsername != "") {
+		return Person{}, ErrInvalid
+	}
+	if person.AdminUserID != nil && *person.AdminUserID == actor && !person.Active {
+		return Person{}, ErrDenied
+	}
+	err = s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if person.Kind == Employee {
+			var tenant Tenant
+			if err := lock(tx).First(&tenant, "id = ?", person.TenantID).Error; err != nil {
+				return err
+			}
+			if err := uniqueLegacyName(tx, person.TenantID, person.ID, person.LocalUsername); err != nil {
+				return err
+			}
+		}
+		if person.AdminUserID != nil {
+			var existing identity.IdentityAccount
+			if err := tx.First(&existing, "issuer = ? AND subject = ? AND admin_user_id = ?",
+				person.Issuer, person.Subject, *person.AdminUserID).Error; err != nil {
+				return ErrDenied
+			}
+		}
+		if person.ID == "" {
+			person.ID = uuid.NewString()
+			if err := tx.Create(&person).Error; err != nil {
+				return err
+			}
+		} else {
+			prior, err := personByID(lock(tx), person.ID)
+			if err != nil {
+				return err
+			}
+			if prior.TenantID != person.TenantID || prior.Kind != person.Kind || prior.Issuer != person.Issuer || prior.Subject != person.Subject {
+				return ErrConflict
+			}
+			if prior.LocalUsername != person.LocalUsername {
+				var site Site
+				if person.Kind != Employee || lock(tx).First(&site, "tenant_id = ?", person.TenantID).Error != nil ||
+					site.ReadyVersion != site.Version || !siteFresh(site, time.Now()) || !slices.Contains(site.FailedPersonIDs, person.ID) {
+					return ErrConflict
+				}
+				if err := recordAudit(tx, Audit{ActorID: actor, Action: "person.mapping-correct", SiteID: site.ID, PersonID: person.ID}); err != nil {
+					return err
+				}
+			}
+			if err := tx.Save(&person).Error; err != nil {
+				return err
+			}
+		}
+		sites := tx.Model(&Site{})
+		if person.Kind == Employee {
+			sites = sites.Where("tenant_id = ?", person.TenantID)
+		} else {
+			sites = sites.Where("id IN (?)", tx.Model(&Assignment{}).Select("site_id").Where("person_id = ?", person.ID))
+		}
+		if err := sites.Update("version", gorm.Expr("version + 1")).Error; err != nil {
+			return err
+		}
+		if !person.Active {
+			if err := revokeGrants(tx, actor, "person_id = ?", person.ID); err != nil {
+				return err
+			}
+		}
+		return recordAudit(tx, Audit{ActorID: actor, Action: "person.save", PersonID: person.ID})
+	})
+	return person, err
+}
+
+func uniqueLegacyName(tx *gorm.DB, tenantID, personID, username string) error {
+	if username == "" {
+		return nil
+	}
+	var count int64
+	if err := tx.Model(&Person{}).Where("tenant_id = ? AND id <> ? AND LOWER(local_username) = ?",
+		tenantID, personID, strings.ToLower(username)).Count(&count).Error; err != nil {
+		return err
+	}
+	if count != 0 {
+		return ErrConflict
+	}
+	return nil
+}
+
+func (s Service) SaveAssignment(ctx context.Context, actor uint, input Assignment) (Assignment, error) {
+	if !idOK(input.PersonID) || !idOK(input.SiteID) {
+		return Assignment{}, ErrInvalid
+	}
+	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		person, err := personByID(lock(tx), input.PersonID)
+		if err != nil {
+			return err
+		}
+		if person.Kind != Engineer || input.Active && !person.Active {
+			return ErrDenied
+		}
+		site, err := siteByID(lock(tx), input.SiteID)
+		if err != nil {
+			return err
+		}
+		if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "person_id"}, {Name: "site_id"}},
+			DoUpdates: clause.AssignmentColumns([]string{"active"})}).Create(&input).Error; err != nil {
+			return err
+		}
+		if !input.Active {
+			if err := revokeGrants(tx, actor, "site_id = ? AND person_id = ?", site.ID, person.ID); err != nil {
+				return err
+			}
+		}
+		if err := bump(tx, site.ID); err != nil {
+			return err
+		}
+		return recordAudit(tx, Audit{ActorID: actor, Action: "assignment.save", SiteID: site.ID, PersonID: person.ID})
+	})
+	return input, err
+}
+
+func scopeAllowed(db *gorm.DB, site Site, person Person, onlyEngineer bool) error {
+	if !person.Active {
+		return ErrDenied
+	}
+	if person.Kind == Employee {
+		if onlyEngineer || person.TenantID != site.TenantID {
+			return ErrDenied
+		}
+		return nil
+	}
+	var assignment Assignment
+	err := db.First(&assignment, "site_id = ? AND person_id = ? AND active = ?", site.ID, person.ID, true).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ErrDenied
+	}
+	return err
+}
+
+func siteFresh(site Site, now time.Time) bool {
+	return site.Healthy && !site.ObservedAt.IsZero() && now.Sub(site.ObservedAt) < 60*time.Second
+}
+
+func allowedGroups(site Site) []int64 {
+	if len(site.ApprovedGroupIDs) == 0 {
+		return append([]int64{}, site.GroupIDs...)
+	}
+	groups := []int64{}
+	for _, id := range site.GroupIDs {
+		if slices.Contains(site.ApprovedGroupIDs, id) {
+			groups = append(groups, id)
+		}
+	}
+	return groups
+}
+
+func bump(db *gorm.DB, siteID string) error {
+	return db.Model(&Site{}).Where("id = ?", siteID).Update("version", gorm.Expr("version + 1")).Error
+}
+
+type GrantInput struct {
+	GrantID         string    `json:"grantId"`
+	ExpectedVersion uint64    `json:"expectedVersion"`
+	PersonID        string    `json:"personId"`
+	SiteID          string    `json:"siteId"`
+	Channel         string    `json:"channel"`
+	StartsAt        time.Time `json:"startsAt"`
+	EndsAt          time.Time `json:"endsAt"`
+	UpdateScope     bool      `json:"updateScope"`
+}
+
+func (s Service) SaveGrant(ctx context.Context, actor uint, input GrantInput) (Grant, error) {
+	if !idOK(input.PersonID) || !idOK(input.SiteID) ||
+		input.GrantID != "" && (!idOK(input.GrantID) || input.ExpectedVersion == 0) ||
+		input.GrantID == "" && input.ExpectedVersion != 0 ||
+		input.Channel != Web && input.Channel != Mobile && input.Channel != Notify ||
+		input.StartsAt.IsZero() || !input.StartsAt.Before(input.EndsAt) || !time.Now().Before(input.EndsAt) {
+		return Grant{}, ErrInvalid
+	}
+	var grant Grant
+	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		person, err := personByID(lock(tx), input.PersonID)
+		if err != nil {
+			return err
+		}
+		if person.AdminUserID != nil && *person.AdminUserID == actor {
+			return ErrDenied
+		}
+		site, err := siteByID(lock(tx), input.SiteID)
+		if err != nil {
+			return err
+		}
+		if !site.ChannelEnabled(input.Channel) {
+			return ErrDenied
+		}
+		if err := scopeAllowed(tx, site, person, input.Channel == Web); err != nil {
+			return err
+		}
+		if !siteFresh(site, time.Now()) {
+			return ErrUnavailable
+		}
+		scope := allowedGroups(site)
+		if len(scope) == 0 {
+			return ErrUnavailable
+		}
+		err = tx.First(&grant, "site_id = ? AND person_id = ? AND channel = ?", site.ID, person.ID, input.Channel).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			if input.GrantID != "" {
+				return ErrConflict
+			}
+			grant.ID = uuid.NewString()
+		} else if err != nil {
+			return err
+		} else if grant.ID != input.GrantID || grant.Version != input.ExpectedVersion {
+			return ErrConflict
+		} else if !input.UpdateScope {
+			scope = slices.DeleteFunc(scope, func(group int64) bool { return !slices.Contains(grant.GroupIDs, group) })
+			if len(scope) == 0 {
+				return ErrUnavailable
+			}
+		}
+		grant.PersonID, grant.SiteID, grant.TenantID, grant.Channel = person.ID, site.ID, site.TenantID, input.Channel
+		grant.Version, grant.SiteVersion = grant.Version+1, site.Version+1
+		grant.StartsAt, grant.EndsAt = input.StartsAt.UTC(), input.EndsAt.UTC()
+		grant.GroupIDs, grant.Consent, grant.Active, grant.ActorID = scope, site.Consent, true, actor
+		if err := tx.Save(&grant).Error; err != nil {
+			return err
+		}
+		if err := recordRevision(tx, grant); err != nil {
+			return err
+		}
+		if err := bump(tx, site.ID); err != nil {
+			return err
+		}
+		return recordAudit(tx, Audit{ActorID: actor, Action: "grant.save", SiteID: site.ID, PersonID: person.ID, GrantID: grant.ID})
+	})
+	return grant, err
+}
+
+func (s Service) Revoke(ctx context.Context, actor uint, grantID string) error {
+	if !idOK(grantID) {
+		return ErrInvalid
+	}
+	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var grant Grant
+		if err := tx.First(&grant, "id = ?", grantID).Error; err != nil {
+			return err
+		}
+		if _, err := siteByID(lock(tx), grant.SiteID); err != nil {
+			return err
+		}
+		if err := tx.First(&grant, "id = ?", grantID).Error; err != nil || !grant.Active {
+			return err
+		}
+		if err := revokeGrants(tx, actor, "id = ?", grantID); err != nil {
+			return err
+		}
+		return bump(tx, grant.SiteID)
+	})
+}
+
+func launchDigest(value string) string {
+	sum := sha256.Sum256([]byte(value))
+	return hex.EncodeToString(sum[:])
+}
+
+func launchSecret() (string, error) {
+	var raw [32]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(raw[:]), nil
+}

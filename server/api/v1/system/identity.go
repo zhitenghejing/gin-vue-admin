@@ -1,6 +1,7 @@
 package system
 
 import (
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"net/url"
@@ -19,7 +20,18 @@ import (
 type IdentityApi struct{}
 
 const identityRefreshCookie = "gva_identity_refresh"
-const identityBrowserCookie = "gva_oidc_browser"
+const identityBrowserCookiePrefix = "gva_oidc_browser_"
+
+func identityBrowserCookieName(state string) string {
+	if len(state) != base64.RawURLEncoding.EncodedLen(32) {
+		return ""
+	}
+	value, err := base64.RawURLEncoding.Strict().DecodeString(state)
+	if err != nil || len(value) != 32 {
+		return ""
+	}
+	return identityBrowserCookiePrefix + state
+}
 
 func identityFailure(c *gin.Context, err error) {
 	if errors.Is(err, services.ErrIdentityNotEnrolled) {
@@ -40,6 +52,23 @@ func identityFailure(c *gin.Context, err error) {
 		return
 	}
 	c.JSON(http.StatusServiceUnavailable, response.Response{Code: response.ERROR, Data: nil, Msg: "统一身份服务暂不可用，请联系管理员"})
+}
+
+func identityCallbackFailure(c *gin.Context, err error) {
+	cfg := global.GVA_CONFIG.Identity
+	if cfg.Enabled && errors.Is(err, services.ErrIdentityDenied) && c.NegotiateFormat(gin.MIMEJSON, gin.MIMEHTML) == gin.MIMEHTML {
+		if page, parseErr := url.Parse(cfg.FrontendURL); parseErr == nil && page.Host != "" && page.User == nil &&
+			(page.Scheme == "https" || page.Scheme == "http" && cfg.AllowsHTTPHost(page.Hostname())) {
+			route, _, _ := strings.Cut(page.Fragment, "?")
+			if route == "" {
+				route = "/auth/callback"
+			}
+			page.Fragment, page.RawFragment = route+"?failed=1", ""
+			c.Redirect(http.StatusFound, page.String())
+			return
+		}
+	}
+	identityFailure(c, err)
 }
 func identityCookie(c *gin.Context, name, value string, age int) {
 	c.SetSameSite(http.SameSiteLaxMode)
@@ -93,12 +122,12 @@ func (*IdentityApi) IdentityLogin(c *gin.Context) {
 		identityFailure(c, err)
 		return
 	}
-	target, browser, err := r.BeginLogin(c.Request.Context())
+	target, state, browser, err := r.BeginLogin(c.Request.Context())
 	if err != nil {
 		identityFailure(c, err)
 		return
 	}
-	identityCookie(c, identityBrowserCookie, browser, 300)
+	identityCookie(c, identityBrowserCookieName(state), browser, 300)
 	c.Redirect(http.StatusFound, target)
 }
 
@@ -113,21 +142,24 @@ func (*IdentityApi) IdentityLogin(c *gin.Context) {
 // @Failure 503 {object} response.Response
 // @Router /admin/auth/callback [get]
 func (*IdentityApi) IdentityCallback(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	c.Header("Referrer-Policy", "no-referrer")
+	state, code := c.Query("state"), c.Query("code")
+	name := identityBrowserCookieName(state)
+	if name == "" || code == "" || c.Query("error") != "" || c.Query("iss") != "" && c.Query("iss") != global.GVA_CONFIG.Identity.Issuer {
+		identityCallbackFailure(c, services.ErrIdentityDenied)
+		return
+	}
 	r, err := identityService.Runtime()
 	if err != nil {
 		identityFailure(c, err)
 		return
 	}
-	browser, _ := c.Cookie(identityBrowserCookie)
-	identityCookie(c, identityBrowserCookie, "", -1)
-	c.Header("Referrer-Policy", "no-referrer")
-	if c.Query("error") != "" || c.Query("iss") != "" && c.Query("iss") != global.GVA_CONFIG.Identity.Issuer {
-		identityFailure(c, services.ErrIdentityDenied)
-		return
-	}
-	login, err := r.CompleteLogin(c.Request.Context(), c.Query("state"), browser, c.Query("code"))
+	browser, _ := c.Cookie(name)
+	identityCookie(c, name, "", -1)
+	login, err := r.CompleteLogin(c.Request.Context(), state, browser, code)
 	if err != nil {
-		identityFailure(c, err)
+		identityCallbackFailure(c, err)
 		return
 	}
 	identityCookie(c, identityRefreshCookie, login.RefreshToken, int((8 * time.Hour).Seconds()))

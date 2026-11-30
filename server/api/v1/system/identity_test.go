@@ -1,6 +1,7 @@
 package system
 
 import (
+	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -47,4 +48,39 @@ func TestIdentityLANLoginStartsOnCanonicalHTTPSOrigin(t *testing.T) {
 	require.Equal(t, http.StatusFound, recorder.Code)
 	require.Equal(t, "https://preview.example/api/admin/auth/login", recorder.Header().Get("Location"))
 	require.Empty(t, recorder.Result().Cookies(), "the transaction cookie must be issued on the canonical origin")
+}
+
+func TestIdentityExpiredBrowserCallbackReturnsToRetryPage(t *testing.T) {
+	previous := global.GVA_CONFIG.Identity
+	t.Cleanup(func() { global.GVA_CONFIG.Identity = previous })
+	global.GVA_CONFIG.Identity.Enabled = true
+	global.GVA_CONFIG.Identity.FrontendURL = "https://preview.example/#/auth/callback"
+	for _, tc := range []struct {
+		accept   string
+		status   int
+		location string
+	}{
+		{"text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", http.StatusFound, "https://preview.example/#/auth/callback?failed=1"},
+		{"application/json", http.StatusUnauthorized, ""},
+	} {
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodGet, "/admin/auth/callback?error=access_denied", nil)
+		c.Request.Header.Set("Accept", tc.accept)
+		new(IdentityApi).IdentityCallback(c)
+		require.Equal(t, tc.status, recorder.Code)
+		require.Equal(t, tc.location, recorder.Header().Get("Location"))
+		require.Equal(t, "no-store", recorder.Header().Get("Cache-Control"))
+		require.Equal(t, "no-referrer", recorder.Header().Get("Referrer-Policy"))
+	}
+}
+
+func TestIdentityBrowserCookiesAreScopedToEachTransaction(t *testing.T) {
+	first, second := [32]byte{1}, [32]byte{2}
+	firstState := base64.RawURLEncoding.EncodeToString(first[:])
+	secondState := base64.RawURLEncoding.EncodeToString(second[:])
+	require.NotEmpty(t, identityBrowserCookieName(firstState))
+	require.NotEmpty(t, identityBrowserCookieName(secondState))
+	require.NotEqual(t, identityBrowserCookieName(firstState), identityBrowserCookieName(secondState))
+	require.Empty(t, identityBrowserCookieName(firstState[:len(firstState)-1]+"\r"))
 }

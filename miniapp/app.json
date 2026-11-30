@@ -1,0 +1,10 @@
+{
+  "pages": ["pages/portal/index", "pages/alerts/index"],
+  "window": {
+    "navigationBarTitleText": "客户运维",
+    "navigationBarBackgroundColor": "#103935",
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#f5f8f7"
+  },
+  "style": "v2"
+}

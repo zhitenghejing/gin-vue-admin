@@ -1,0 +1,34 @@
+<view class="screen">
+  <view class="heading">客户运维</view>
+  <view class="error" wx:if="{{error}}">{{error}}</view>
+  <view class="panel" wx:if="{{session && !session.bound}}">
+    <view class="item-title">绑定业务账号</view>
+    <view class="item-meta">复制绑定页地址，在浏览器中用统一账号登录并生成绑定码。</view>
+    <button size="mini" bindtap="copyBinding" class="copy">复制绑定页地址</button>
+    <input value="{{bindingCode}}" bindinput="codeChanged" placeholder="粘贴绑定码" maxlength="70" aria-label="绑定码" />
+    <button type="primary" size="mini" loading="{{loading}}" bindtap="bind">确认绑定</button>
+  </view>
+  <block wx:elif="{{session.bound}}">
+    <picker wx:if="{{sites.length}}" mode="selector" range="{{sites}}" range-key="siteName" value="{{siteIndex}}" bindchange="changeSite">
+      <view class="panel site-select">当前站点 <text class="site-select__name">{{sites[siteIndex].tenantName}} · {{sites[siteIndex].siteName}}</text></view>
+    </picker>
+    <view class="panel" wx:else>{{loading ? '正在读取授权站点…' : '暂无允许访问的站点'}}</view>
+    <view class="panel actions" wx:if="{{sites.length}}">
+      <button size="mini" type="{{resource === 'alerts' ? 'primary' : 'default'}}" data-resource="alerts" bindtap="switchResource">活跃告警</button>
+      <button size="mini" type="{{resource === 'targets' ? 'primary' : 'default'}}" data-resource="targets" bindtap="switchResource">监控对象</button>
+    </view>
+    <block wx:for="{{rows}}" wx:key="id">
+      <view class="panel" data-id="{{item.id}}" bindtap="viewDetails" role="button" aria-label="{{item.ruleName || item.ident}}">
+        <view class="item-title">{{item.ruleName || item.ident}}</view>
+        <view class="item-meta" wx:if="{{resource === 'alerts'}}">等级 {{item.severity}}</view>
+      </view>
+    </block>
+    <view class="panel" wx:if="{{sites.length && !rows.length && !loading && !error}}">暂无可见记录</view>
+    <view class="panel actions">
+      <button size="mini" bindtap="refresh" loading="{{loading}}">刷新</button>
+      <button wx:if="{{hasMore}}" size="mini" bindtap="more" loading="{{loading}}">加载更多</button>
+      <button size="mini" bindtap="unbind" disabled="{{loading}}">解绑</button>
+    </view>
+  </block>
+  <button wx:else size="mini" type="primary" bindtap="refresh" loading="{{loading}}">{{loading ? '正在登录' : '重新登录'}}</button>
+</view>

@@ -1,0 +1,382 @@
+package sitecontrol
+
+import (
+	"context"
+	"errors"
+	"net/url"
+	"slices"
+	"time"
+
+	identity "github.com/flipped-aurora/gin-vue-admin/server/model/system"
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+)
+
+type Actor struct {
+	ID        uint
+	SessionID string
+	Issuer    string
+	Subject   string
+}
+
+func (s Service) Actor(ctx context.Context, userID uint, sessionID string) (Actor, error) {
+	if userID == 0 || sessionID == "" {
+		return Actor{}, ErrDenied
+	}
+	return loadActor(s.DB.WithContext(ctx), userID, sessionID)
+}
+
+func loadActor(db *gorm.DB, userID uint, sessionID string) (Actor, error) {
+	var session identity.AuthSession
+	if err := db.First(&session, "id = ? AND user_id = ? AND kind = ? AND expires_at > ? AND revoked_at IS NULL",
+		sessionID, userID, "admin", time.Now().UTC()).Error; err != nil {
+		return Actor{}, ErrDenied
+	}
+	var linked identity.IdentityAccount
+	if err := db.First(&linked, "id = ? AND admin_user_id = ?", session.IdentityAccountID, userID).Error; err != nil {
+		return Actor{}, ErrDenied
+	}
+	return Actor{ID: userID, SessionID: sessionID, Issuer: linked.Issuer, Subject: linked.Subject}, nil
+}
+
+func personForActor(db *gorm.DB, actor Actor) (Person, error) {
+	var person Person
+	err := db.First(&person, "admin_user_id = ? AND issuer = ? AND subject = ? AND active = ? AND kind = ?",
+		actor.ID, actor.Issuer, actor.Subject, true, Engineer).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return Person{}, ErrDenied
+	}
+	return person, err
+}
+
+func grantCurrent(db *gorm.DB, site Site, person Person, grant Grant, now time.Time) error {
+	if !site.ChannelEnabled(grant.Channel) || !grant.Active || grant.Consent != site.Consent || now.Before(grant.StartsAt) || !now.Before(grant.EndsAt) ||
+		grant.SiteID != site.ID || grant.TenantID != site.TenantID || grant.PersonID != person.ID ||
+		len(grant.GroupIDs) == 0 {
+		return ErrDenied
+	}
+	if err := scopeAllowed(db, site, person, grant.Channel == Web); err != nil {
+		return err
+	}
+	return nil
+}
+
+func gatewayFresh(site Site, now time.Time) bool {
+	return site.GatewayHealthy && !site.GatewayObservedAt.IsZero() && now.Sub(site.GatewayObservedAt) < time.Minute
+}
+
+func grantReady(site Site, grant Grant, now time.Time) error {
+	if grant.Channel == Web && !gatewayFresh(site, now) {
+		return ErrUnavailable
+	}
+	if !siteFresh(site, now) || site.ReadyVersion < grant.SiteVersion ||
+		!slices.Contains(site.ReadyGrantIDs, grant.ID) {
+		return ErrUnavailable
+	}
+	allowed := allowedGroups(site)
+	for _, group := range grant.GroupIDs {
+		if !slices.Contains(allowed, group) {
+			return ErrUnavailable
+		}
+	}
+	return nil
+}
+
+type MySite struct {
+	TenantID   string    `json:"tenantId"`
+	TenantName string    `json:"tenantName"`
+	SiteID     string    `json:"siteId"`
+	SiteName   string    `json:"siteName"`
+	State      string    `json:"state"`
+	Healthy    bool      `json:"healthy"`
+	EndsAt     time.Time `json:"endsAt,omitempty"`
+}
+
+func (s Service) MySites(ctx context.Context, actor Actor) ([]MySite, error) {
+	db := s.DB.WithContext(ctx)
+	person, err := personForActor(db, actor)
+	if errors.Is(err, ErrDenied) {
+		return []MySite{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var sites []Site
+	if err := db.Where("id IN (?)", db.Model(&Assignment{}).Select("site_id").
+		Where("person_id = ? AND active = ?", person.ID, true)).Order("name, id").Find(&sites).Error; err != nil {
+		return nil, err
+	}
+	items := make([]MySite, 0, len(sites))
+	now := time.Now()
+	for _, site := range sites {
+		var tenant Tenant
+		if err := db.First(&tenant, "id = ?", site.TenantID).Error; err != nil {
+			return nil, err
+		}
+		item := MySite{TenantID: tenant.ID, TenantName: tenant.Name, SiteID: site.ID,
+			SiteName: site.Name, State: "unauthorized", Healthy: siteFresh(site, now) && gatewayFresh(site, now)}
+		var grant Grant
+		err := db.First(&grant, "person_id = ? AND site_id = ? AND channel = ?", person.ID, site.ID, Web).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, err
+		}
+		if err == nil && grant.Active {
+			item.EndsAt = grant.EndsAt
+			switch {
+			case !now.Before(grant.EndsAt):
+				item.State = "expired"
+			case now.Before(grant.StartsAt):
+				item.State = "scheduled"
+			case grantCurrent(db, site, person, grant, now) != nil:
+				item.State = "unauthorized"
+			case !item.Healthy:
+				item.State = "offline"
+			case grantReady(site, grant, now) != nil:
+				item.State = "syncing"
+			default:
+				item.State = "ready"
+			}
+		}
+		items = append(items, item)
+	}
+	return items, nil
+}
+
+type LaunchResult struct {
+	URL       string `json:"url"`
+	RequestID string `json:"requestId"`
+}
+
+func (s Service) StartLaunch(ctx context.Context, actor Actor, siteID string) (LaunchResult, error) {
+	if !idOK(siteID) {
+		return LaunchResult{}, ErrInvalid
+	}
+	secret, err := launchSecret()
+	if err != nil {
+		return LaunchResult{}, err
+	}
+	requestID := uuid.NewString()
+	result := LaunchResult{RequestID: requestID}
+	var personID string
+	db := s.DB.WithContext(ctx)
+	err = db.Transaction(func(tx *gorm.DB) error {
+		person, err := personForActor(tx, actor)
+		if err != nil {
+			return err
+		}
+		personID = person.ID
+		site, err := siteByID(lock(tx), siteID)
+		if err != nil {
+			return ErrDenied
+		}
+		var grant Grant
+		if err := tx.First(&grant, "person_id = ? AND site_id = ? AND channel = ?", person.ID, site.ID, Web).Error; err != nil {
+			return ErrDenied
+		}
+		now := time.Now().UTC()
+		if err := grantCurrent(tx, site, person, grant, now); err != nil {
+			return err
+		}
+		if err := grantReady(site, grant, now); err != nil {
+			return err
+		}
+		expiresAt := now.Add(2 * time.Minute)
+		if grant.EndsAt.Before(expiresAt) {
+			expiresAt = grant.EndsAt
+		}
+		launch := Launch{Digest: launchDigest(secret), RequestID: requestID, GrantID: grant.ID,
+			Version: grant.Version, SessionID: actor.SessionID, ExpiresAt: expiresAt}
+		if err := tx.Where("expires_at <= ?", now).Delete(&Launch{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("expires_at <= ?", now).Delete(&LaunchReceipt{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Create(&launch).Error; err != nil {
+			return err
+		}
+		result.URL = site.RemoteOrigin + "/access/start?" + url.Values{"launch": []string{secret}}.Encode()
+		return recordAudit(tx, Audit{ActorID: actor.ID, Action: "launch.start", SiteID: site.ID,
+			PersonID: person.ID, GrantID: grant.ID, RequestID: requestID})
+	})
+	if err != nil {
+		// Denials are audited independently of the failed transaction.
+		_ = recordAudit(db, Audit{ActorID: actor.ID, Action: "launch.denied", SiteID: siteID, PersonID: personID, RequestID: requestID})
+	}
+	return result, err
+}
+
+type ConsumeInput struct {
+	Launch  string `json:"launch"`
+	SiteID  string `json:"siteId"`
+	Issuer  string `json:"issuer"`
+	Subject string `json:"subject"`
+}
+
+func (s Service) Consume(ctx context.Context, authenticatedSite string, input ConsumeInput) (Decision, error) {
+	if authenticatedSite != input.SiteID || len(input.Launch) != 43 {
+		return Decision{}, ErrDenied
+	}
+	var decision Decision
+	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var launch Launch
+		now := time.Now().UTC()
+		if err := tx.First(&launch, "digest = ? AND expires_at > ?", launchDigest(input.Launch), now).Error; err != nil {
+			return ErrDenied
+		}
+		site, err := siteByID(lock(tx), input.SiteID)
+		if err != nil {
+			return ErrDenied
+		}
+		var grant Grant
+		if err := tx.First(&grant, "id = ? AND site_id = ? AND version = ? AND channel = ?",
+			launch.GrantID, site.ID, launch.Version, Web).Error; err != nil {
+			return ErrDenied
+		}
+		person, err := personByID(tx, grant.PersonID)
+		if err != nil || person.AdminUserID == nil || input.Issuer != person.Issuer || input.Subject != person.Subject {
+			return ErrDenied
+		}
+		actor, err := loadActor(tx, *person.AdminUserID, launch.SessionID)
+		if err != nil || actor.Issuer != person.Issuer || actor.Subject != person.Subject {
+			return ErrDenied
+		}
+		if err := grantCurrent(tx, site, person, grant, now); err != nil {
+			return err
+		}
+		if err := grantReady(site, grant, now); err != nil {
+			return err
+		}
+		consumed := tx.Where("digest = ? AND expires_at > ?", launch.Digest, now).Delete(&Launch{})
+		if consumed.Error != nil {
+			return consumed.Error
+		}
+		if consumed.RowsAffected != 1 {
+			return ErrDenied
+		}
+		receipt := LaunchReceipt{RequestID: launch.RequestID, GrantID: grant.ID, Version: grant.Version,
+			SessionID: launch.SessionID, ExpiresAt: grant.EndsAt}
+		if err := tx.Create(&receipt).Error; err != nil {
+			return err
+		}
+		decision = Decision{SiteID: site.ID, TenantID: site.TenantID, PersonID: person.ID,
+			GrantID: grant.ID, GrantVersion: grant.Version, Subject: person.Subject, Issuer: person.Issuer,
+			ExpiresAt: grant.EndsAt, RequestID: launch.RequestID}
+		return recordAudit(tx, Audit{ActorID: *person.AdminUserID, Action: "launch.consume", SiteID: site.ID,
+			PersonID: person.ID, GrantID: grant.ID, RequestID: launch.RequestID})
+	})
+	return decision, err
+}
+
+func (s Service) Check(ctx context.Context, authenticatedSite string, expected Decision) error {
+	if authenticatedSite != expected.SiteID || !idOK(expected.GrantID) || !idOK(expected.PersonID) || !idOK(expected.RequestID) {
+		return ErrDenied
+	}
+	db := s.DB.WithContext(ctx)
+	site, err := siteByID(db, expected.SiteID)
+	if err != nil || site.TenantID != expected.TenantID {
+		return ErrDenied
+	}
+	person, err := personByID(db, expected.PersonID)
+	if err != nil || person.AdminUserID == nil || expected.Issuer != person.Issuer || expected.Subject != person.Subject {
+		return ErrDenied
+	}
+	var user identity.SysUser
+	if err := db.First(&user, "id = ? AND enable = ?", *person.AdminUserID, 1).Error; err != nil {
+		return ErrDenied
+	}
+	var account identity.IdentityAccount
+	if err := db.First(&account, "admin_user_id = ? AND issuer = ? AND subject = ?", user.ID, person.Issuer, person.Subject).Error; err != nil {
+		return ErrDenied
+	}
+	var admission identity.ConsoleAdmission
+	if err := db.First(&admission, "identity_account_id = ? AND active = ?", account.ID, true).Error; err != nil {
+		return ErrDenied
+	}
+	now := time.Now()
+	var receipt LaunchReceipt
+	if err := db.First(&receipt, "request_id = ? AND grant_id = ? AND version = ? AND expires_at > ?",
+		expected.RequestID, expected.GrantID, expected.GrantVersion, now.UTC()).Error; err != nil {
+		return ErrDenied
+	}
+	actor, err := loadActor(db, user.ID, receipt.SessionID)
+	if err != nil || actor.Issuer != person.Issuer || actor.Subject != person.Subject {
+		return ErrDenied
+	}
+	var grant Grant
+	if err := db.First(&grant, "id = ? AND site_id = ? AND version = ? AND channel = ?",
+		expected.GrantID, site.ID, expected.GrantVersion, Web).Error; err != nil {
+		return ErrDenied
+	}
+	if err := grantCurrent(db, site, person, grant, now); err != nil {
+		return err
+	}
+	return grantReady(site, grant, now)
+}
+
+func (s Service) ChannelSite(ctx context.Context, personID, siteID, channel string) (Site, Grant, error) {
+	if channel != Mobile && channel != Notify {
+		return Site{}, Grant{}, ErrInvalid
+	}
+	db := s.DB.WithContext(ctx)
+	site, err := siteByID(db, siteID)
+	if err != nil {
+		return Site{}, Grant{}, ErrDenied
+	}
+	person, err := personByID(db, personID)
+	if err != nil {
+		return Site{}, Grant{}, ErrDenied
+	}
+	var grant Grant
+	if err := db.First(&grant, "person_id = ? AND site_id = ? AND channel = ?", personID, siteID, channel).Error; err != nil {
+		return Site{}, Grant{}, ErrDenied
+	}
+	now := time.Now()
+	if err := grantCurrent(db, site, person, grant, now); err != nil {
+		return Site{}, Grant{}, err
+	}
+	if err := grantReady(site, grant, now); err != nil {
+		return Site{}, Grant{}, err
+	}
+	return site, grant, nil
+}
+
+func (s Service) ChannelSites(ctx context.Context, personID, channel string) ([]MySite, error) {
+	if channel != Mobile && channel != Notify {
+		return nil, ErrInvalid
+	}
+	var grants []Grant
+	db := s.DB.WithContext(ctx)
+	person, err := personByID(db, personID)
+	if err != nil {
+		return nil, ErrDenied
+	}
+	if err := db.Where("person_id = ? AND channel = ? AND active = ?", personID, channel, true).Find(&grants).Error; err != nil {
+		return nil, err
+	}
+	items := make([]MySite, 0, len(grants))
+	now := time.Now()
+	for _, grant := range grants {
+		site, err := siteByID(db, grant.SiteID)
+		if err != nil {
+			return nil, err
+		}
+		if grantCurrent(db, site, person, grant, now) != nil {
+			continue
+		}
+		var tenant Tenant
+		if err := db.First(&tenant, "id = ?", site.TenantID).Error; err != nil {
+			return nil, err
+		}
+		healthy := siteFresh(site, now)
+		state := "ready"
+		if !healthy {
+			state = "offline"
+		} else if grantReady(site, grant, now) != nil {
+			state = "syncing"
+		}
+		items = append(items, MySite{TenantID: tenant.ID, TenantName: tenant.Name, SiteID: site.ID,
+			SiteName: site.Name, State: state, Healthy: healthy, EndsAt: grant.EndsAt})
+	}
+	return items, nil
+}

@@ -1,0 +1,594 @@
+package sitecontrol
+
+import (
+	"errors"
+	"net/http"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/flipped-aurora/gin-vue-admin/server/global"
+	identity "github.com/flipped-aurora/gin-vue-admin/server/model/system"
+
+	"github.com/flipped-aurora/gin-vue-admin/server/model/common/response"
+	system "github.com/flipped-aurora/gin-vue-admin/server/service/system"
+	"github.com/flipped-aurora/gin-vue-admin/server/utils"
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+)
+
+type API struct {
+	service Service
+	admins  map[uint]bool
+}
+
+type Overview struct {
+	Tenants     []Tenant     `json:"tenants"`
+	Sites       []Site       `json:"sites"`
+	People      []Person     `json:"people"`
+	Assignments []Assignment `json:"assignments"`
+	Grants      []Grant      `json:"grants"`
+	Invites     []Invitation `json:"invites"`
+}
+
+func readJSON(c *gin.Context, dst any) error {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
+	if err := c.ShouldBindJSON(dst); err != nil {
+		return ErrInvalid
+	}
+	return nil
+}
+
+func errBrief(err error) string {
+	switch {
+	case errors.Is(err, ErrInvalid), errors.Is(err, ErrDenied), errors.Is(err, ErrConflict), errors.Is(err, ErrUnavailable):
+		return err.Error()
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return "找不到对应记录"
+	default:
+		return "站点权限操作未完成"
+	}
+}
+
+func writeResult(c *gin.Context, value any, err error) {
+	c.Header("Cache-Control", "no-store")
+	if err != nil {
+		response.FailWithMessage(errBrief(err), c)
+		return
+	}
+	response.OkWithData(value, c)
+}
+
+func (a API) actor(c *gin.Context, admin bool) (Actor, error) {
+	claims, err := utils.GetClaims(c)
+	if err != nil || claims == nil || admin && !a.admins[claims.BaseClaims.ID] {
+		return Actor{}, ErrDenied
+	}
+	return a.service.Actor(c.Request.Context(), claims.BaseClaims.ID, claims.SessionID)
+}
+
+// overview godoc
+// @Tags SiteControl
+// @Summary 查看客户、站点、员工和授权
+// @Security ApiKeyAuth
+// @Success 200 {object} response.Response{data=Overview}
+// @Router /site-control/overview [get]
+func (a API) overview(c *gin.Context) {
+	if _, err := a.actor(c, true); err != nil {
+		writeResult(c, nil, err)
+		return
+	}
+	db := a.service.DB.WithContext(c.Request.Context())
+	data := Overview{
+		Tenants: []Tenant{}, Sites: []Site{}, People: []Person{}, Assignments: []Assignment{},
+		Grants: []Grant{}, Invites: []Invitation{},
+	}
+	for _, collection := range []any{&data.Tenants, &data.Sites, &data.People, &data.Assignments, &data.Grants, &data.Invites} {
+		if err := db.Find(collection).Error; err != nil {
+			writeResult(c, nil, err)
+			return
+		}
+	}
+	sites := make(map[string]Site, len(data.Sites))
+	now := time.Now()
+	for i := range data.Sites {
+		site := &data.Sites[i]
+		site.Healthy, site.GatewayHealthy = siteFresh(*site, now), gatewayFresh(*site, now)
+		sites[site.ID] = *site
+	}
+	for i := range data.Grants {
+		grant := &data.Grants[i]
+		site := sites[grant.SiteID]
+		grant.Synced = site.ReadyVersion >= grant.SiteVersion && slices.Contains(site.ReadyGrantIDs, grant.ID)
+	}
+	writeResult(c, data, nil)
+}
+
+type PersonStatus struct {
+	Activation string `json:"activation"`
+	Roster     string `json:"roster"`
+}
+
+// personStatus godoc
+// @Tags SiteControl
+// @Summary 核对院方人员在身份中心的激活及站点名册同步状态
+// @Security ApiKeyAuth
+// @Param id query string true "业务人员 ID"
+// @Success 200 {object} response.Response{data=PersonStatus}
+// @Router /site-control/person-status [get]
+func (a API) personStatus(c *gin.Context) {
+	if _, err := a.actor(c, true); err != nil {
+		writeResult(c, nil, err)
+		return
+	}
+	id := c.Query("id")
+	if !idOK(id) {
+		writeResult(c, nil, ErrInvalid)
+		return
+	}
+	ctx := c.Request.Context()
+	db := a.service.DB.WithContext(ctx)
+	person, err := personByID(db, id)
+	if err != nil || person.Kind != Employee {
+		writeResult(c, nil, ErrDenied)
+		return
+	}
+	runtime, err := (&system.IdentityService{}).Runtime()
+	if err != nil {
+		writeResult(c, nil, ErrUnavailable)
+		return
+	}
+	state, err := runtime.SubjectActivation(ctx, person.Issuer, person.Subject)
+	if err != nil {
+		writeResult(c, nil, ErrUnavailable)
+		return
+	}
+	view := PersonStatus{Activation: state, Roster: "no-site"}
+	var site Site
+	err = db.First(&site, "tenant_id = ?", person.TenantID).Error
+	if err == nil {
+		view.Roster = "syncing"
+		if site.ReadyVersion == site.Version && siteFresh(site, time.Now()) {
+			view.Roster = "synced"
+			if slices.Contains(site.FailedPersonIDs, id) {
+				view.Roster = "mapping-error"
+			}
+		}
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		writeResult(c, nil, err)
+		return
+	}
+	writeResult(c, view, nil)
+}
+
+// mySites godoc
+// @Tags SiteControl
+// @Summary 查看当前工程师负责的客户和站点
+// @Security ApiKeyAuth
+// @Success 200 {object} response.Response{data=[]MySite}
+// @Router /site-control/my-sites [get]
+func (a API) mySites(c *gin.Context) {
+	actor, err := a.actor(c, false)
+	if err != nil {
+		writeResult(c, nil, err)
+		return
+	}
+	value, err := a.service.MySites(c.Request.Context(), actor)
+	writeResult(c, value, err)
+}
+
+// tenant godoc
+// @Tags SiteControl
+// @Summary 保存托管客户
+// @Security ApiKeyAuth
+// @Param data body Tenant true "客户"
+// @Success 200 {object} response.Response{data=Tenant}
+// @Router /site-control/tenant [post]
+func (a API) tenant(c *gin.Context) {
+	actor, err := a.actor(c, true)
+	var input Tenant
+	if err == nil {
+		err = readJSON(c, &input)
+	}
+	if err != nil {
+		writeResult(c, nil, err)
+		return
+	}
+	value, err := a.service.SaveTenant(c.Request.Context(), actor.ID, input)
+	writeResult(c, value, err)
+}
+
+// site godoc
+// @Tags SiteControl
+// @Summary 保存客户站点
+// @Security ApiKeyAuth
+// @Param data body SiteInput true "站点"
+// @Success 200 {object} response.Response{data=Site}
+// @Router /site-control/site [post]
+func (a API) site(c *gin.Context) {
+	actor, err := a.actor(c, true)
+	var input SiteInput
+	if err == nil {
+		err = readJSON(c, &input)
+	}
+	if err != nil {
+		writeResult(c, nil, err)
+		return
+	}
+	value, err := a.service.SaveSite(c.Request.Context(), actor.ID, input)
+	writeResult(c, value, err)
+}
+
+// person godoc
+// @Tags SiteControl
+// @Summary 保存已核验身份的人员
+// @Security ApiKeyAuth
+// @Param data body Person true "人员档案"
+// @Success 200 {object} response.Response{data=Person}
+// @Router /site-control/person [post]
+func (a API) person(c *gin.Context) {
+	actor, err := a.actor(c, true)
+	var input Person
+	if err == nil {
+		err = readJSON(c, &input)
+	}
+	if err != nil {
+		writeResult(c, nil, err)
+		return
+	}
+	ctx := c.Request.Context()
+	input.Issuer = strings.TrimSpace(input.Issuer)
+	input.Subject = strings.TrimSpace(input.Subject)
+	if input.Issuer != global.GVA_CONFIG.Identity.Issuer {
+		writeResult(c, nil, ErrInvalid)
+		return
+	}
+	if input.Active {
+		runtime, err := (&system.IdentityService{}).Runtime()
+		if err != nil {
+			writeResult(c, nil, ErrUnavailable)
+			return
+		}
+		if err := runtime.VerifySubject(ctx, input.Issuer, input.Subject); err != nil {
+			writeResult(c, nil, ErrDenied)
+			return
+		}
+		if input.Kind == Employee {
+			var linked int64
+			err := a.service.DB.WithContext(ctx).Model(&identity.IdentityAccount{}).
+				Where("issuer = ? AND subject = ? AND admin_user_id <> 0", input.Issuer, input.Subject).
+				Count(&linked).Error
+			if err != nil || linked != 0 {
+				writeResult(c, nil, ErrDenied)
+				return
+			}
+		}
+	}
+
+	value, err := a.service.SavePerson(c.Request.Context(), actor.ID, input)
+	writeResult(c, value, err)
+}
+
+// invite godoc
+// @Tags SiteControl
+// @Summary 邀请客户人员在 Keycloak 激活账号
+// @Security ApiKeyAuth
+// @Param data body InviteInput true "邀请"
+// @Success 200 {object} response.Response{data=Invitation}
+// @Router /site-control/invite [post]
+func (a API) invite(c *gin.Context) {
+	actor, err := a.actor(c, true)
+	var input InviteInput
+	if err == nil {
+		err = readJSON(c, &input)
+	}
+	if err != nil {
+		writeResult(c, nil, err)
+		return
+	}
+	runtime, err := (&system.IdentityService{}).Runtime()
+	if err != nil {
+		writeResult(c, nil, ErrUnavailable)
+		return
+	}
+	value, err := a.service.Invite(c.Request.Context(), actor.ID, input, runtime.InviteCustomer)
+	writeResult(c, value, err)
+}
+
+// assignment godoc
+// @Tags SiteControl
+// @Summary 保存工程师派工关系
+// @Security ApiKeyAuth
+// @Param data body Assignment true "派工"
+// @Success 200 {object} response.Response{data=Assignment}
+// @Router /site-control/assignment [post]
+func (a API) assignment(c *gin.Context) {
+	actor, err := a.actor(c, true)
+	var input Assignment
+	if err == nil {
+		err = readJSON(c, &input)
+	}
+	if err != nil {
+		writeResult(c, nil, err)
+		return
+	}
+	value, err := a.service.SaveAssignment(c.Request.Context(), actor.ID, input)
+	writeResult(c, value, err)
+}
+
+// grant godoc
+// @Tags SiteControl
+// @Summary 开通或更新站点渠道授权
+// @Security ApiKeyAuth
+// @Param data body GrantInput true "授权"
+// @Success 200 {object} response.Response{data=Grant}
+// @Router /site-control/grant [post]
+func (a API) grant(c *gin.Context) {
+	actor, err := a.actor(c, true)
+	var input GrantInput
+	if err == nil {
+		err = readJSON(c, &input)
+	}
+	if err != nil {
+		writeResult(c, nil, err)
+		return
+	}
+	value, err := a.service.SaveGrant(c.Request.Context(), actor.ID, input)
+	writeResult(c, value, err)
+}
+
+// grantHistory godoc
+// @Tags SiteControl
+// @Summary 查看站点授权版本与撤销记录
+// @Security ApiKeyAuth
+// @Param id query string true "授权 ID"
+// @Param page query int false "页码"
+// @Param pageSize query int false "每页条数"
+// @Success 200 {object} response.Response{data=response.PageResult{list=[]GrantRevision}}
+// @Router /site-control/grant-history [get]
+func (a API) grantHistory(c *gin.Context) {
+	if _, err := a.actor(c, true); err != nil {
+		writeResult(c, nil, err)
+		return
+	}
+	input := struct {
+		ID       string `form:"id"`
+		Page     int    `form:"page"`
+		PageSize int    `form:"pageSize"`
+	}{Page: 1, PageSize: 30}
+	if err := c.ShouldBindQuery(&input); err != nil || input.Page < 1 || input.Page > 100000 || input.PageSize < 1 || input.PageSize > 100 {
+		writeResult(c, nil, ErrInvalid)
+		return
+	}
+	rows, total, err := a.service.GrantHistory(c.Request.Context(), input.ID, input.Page, input.PageSize)
+	writeResult(c, response.PageResult{List: rows, Total: total, Page: input.Page, PageSize: input.PageSize}, err)
+}
+
+type RevokeInput struct {
+	GrantID string `json:"grantId"`
+}
+
+// revoke godoc
+// @Tags SiteControl
+// @Summary 撤销站点渠道授权
+// @Security ApiKeyAuth
+// @Param data body RevokeInput true "授权 ID"
+// @Success 200 {object} response.Response
+// @Router /site-control/revoke [post]
+func (a API) revoke(c *gin.Context) {
+	actor, err := a.actor(c, true)
+	var input RevokeInput
+	if err == nil {
+		err = readJSON(c, &input)
+	}
+	if err == nil {
+		err = a.service.Revoke(c.Request.Context(), actor.ID, input.GrantID)
+	}
+	writeResult(c, nil, err)
+}
+
+type LaunchInput struct {
+	SiteID string `json:"siteId"`
+}
+
+// launch godoc
+// @Tags SiteControl
+// @Summary 创建目标站点的一次性跳转引用
+// @Security ApiKeyAuth
+// @Param data body LaunchInput true "站点 ID"
+// @Success 200 {object} response.Response{data=LaunchResult}
+// @Router /site-control/launch [post]
+func (a API) launch(c *gin.Context) {
+	actor, err := a.actor(c, false)
+	var input LaunchInput
+	if err == nil {
+		err = readJSON(c, &input)
+	}
+	if err != nil {
+		writeResult(c, nil, err)
+		return
+	}
+	value, err := a.service.StartLaunch(c.Request.Context(), actor, input.SiteID)
+	writeResult(c, value, err)
+}
+
+func machineError(c *gin.Context, err error) {
+	status := http.StatusInternalServerError
+	switch {
+	case errors.Is(err, ErrInvalid):
+		status = http.StatusBadRequest
+	case errors.Is(err, ErrDenied), errors.Is(err, gorm.ErrRecordNotFound):
+		status = http.StatusForbidden
+	case errors.Is(err, ErrConflict):
+		status = http.StatusConflict
+	case errors.Is(err, ErrUnavailable):
+		status = http.StatusServiceUnavailable
+	}
+	c.JSON(status, gin.H{"error": errBrief(err)})
+}
+
+func (a API) machineAuth(gateway bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
+		site, err := a.service.AuthenticateSite(c.Request, gateway)
+		if err != nil {
+			machineError(c, err)
+			c.Abort()
+			return
+		}
+		c.Set("siteControlSiteID", site.ID)
+		if gateway {
+			c.Set("siteControlGatewayFingerprint", site.GatewayFingerprint)
+		}
+		c.Next()
+	}
+}
+
+// snapshot godoc
+// @Tags SiteControlMachine
+// @Summary 用站点同步证书获取本站名册和授权版本
+// @Success 200 {object} Snapshot
+// @Router /site-control/agent/snapshot [get]
+func (a API) snapshot(c *gin.Context) {
+	value, err := a.service.Snapshot(c.Request.Context(), c.GetString("siteControlSiteID"))
+	if err != nil {
+		machineError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, value)
+}
+
+// acknowledge godoc
+// @Tags SiteControlMachine
+// @Summary 确认已同步的版本、业务组和有效授权
+// @Param data body Ack true "同步结果"
+// @Success 204
+// @Router /site-control/agent/ack [post]
+func (a API) acknowledge(c *gin.Context) {
+	var value Ack
+	err := readJSON(c, &value)
+	if err == nil {
+		err = a.service.Acknowledge(c.Request.Context(), c.GetString("siteControlSiteID"), value)
+	}
+	if err != nil {
+		machineError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+// consume godoc
+// @Tags SiteControlMachine
+// @Summary 用站点网关证书兑换当前身份的单次跳转凭证
+// @Param data body ConsumeInput true "站点、凭证与网关确认的身份"
+// @Success 200 {object} Decision
+// @Router /site-control/gateway/consume [post]
+func (a API) consume(c *gin.Context) {
+	var input ConsumeInput
+	if err := readJSON(c, &input); err != nil {
+		machineError(c, err)
+		return
+	}
+	value, err := a.service.Consume(c.Request.Context(), c.GetString("siteControlSiteID"), input)
+	if err != nil {
+		machineError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, value)
+}
+
+// check godoc
+// @Tags SiteControlMachine
+// @Summary 重新核验跳转关联的中控会话及站点授权
+// @Param data body Decision true "跳转兑换结果"
+// @Success 204
+// @Router /site-control/gateway/check [post]
+func (a API) check(c *gin.Context) {
+	var input Decision
+	err := readJSON(c, &input)
+	if err == nil {
+		err = a.service.Check(c.Request.Context(), c.GetString("siteControlSiteID"), input)
+	}
+	if err == nil {
+		runtime, runtimeErr := (&system.IdentityService{}).Runtime()
+		if runtimeErr != nil {
+			err = ErrUnavailable
+		} else if runtime.VerifySubject(c.Request.Context(), input.Issuer, input.Subject) != nil {
+			err = ErrDenied
+		}
+	}
+	if err != nil {
+		machineError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+type healthInput struct {
+	Healthy bool `json:"healthy"`
+}
+
+// gatewayHealth godoc
+// @Tags SiteControlMachine
+// @Summary 签报网关到本站点的链路健康状态
+// @Param data body healthInput true "站点健康"
+// @Success 204
+// @Router /site-control/gateway/health [post]
+func (a API) gatewayHealth(c *gin.Context) {
+	var input healthInput
+	err := readJSON(c, &input)
+	if err == nil {
+		err = a.service.ReportGatewayHealth(c.Request.Context(), c.GetString("siteControlSiteID"),
+			c.GetString("siteControlGatewayFingerprint"), input.Healthy)
+	}
+	if err != nil {
+		machineError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+type AuditQuery struct {
+	TenantID string `form:"tenantId"`
+	SiteID   string `form:"siteId"`
+	PersonID string `form:"personId"`
+	From     string `form:"from"`
+	To       string `form:"to"`
+	Page     int    `form:"page"`
+	PageSize int    `form:"pageSize"`
+}
+
+// audit godoc
+// @Tags SiteControl
+// @Summary 按人员、客户、站点或时间查看授权审计
+// @Security ApiKeyAuth
+// @Param data query AuditQuery false "审计筛选"
+// @Success 200 {object} response.Response{data=response.PageResult{list=[]Audit}}
+// @Router /site-control/audit [get]
+func (a API) audit(c *gin.Context) {
+	_, err := a.actor(c, true)
+	if err != nil {
+		writeResult(c, nil, err)
+		return
+	}
+	input := AuditQuery{Page: 1, PageSize: 30}
+	if err := c.ShouldBindQuery(&input); err != nil || input.Page < 1 || input.Page > 100000 ||
+		input.PageSize < 1 || input.PageSize > 100 {
+		writeResult(c, nil, ErrInvalid)
+		return
+	}
+	rows, total, err := a.service.AuditRows(c.Request.Context(), input)
+	writeResult(c, response.PageResult{List: rows, Total: total, Page: input.Page, PageSize: input.PageSize}, err)
+}
+
+// RequireOperator checks the same named administrator and verified company
+// session as the core site-control management APIs.
+func RequireOperator(c *gin.Context, service Service) error {
+	if !strings.EqualFold(os.Getenv("GVA_SITE_CONTROL_ENABLED"), "true") {
+		return ErrDenied
+	}
+	api := API{service: service, admins: idSet(os.Getenv("GVA_SITE_CONTROL_ADMIN_USER_IDS"))}
+	_, err := api.actor(c, true)
+	return err
+}

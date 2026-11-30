@@ -3,8 +3,10 @@
 import argparse
 import base64
 import hashlib
+import hmac
 from html.parser import HTMLParser
 import http.cookiejar
+import ipaddress
 import json
 from pathlib import Path
 import secrets
@@ -18,6 +20,12 @@ import urllib.request
 import preview
 
 AGENT = 'GVA-Preview-Probe/1.0'
+
+
+class IdentityHTTPError(RuntimeError):
+    def __init__(self, status, path):
+        super().__init__(f'identity HTTP {status} at {path}')
+        self.status = status
 
 
 def read_config(path):
@@ -34,9 +42,15 @@ def read_config(path):
         return yaml.safe_load(text)
 
 
-def origin_url(value):
+def origin_url(value, development_http_host=''):
     url = urllib.parse.urlsplit(value)
-    if url.scheme != 'https' or not url.hostname or url.username or url.password or url.path not in ('', '/') or url.query or url.fragment:
+    allowed_http = False
+    if url.scheme == 'http' and development_http_host and url.hostname == development_http_host:
+        address = ipaddress.ip_address(development_http_host)
+        private_ranges = ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')
+        allowed_http = url.port is not None and 1024 <= url.port <= 65535 and any(
+            address in ipaddress.ip_network(subnet) for subnet in private_ranges)
+    if (url.scheme != 'https' and not allowed_http) or not url.hostname or url.username or url.password or url.path not in ('', '/') or url.query or url.fragment:
         raise RuntimeError('identity preview requires an explicit HTTPS origin')
     return urllib.parse.urlunsplit((url.scheme, url.netloc, '', '', ''))
 
@@ -57,43 +71,94 @@ def fetch(opener, url, data=None, headers=None, method=None, expected=200):
     with response:
         if response.status != expected:
             # Query strings and bodies can contain secrets; never echo them.
-            raise RuntimeError(f'identity HTTP {response.status} at {urllib.parse.urlsplit(url).path}')
+            raise IdentityHTTPError(response.status, urllib.parse.urlsplit(url).path)
         body = response.read()
         return json.loads(body) if body and response.headers.get_content_type() == 'application/json' else body
 
 
 class LoginForm(HTMLParser):
-    def __init__(self, page):
+    def __init__(self, page, form_id='kc-form-login'):
         super().__init__()
+        self.form_id = form_id
         self.action = None
-        self.feed(page.decode())
+        if isinstance(page, bytes):
+            self.feed(page.decode())
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
-        if tag == 'form' and attrs.get('id') == 'kc-form-login':
+        if tag == 'form' and attrs.get('id') == self.form_id:
             self.action = attrs.get('action')
 
 
-def login(origin, issuer, username, password, https_proxy=None, start_origin=None):
+def login_action(issuer, form):
+    realm = urllib.parse.urlsplit(issuer)
+    action = urllib.parse.urlsplit(form.action or '')
+    if (action.scheme != 'https' or action[:2] != realm[:2] or action.username or action.password or action.fragment
+            or action.path != realm.path.rstrip('/') + '/login-actions/authenticate'):
+        raise RuntimeError('expected a login form from the configured Keycloak origin and realm')
+    return form.action
+
+
+def totp_code(secret, timestamp):
+    try:
+        seed = ''.join(secret.split()).rstrip('=').upper()
+        key = base64.b32decode(seed + '=' * (-len(seed) % 8))
+        if not key:
+            raise ValueError
+    except (AttributeError, TypeError, ValueError):
+        raise RuntimeError('preview Keycloak OTP secret must be Base32') from None
+    counter = int(timestamp // 30).to_bytes(8, byteorder='big')
+    digest = hmac.digest(key, counter, 'sha1')
+    offset = digest[-1] & 0xF
+    code = int.from_bytes(digest[offset:offset + 4], 'big') & 0x7FFFFFFF
+    return f'{code % 1_000_000:06d}'
+
+
+def finish_otp(opener, issuer, form, otp_secret):
+    for attempt in range(2):
+        action = login_action(issuer, form)
+        now = time.time()
+        next_tick = (int(now // 30) + 1) * 30
+        if next_tick - now < 2:
+            time.sleep(next_tick - now + 0.1)
+            now = time.time()
+        code = totp_code(otp_secret, now)
+        body = urllib.parse.urlencode({'otp': code}).encode()
+        page = fetch(opener, action, body, {'Content-Type': 'application/x-www-form-urlencoded'})
+        form = LoginForm(page, 'kc-otp-login-form')
+        if form.action is None:
+            return
+        if attempt == 0:
+            # A previous probe may already have used this time step.
+            time.sleep(max(0, (int(now // 30) + 1) * 30 - time.time()) + 0.1)
+    raise RuntimeError('Keycloak did not accept the preview one-time code')
+
+
+def login(origin, issuer, username, password, https_proxy=None, start_origin=None, *, otp_secret=None):
     for attempt in range(3):
         try:
-            return login_once(origin, issuer, username, password, https_proxy, start_origin)
-        except OSError:
-            if attempt == 2:
+            return login_once(origin, issuer, username, password, https_proxy, start_origin, otp_secret=otp_secret)
+        except (OSError, IdentityHTTPError) as error:
+            if attempt == 2 or isinstance(error, IdentityHTTPError) and error.status not in (502, 503, 504):
                 raise
             # Start a fresh transaction/browser instead of replaying a one-time
             # authorization code or a rotated refresh credential after I/O loss.
             time.sleep(0.2)
 
 
-def login_once(origin, issuer, username, password, https_proxy=None, start_origin=None):
+def login_once(origin, issuer, username, password, https_proxy=None, start_origin=None, *, otp_secret=None):
     opener = browser(https_proxy)
     page = fetch(opener, (start_origin or origin) + '/api/admin/auth/login')
-    action = LoginForm(page).action
-    if not action or urllib.parse.urlsplit(action)[:2] != urllib.parse.urlsplit(issuer)[:2]:
-        raise RuntimeError('expected a login form from the configured Keycloak origin')
+    action = login_action(issuer, LoginForm(page))
     form = urllib.parse.urlencode({'username': username, 'password': password, 'credentialId': ''}).encode()
-    fetch(opener, action, form, {'Content-Type': 'application/x-www-form-urlencoded'})
+    page = fetch(opener, action, form, {'Content-Type': 'application/x-www-form-urlencoded'})
+    challenge = LoginForm(page, 'kc-otp-login-form')
+    if challenge.action is not None:
+        if otp_secret is None:
+            raise RuntimeError('Keycloak requires OTP for this preview probe')
+        finish_otp(opener, issuer, challenge, otp_secret)
+    elif otp_secret is not None:
+        raise RuntimeError('Keycloak did not present the expected preview OTP challenge')
     cookies = [cookie for handler in opener.handlers if hasattr(handler, 'cookiejar') for cookie in handler.cookiejar]
     if not any(cookie.name == 'gva_identity_refresh' and cookie.has_nonstandard_attr('HttpOnly') for cookie in cookies):
         raise RuntimeError('Keycloak login did not reach the platform callback; verify credentials and required actions')
@@ -109,8 +174,9 @@ def check(record):
     config = read_config(home / 'config.yaml')['identity']
     settings = json.loads((home / 'identity.json').read_text())
     credentials = json.loads(Path(settings['credentialsFile']).read_text())
-    origin = origin_url(settings['origin'])
-    opener, value = login(origin, config['issuer'], settings['username'], credentials['password'], settings.get('httpsProxy'))
+    origin = origin_url(settings['origin'], config.get('development-http-host', ''))
+    opener, value = login(origin, config['issuer'], settings['username'], credentials['password'], settings.get('httpsProxy'),
+                          otp_secret=credentials.get('otpSecret'))
     token = value['token']
     # Check both the public route and the owned loopback build with the issued token.
     preview.api(record, '/api/user/getUserInfo', token=token)
@@ -137,8 +203,8 @@ def client_id(home):
     return 'gva-preview-' + hashlib.sha256(str(home.resolve()).encode()).hexdigest()[:20]
 
 
-def client_config(client, origin):
-    origin = origin_url(origin)
+def client_config(client, origin, development_http_host=''):
+    origin = origin_url(origin, development_http_host)
     return {'clientId': client, 'name': client, 'enabled': True, 'protocol': 'openid-connect',
             'publicClient': False, 'standardFlowEnabled': True, 'directAccessGrantsEnabled': False,
             'implicitFlowEnabled': False, 'serviceAccountsEnabled': False,
@@ -158,9 +224,11 @@ def configure(args):
         raise RuntimeError('initialize this preview with make preview first')
     import preview_network
     network = preview_network.config(home)
-    if not network or not network.get('hostname'):
-        raise RuntimeError('configure a stable named HTTPS preview tunnel first')
-    origin = origin_url('https://' + network['hostname'])
+    if not network or not (network.get('hostname') or network.get('lanOnly')):
+        raise RuntimeError('configure a stable named HTTPS preview tunnel or LAN-only preview first')
+    lan_origin = f'http://{network["host"]}:{network["port"]}'
+    development_http_host = network['host'] if network.get('lanOnly') else ''
+    origin = origin_url(lan_origin, development_http_host) if development_http_host else origin_url('https://' + network['hostname'])
     shared = args.shared_home.resolve()
     shared_settings = json.loads((shared / 'shared.json').read_text())
     issuer = shared_settings['issuer']
@@ -200,10 +268,10 @@ def configure(args):
     check_credentials = json.loads(check_file.read_text())
     identifier = client_id(home)
     found = kc('/clients?' + urllib.parse.urlencode({'clientId': identifier}))
-    definition = client_config(identifier, origin)
+    definition = client_config(identifier, origin, development_http_host)
     # The shared local container reaches this owned LAN gateway without public
-    # DNS/proxy dependencies. Browser redirects remain on the HTTPS origin.
-    definition['attributes']['backchannel.logout.url'] = f'http://{network["host"]}:{network["port"]}/api/admin/auth/backchannel-logout'
+    # DNS/proxy dependencies. Browser redirects stay on the configured origin.
+    definition['attributes']['backchannel.logout.url'] = lan_origin + '/api/admin/auth/backchannel-logout'
     if found:
         remote_id = found[0]['id']
         kc('/clients/' + remote_id, definition, method='PUT', expected=204)
@@ -223,6 +291,8 @@ def configure(args):
                           'encryption-key': old_identity.get('encryption-key') or base64.b64encode(secrets.token_bytes(32)).decode(),
                           'redirect-url': origin + '/api/admin/auth/callback',
                           'frontend-url': origin + '/#/auth/callback', 'logout-redirect-url': origin + '/'}
+    if development_http_host:
+        config['identity']['development-http-host'] = development_http_host
     preview.stop(record)
     try:
         preview.private_json(config_file, config)

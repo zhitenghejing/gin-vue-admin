@@ -7,14 +7,16 @@
 
 <script setup>
 import { onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/pinia/modules/user'
 
 defineOptions({ name: 'IdentityCallback' })
 const router = useRouter()
+const route = useRoute()
 const userStore = useUserStore()
-const failed = ref(false)
+const failed = ref(route.query.failed === '1')
 onMounted(async () => {
+  if (failed.value) return
   try {
     await userStore.CompleteIdentityLogin()
   } catch {

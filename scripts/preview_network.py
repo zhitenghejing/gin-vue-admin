@@ -47,6 +47,8 @@ def stop(home):
 
 def public_url(home):
     settings = config(home)
+    if settings and settings.get('lanOnly'):
+        return None
     if settings and settings.get('hostname'):
         return 'https://' + settings['hostname']
     file = home / 'network/tunnel.log'
@@ -75,6 +77,9 @@ def start(home, root, refresh=False):
             if time.monotonic() >= deadline:
                 raise RuntimeError('LAN gateway did not serve the owned preview; public tunnel not started')
             time.sleep(0.2)
+    if settings.get('lanOnly'):
+        check(home, record)
+        return
     old_url = public_url(home)
     started = not active(tunnel)
     if started:
@@ -117,10 +122,11 @@ def status(home):
     if not settings:
         return {}
     gateway, tunnel = units(home)
+    lan_only = settings.get('lanOnly')
     return {'lanUrl': f'http://{settings["host"]}:{settings["port"]}', 'publicUrl': public_url(home),
-            'publicMode': 'named' if settings.get('tunnelId') else 'temporary',
+            'publicMode': 'disabled' if lan_only else 'named' if settings.get('tunnelId') else 'temporary',
             'lanService': 'running' if active(gateway) else 'stopped',
-            'publicService': 'running' if active(tunnel) else 'stopped'}
+            'publicService': 'disabled' if lan_only else 'running' if active(tunnel) else 'stopped'}
 
 
 def probe(url, record, https_proxy=None):
@@ -164,9 +170,13 @@ def probe(url, record, https_proxy=None):
 
 def check(home, record):
     endpoints = status(home)
-    if endpoints.get('lanService') != 'running' or endpoints.get('publicService') != 'running' or not endpoints.get('publicUrl'):
+    if endpoints.get('lanService') != 'running':
         raise RuntimeError('configured preview network services are not running')
     lan = probe(endpoints['lanUrl'], record)
+    if endpoints['publicMode'] == 'disabled':
+        return {'lanProbe': 'passed', 'networkIntegrity': {'lan': lan}}
+    if endpoints.get('publicService') != 'running' or not endpoints.get('publicUrl'):
+        raise RuntimeError('configured preview public tunnel is not running')
     public = probe(endpoints['publicUrl'], record, config(home).get('httpsProxy'))
     return {'lanProbe': 'passed', 'publicProbe': 'passed', 'networkIntegrity': {'lan': lan, 'public': public}}
 
@@ -221,6 +231,7 @@ def main():
     parser.add_argument('--hostname')
     parser.add_argument('--tunnel-id')
     parser.add_argument('--credentials')
+    parser.add_argument('--lan-only', action='store_true', help='Open only the LAN gateway, without a public tunnel')
     args = parser.parse_args()
     if args.state:
         preview.STATE = Path(args.state).resolve()
@@ -238,6 +249,12 @@ def main():
                 raise RuntimeError('start the owned preview first')
             settings = {**(config(home) or {}), 'host': args.host, 'port': args.port}
             credentials = None
+            if args.lan_only:
+                if any((args.hostname, args.tunnel_id, args.credentials)):
+                    raise RuntimeError('LAN-only preview cannot also configure a named public tunnel')
+                if settings.get('tunnelId'):
+                    raise RuntimeError('a named public preview cannot be converted to LAN-only')
+                settings['lanOnly'] = True
             if any((args.hostname, args.tunnel_id, args.credentials)):
                 if not all((args.hostname, args.tunnel_id, args.credentials)):
                     raise RuntimeError('named tunnels require --hostname, --tunnel-id and --credentials together')
@@ -248,6 +265,10 @@ def main():
                 credentials = json.loads(Path(args.credentials).read_text())
                 if str(uuid.UUID(credentials.get('TunnelID', ''))) != tunnel_id:
                     raise RuntimeError('tunnel credentials do not match the requested tunnel')
+                identity_file = home / 'identity.json'
+                if settings.get('lanOnly') and identity_file.exists():
+                    raise RuntimeError('reconfigure the LAN login origin before enabling a public tunnel')
+                settings.pop('lanOnly', None)
                 settings.update(hostname=hostname, tunnelId=tunnel_id)
             if config(home):
                 stop(home)

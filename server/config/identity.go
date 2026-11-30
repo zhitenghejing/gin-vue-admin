@@ -11,20 +11,22 @@ import (
 
 // Identity centralizes identity accounts while retaining platform business permissions.
 type Identity struct {
-	AutoProvision       bool   `mapstructure:"auto-provision" json:"auto-provision" yaml:"auto-provision"`
-	DefaultAuthorityID  uint   `mapstructure:"default-authority-id" json:"default-authority-id" yaml:"default-authority-id"`
-	DevelopmentHTTPHost string `mapstructure:"development-http-host" json:"development-http-host" yaml:"development-http-host"`
-	AllowLoopbackHTTP   bool   `mapstructure:"allow-loopback-http" json:"allow-loopback-http" yaml:"allow-loopback-http"`
-	Enabled             bool   `mapstructure:"enabled" json:"enabled" yaml:"enabled"`
-	Issuer              string `mapstructure:"issuer" json:"issuer" yaml:"issuer"`
-	ClientID            string `mapstructure:"client-id" json:"client-id" yaml:"client-id"`
-	ClientSecret        string `mapstructure:"client-secret" json:"-" yaml:"client-secret"`
-	ServiceClientID     string `mapstructure:"service-client-id" json:"service-client-id" yaml:"service-client-id"`
-	ServiceClientSecret string `mapstructure:"service-client-secret" json:"-" yaml:"service-client-secret"`
-	RedirectURL         string `mapstructure:"redirect-url" json:"redirect-url" yaml:"redirect-url"`
-	LogoutRedirectURL   string `mapstructure:"logout-redirect-url" json:"logout-redirect-url" yaml:"logout-redirect-url"`
-	FrontendURL         string `mapstructure:"frontend-url" json:"frontend-url" yaml:"frontend-url"`
-	EncryptionKey       string `mapstructure:"encryption-key" json:"-" yaml:"encryption-key"`
+	RequireCompanyAdmission bool   `mapstructure:"require-company-admission" json:"require-company-admission" yaml:"require-company-admission"`
+	ConsoleMFAACR           string `mapstructure:"console-mfa-acr" json:"console-mfa-acr" yaml:"console-mfa-acr"`
+	AutoProvision           bool   `mapstructure:"auto-provision" json:"auto-provision" yaml:"auto-provision"`
+	DefaultAuthorityID      uint   `mapstructure:"default-authority-id" json:"default-authority-id" yaml:"default-authority-id"`
+	DevelopmentHTTPHost     string `mapstructure:"development-http-host" json:"development-http-host" yaml:"development-http-host"`
+	AllowLoopbackHTTP       bool   `mapstructure:"allow-loopback-http" json:"allow-loopback-http" yaml:"allow-loopback-http"`
+	Enabled                 bool   `mapstructure:"enabled" json:"enabled" yaml:"enabled"`
+	Issuer                  string `mapstructure:"issuer" json:"issuer" yaml:"issuer"`
+	ClientID                string `mapstructure:"client-id" json:"client-id" yaml:"client-id"`
+	ClientSecret            string `mapstructure:"client-secret" json:"-" yaml:"client-secret"`
+	ServiceClientID         string `mapstructure:"service-client-id" json:"service-client-id" yaml:"service-client-id"`
+	ServiceClientSecret     string `mapstructure:"service-client-secret" json:"-" yaml:"service-client-secret"`
+	RedirectURL             string `mapstructure:"redirect-url" json:"redirect-url" yaml:"redirect-url"`
+	LogoutRedirectURL       string `mapstructure:"logout-redirect-url" json:"logout-redirect-url" yaml:"logout-redirect-url"`
+	FrontendURL             string `mapstructure:"frontend-url" json:"frontend-url" yaml:"frontend-url"`
+	EncryptionKey           string `mapstructure:"encryption-key" json:"-" yaml:"encryption-key"`
 }
 
 // WithEnvironment also applies after config reload; YAML never needs to contain secrets.
@@ -42,6 +44,9 @@ func (c Identity) WithEnvironment() Identity {
 }
 
 func (c Identity) Validate(adminSigningKey string) error {
+	if c.RequireCompanyAdmission && strings.TrimSpace(c.ConsoleMFAACR) == "" {
+		return errors.New("公司中控准入必须配置 MFA 认证级别")
+	}
 	if c.AutoProvision && c.DefaultAuthorityID == 0 {
 		return errors.New("自动建档需要配置新用户默认角色")
 	}

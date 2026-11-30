@@ -23,6 +23,7 @@ import urllib.request
 
 CACHE = {}
 LOCK = threading.Lock()
+DOH_ORIGINS = ('https://1.1.1.1', 'https://1.0.0.1', 'https://cloudflare-dns.com')
 
 
 def resolve(host):
@@ -31,10 +32,18 @@ def resolve(host):
         if cached and cached[0] > time.monotonic():
             return cached[1]
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    url = 'https://cloudflare-dns.com/dns-query?' + urllib.parse.urlencode({'name': host, 'type': 'A'})
-    with opener.open(urllib.request.Request(url, headers={'Accept': 'application/dns-json',
-                                                        'User-Agent': 'GVA-Preview-Egress/1.0'}), timeout=10) as response:
-        value = json.load(response)
+    query = urllib.parse.urlencode({'name': host, 'type': 'A'})
+    for origin in DOH_ORIGINS:
+        url = origin + '/dns-query?' + query
+        try:
+            with opener.open(urllib.request.Request(url, headers={'Accept': 'application/dns-json',
+                                                                'User-Agent': 'GVA-Preview-Egress/1.0'}), timeout=3) as response:
+                value = json.load(response)
+            break
+        except (OSError, ValueError):
+            continue
+    else:
+        raise OSError('no TLS-validated DNS resolver available')
     answers = [a for a in value.get('Answer', []) if a.get('type') == 1 and ipaddress.ip_address(a['data']).is_global]
     if value.get('Status') != 0 or not answers:
         raise OSError('no public IPv4 answer')

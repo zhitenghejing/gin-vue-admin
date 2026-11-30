@@ -166,6 +166,33 @@ def stop(record):
     save(record)
 
 
+def site_control_environment(identity):
+    if not any(key in identity for key in ('siteControlAdminIds', 'siteControlViewRoleIds', 'siteControlMachineTLS')):
+        return {}
+    admins = identity.get('siteControlAdminIds')
+    viewers = identity.get('siteControlViewRoleIds', [])
+    if not isinstance(admins, list) or not admins:
+        raise RuntimeError('site control preview needs a nonempty siteControlAdminIds array')
+    if not isinstance(viewers, list) or any(type(value) is not int or not 0 < value < 2**32 for value in admins + viewers):
+        raise RuntimeError('site control preview requires positive 32-bit integer user and role IDs')
+    env = {'GVA_SITE_CONTROL_ENABLED': 'true',
+           'GVA_SITE_CONTROL_ADMIN_USER_IDS': ','.join(map(str, admins)),
+           'GVA_SITE_CONTROL_VIEW_ROLE_IDS': ','.join(map(str, viewers))}
+    if 'siteControlMachineTLS' in identity:
+        tls = identity['siteControlMachineTLS']
+        files = {'certificateFile': 'CERT_FILE', 'keyFile': 'KEY_FILE', 'clientCAFile': 'CLIENT_CA_FILE'}
+        if not isinstance(tls, dict) or set(tls) != {'bind', *files} or any(not isinstance(value, str) for value in tls.values()):
+            raise RuntimeError('site control machine TLS needs bind, certificateFile, keyFile and clientCAFile')
+        host, _, port = tls['bind'].rpartition(':')
+        if host != '127.0.0.1' or not port.isascii() or not port.isdecimal() or not 1024 <= int(port) <= 65535:
+            raise RuntimeError('site control preview machine TLS needs a loopback address and unprivileged port')
+        if any(not Path(tls[key]).is_absolute() for key in files):
+            raise RuntimeError('site control machine TLS certificate paths must be absolute')
+        env['GVA_SITE_CONTROL_TLS_BIND'] = tls['bind']
+        env.update({'GVA_SITE_CONTROL_TLS_' + suffix: tls[key] for key, suffix in files.items()})
+    return env
+
+
 def spawn(record):
     log_path = directory() / 'server.log'
     with open(log_path, 'ab', opener=lambda p, flags: os.open(p, flags, 0o600)) as log:
@@ -177,7 +204,8 @@ def spawn(record):
                                    env={**os.environ, 'GIN_MODE': 'release', 'GVA_PREVIEW_BUILD_ID': record['buildId'],
                                         'GVA_PREVIEW_DATA_DIR': str(directory() / 'data'),
                                         'GVA_PREVIEW_PORT': str(urlsplit(record['url']).port),
-                                        'GVA_IDENTITY_HTTP_PROXY': identity.get('httpsProxy') or ''})
+                                        'GVA_IDENTITY_HTTP_PROXY': identity.get('httpsProxy') or '',
+                                        **site_control_environment(identity)})
     record['pid'] = process.pid
     record['processStart'] = process_start(process.pid)
     save(record)  # Keep ownership metadata even if startup fails.

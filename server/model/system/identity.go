@@ -15,9 +15,17 @@ type IdentityAccount struct {
 	AdminUserID     uint    `json:"adminUserId" gorm:"index"`
 }
 
+// ConsoleAdmission controls administrative access independently of the Keycloak user.
+type ConsoleAdmission struct {
+	IdentityAccountID uint `gorm:"primaryKey;autoIncrement:false"`
+	Active            bool `gorm:"not null"`
+	UpdatedAt         time.Time
+}
+
 // AuthSession is checked on every request, including across server replicas.
 // Sensitive provider tokens are encrypted; refresh credentials are stored only as hashes.
 type AuthSession struct {
+	AuthenticationACR string     `json:"-" gorm:"size:191"`
 	ID                string     `json:"-" gorm:"size:64;primaryKey"`
 	IdentityAccountID uint       `json:"-" gorm:"not null;index"`
 	Kind              string     `json:"-" gorm:"size:16;not null;index"`

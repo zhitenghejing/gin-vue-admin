@@ -48,6 +48,7 @@ func RegisterTables() {
 		system.SysUser{},
 		system.IdentityAccount{},
 		system.AuthSession{},
+		system.ConsoleAdmission{},
 		system.AuthRefreshGrant{},
 		system.OIDCLoginTransaction{},
 		system.OIDCLogoutEvent{},

@@ -234,6 +234,14 @@ func (r *identityRuntime) issue(session model.AuthSession, user any, refresh str
 
 func (r *identityRuntime) localUser(ctx context.Context, session model.AuthSession) (any, error) {
 	if session.Kind == identityAdmin {
+		if r.cfg.ConsoleMFAACR != "" && session.AuthenticationACR != r.cfg.ConsoleMFAACR {
+			return nil, ErrIdentityDenied
+		}
+		if r.cfg.RequireCompanyAdmission {
+			if err := r.checkConsoleAdmission(ctx, session.IdentityAccountID); err != nil {
+				return nil, err
+			}
+		}
 		var u model.SysUser
 		if err := r.db.WithContext(ctx).Preload("Authority").Preload("Authorities").First(&u, session.UserID).Error; err != nil {
 			return nil, err

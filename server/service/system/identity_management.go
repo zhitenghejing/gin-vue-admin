@@ -147,7 +147,7 @@ func (r *identityRuntime) ProvisionAdmin(ctx context.Context, id uint) error {
 }
 
 func (r *identityRuntime) Migrate(ctx context.Context) error {
-	return r.db.WithContext(ctx).AutoMigrate(&model.IdentityAccount{}, &model.AuthSession{}, &model.AuthRefreshGrant{}, &model.OIDCLoginTransaction{}, &model.OIDCLogoutEvent{}, &model.IdentityRateBucket{})
+	return r.db.WithContext(ctx).AutoMigrate(&model.IdentityAccount{}, &model.ConsoleAdmission{}, &model.AuthSession{}, &model.AuthRefreshGrant{}, &model.OIDCLoginTransaction{}, &model.OIDCLogoutEvent{}, &model.IdentityRateBucket{})
 }
 
 func (r *identityRuntime) syncIdentityProfile(ctx context.Context, id uint, remote directoryUser) error {

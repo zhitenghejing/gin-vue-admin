@@ -3,6 +3,7 @@ package system
 import (
 	"context"
 	"crypto/subtle"
+	"encoding/json"
 	"errors"
 	"net/url"
 	"sync"
@@ -42,18 +43,26 @@ func (r *identityRuntime) oauthConfig(provider *oidc.Provider) oauth2.Config {
 	return oauth2.Config{ClientID: r.cfg.ClientID, ClientSecret: r.cfg.ClientSecret, RedirectURL: r.cfg.RedirectURL, Endpoint: provider.Endpoint(), Scopes: []string{oidc.ScopeOpenID, "profile", "email"}}
 }
 
-func (r *identityRuntime) BeginLogin(ctx context.Context) (string, string, error) {
+func (r *identityRuntime) BeginLogin(ctx context.Context) (location, state, browser string, err error) {
 	provider, err := r.oidcProvider(ctx)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
-	state, browser, nonce, verifier := secret(), secret(), secret(), oauth2.GenerateVerifier()
+	state, browser = secret(), secret()
+	nonce, verifier := secret(), oauth2.GenerateVerifier()
 	transaction := model.OIDCLoginTransaction{StateHash: digest(state), BrowserHash: digest(browser), Nonce: nonce, Verifier: verifier, ExpiresAt: time.Now().Add(5 * time.Minute)}
 	if err = r.db.WithContext(ctx).Create(&transaction).Error; err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	cfg := r.oauthConfig(provider)
-	return cfg.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)), browser, nil
+	if acr := r.cfg.ConsoleMFAACR; acr != "" {
+		claims, err := json.Marshal(map[string]any{"id_token": map[string]any{"acr": map[string]any{"essential": true, "values": []string{acr}}}})
+		if err != nil {
+			return "", "", "", ErrIdentityUnavailable
+		}
+		return cfg.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier), oauth2.SetAuthURLParam("claims", string(claims))), state, browser, nil
+	}
+	return cfg.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)), state, browser, nil
 }
 
 func (r *identityRuntime) CompleteLogin(ctx context.Context, state, browser, code string) (result.IdentityLogin, error) {
@@ -91,9 +100,22 @@ func (r *identityRuntime) CompleteLogin(ctx context.Context, state, browser, cod
 	var payload struct {
 		SID string `json:"sid"`
 		AZP string `json:"azp"`
+		ACR string `json:"acr"`
 	}
 	if idToken.Claims(&payload) != nil || payload.AZP != "" && payload.AZP != r.cfg.ClientID || len(idToken.Audience) > 1 && payload.AZP == "" {
 		return result.IdentityLogin{}, ErrIdentityDenied
+	}
+	if r.cfg.ConsoleMFAACR != "" && payload.ACR != r.cfg.ConsoleMFAACR {
+		return result.IdentityLogin{}, ErrIdentityDenied
+	}
+	if r.cfg.RequireCompanyAdmission {
+		var account model.IdentityAccount
+		if err = r.db.WithContext(ctx).First(&account, "issuer = ? AND subject = ? AND admin_user_id > 0", r.cfg.Issuer, idToken.Subject).Error; err != nil {
+			return result.IdentityLogin{}, ErrIdentityDenied
+		}
+		if err = r.checkConsoleAdmission(ctx, account.ID); err != nil {
+			return result.IdentityLogin{}, err
+		}
 	}
 	remote, remoteErr := r.directory.User(ctx, idToken.Subject)
 	if err = remoteErr; err != nil {
@@ -119,7 +141,7 @@ func (r *identityRuntime) CompleteLogin(ctx context.Context, state, browser, cod
 	if err != nil {
 		return result.IdentityLogin{}, err
 	}
-	session := model.AuthSession{IdentityAccountID: account.ID, Kind: identityAdmin, UserID: user.ID, AuthorityID: user.AuthorityId, ProviderSID: payload.SID, ProviderTokens: encrypted}
+	session := model.AuthSession{IdentityAccountID: account.ID, Kind: identityAdmin, UserID: user.ID, AuthorityID: user.AuthorityId, ProviderSID: payload.SID, ProviderTokens: encrypted, AuthenticationACR: payload.ACR}
 	// Fail before creating a session when the default role was removed.
 	if _, err = r.localUser(ctx, session); err != nil {
 		return result.IdentityLogin{}, ErrIdentityDenied
