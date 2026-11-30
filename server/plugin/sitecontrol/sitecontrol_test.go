@@ -284,9 +284,9 @@ func TestMachineCredentialsAreNotInterchangeable(t *testing.T) {
 	s := openService(t)
 	agentRaw := "agent leaf certificate"
 	gatewayRaw := "gateway leaf certificate"
-	site := newSite(t, s, launchDigest(agentRaw), launchDigest(gatewayRaw))
+	site := newSite(t, s, credentialDigest(agentRaw), credentialDigest(gatewayRaw))
 	req := httptest.NewRequest("GET", "https://control.invalid/api/site-control/agent/snapshot", nil)
-	req.Header.Set("X-Client-Cert", launchDigest(agentRaw))
+	req.Header.Set("X-Client-Cert", credentialDigest(agentRaw))
 	now := time.Now()
 	agent := &x509.Certificate{Raw: []byte(agentRaw), NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour)}
 	req.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{agent}}

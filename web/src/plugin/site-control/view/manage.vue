@@ -27,8 +27,11 @@
             <template #default="{ row }"><el-tag :type="row.healthy ? 'success' : 'info'">{{ row.healthy ? '在线' : '待就绪' }}</el-tag></template>
           </el-table-column>
           <el-table-column prop="consent" label="院方线下约定" min-width="170" show-overflow-tooltip />
-          <el-table-column label="操作" width="105">
-            <template #default="{ row }"><el-button type="primary" link @click="edit('site', row)">编辑</el-button></template>
+          <el-table-column label="操作" width="175">
+            <template #default="{ row }">
+              <el-button type="primary" link @click="edit('site', row)">编辑</el-button>
+              <el-button type="primary" link @click="vpnSite = row">VPN 接入</el-button>
+            </template>
           </el-table-column>
         </el-table>
       </el-tab-pane>
@@ -121,6 +124,8 @@
         </el-table>
       </el-tab-pane>
     </el-tabs>
+
+    <SiteVPNDialog v-if="vpnSite" :key="vpnSite.id" :site="vpnSite" @close="vpnSite = null" />
 
     <el-drawer v-model="visible" :title="titles[kind]" :size="appStore.drawerSize" destroy-on-close>
       <el-form :model="form" label-position="top" @submit.prevent="submit">
@@ -226,6 +231,7 @@ import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { formatDate } from '@/utils/format'
 import { useAppStore } from '@/pinia'
+import SiteVPNDialog from './site-vpn-dialog.vue'
 import {
   getGrantHistory, getPersonStatus, getSiteControl, inviteEmployee, saveAssignment, saveGrant, savePerson, saveSite, saveTenant, revokeGrant
 } from '../api/site-control.js'
@@ -250,6 +256,7 @@ const titles = {
 const appStore = useAppStore()
 const records = ref({ tenants: [], sites: [], people: [], invites: [], assignments: [], grants: [] })
 const tab = ref('tenants')
+const vpnSite = ref(null)
 const visible = ref(false)
 const loading = ref(false)
 const saving = ref(false)

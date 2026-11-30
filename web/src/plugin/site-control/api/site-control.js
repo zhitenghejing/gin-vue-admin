@@ -10,6 +10,7 @@ export const getSiteControl = () => service({ url: base + '/overview', method: '
 export const getPersonStatus = (id) => service({ url: base + '/person-status', method: 'get', params: { id } })
 export const getGrantHistory = (params) => service({ url: base + '/grant-history', method: 'get', params })
 export const getSiteAudit = (params) => service({ url: base + '/audit', method: 'get', params })
+export const getSiteVPNStatus = (siteId) => service({ url: base + '/vpn/status', method: 'get', params: { siteId } })
 
 /** Request a single-use browser continuation for an authorized site. */
 export const launchSite = (siteId) => service({ url: base + '/launch', method: 'post', data: { siteId } })
@@ -18,6 +19,7 @@ const post = (path, data) => service({ url: base + '/' + path, method: 'post', d
 
 export const saveTenant = (data) => post('tenant', data)
 export const saveSite = (data) => post('site', data)
+export const issueSiteVPNCode = (siteId) => post('vpn/code', { siteId })
 export const savePerson = (data) => post('person', data)
 export const inviteEmployee = (data) => post('invite', data)
 export const saveAssignment = (data) => post('assignment', data)

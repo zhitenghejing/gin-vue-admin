@@ -550,12 +550,12 @@ func (s Service) Revoke(ctx context.Context, actor uint, grantID string) error {
 	})
 }
 
-func launchDigest(value string) string {
+func credentialDigest(value string) string {
 	sum := sha256.Sum256([]byte(value))
 	return hex.EncodeToString(sum[:])
 }
 
-func launchSecret() (string, error) {
+func credentialSecret() (string, error) {
 	var raw [32]byte
 	if _, err := rand.Read(raw[:]); err != nil {
 		return "", err

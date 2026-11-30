@@ -20,6 +20,17 @@ GVA 管客户、人员、站点与访问许可。Keycloak 管人员认证。夜�
 - 机器 `GET /api/site-control/agent/snapshot` 获取该证书对应站点的完整版本，`POST /api/site-control/agent/ack` 确认本地已应用的版本、实际业务组、各渠道就绪权限和关联失败的人员。远程入口通过 `/api/site-control/gateway/consume`、`/api/site-control/gateway/check` 核验凭证、原始 GVA 会话及当前权限。退出发起跳转的 GVA 会话后，其远程维护会话也失效。
 - 远程访问为每站点配置一个 `server/cmd/site-access-gateway` 实例，并经受控 OpenVPN 网络指向夜莺 mTLS 入口。上线只公开受控网关 origin，夜莺站点 mTLS 端口在批准的网段。关闭 Web 授权只撤对应站点的远程访问。
 
+## 交付 OpenVPN 站点连接服务
+
+公司接入主机独立运行 OpenVPN 服务端，详见[服务端部署](../../deploy/site-vpn/README.md)。夜莺的 Compose 安装可同时部署独立的站点连接服务。VPN、站点同步 mTLS 和工程师登录分别使用各自的凭据。
+
+1. 在公司侧登记站点，按站点 UUID 分配固定隧道地址，准备现有网关至夜莺的 mTLS 配置。通过 `GVA_SITE_VPN_CONFIG` 启用签发服务。按现有流程登记站点同步及远程网关证书。
+2. 授权管理员打开「客户与站点 → 站点 → VPN 接入」，生成 10 分钟有效的单次接入码，交给本站部署人员。重新生成会使先前未使用的码失效。
+3. 客户安装独立连接服务，输入接入码。连接服务在本机生成私钥，通过 HTTPS 申请本站 VPN 证书并主动拨号。已部署站点保持证书和配置状态卷，并在证书到期前续期。
+4. 检查 VPN、网关至夜莺的 mTLS 探测和站点同步，再启用工程师远程访问。演练连接服务重启、故障恢复及站点撤权，确认院内入口可单独运行。
+
+接入码只用于本站 VPN 配对。更换站点连接主机时，旧 VPN 证书按公司接入主机的 CRL 流程吊销。按现有站点授权管理操作工程师的 Web 权限。
+
 ## 开通微信端
 
 1. 为小程序及公众号登记实际 AppID、业务域和回调域。小程序配置微信请求域和绑定入口，在 `miniapp` 开发者工具项目中设置 `project.config.json` 的 AppID 及 `config.js` 的 GVA HTTPS origin。两个微信渠道使用各自 AppID 下的 OpenID。

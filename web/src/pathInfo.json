@@ -97,5 +97,6 @@
   "/src/plugin/site-control/view/audit.vue": "SiteControlAudit",
   "/src/plugin/site-control/view/manage.vue": "SiteControlManage",
   "/src/plugin/site-control/view/my-sites.vue": "SiteControlMySites",
+  "/src/plugin/site-control/view/site-vpn-dialog.vue": "SiteVpnDialog",
   "/src/plugin/site-control/view/wechat.vue": "SiteControlWechat"
 }

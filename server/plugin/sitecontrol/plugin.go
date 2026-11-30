@@ -54,7 +54,17 @@ func (Plugin) Register(engine *gin.Engine) {
 		zap.L().Error("site control menu or policy registration failed", zap.Error(err))
 		return
 	}
-	api := API{service: service, admins: admins}
+	vpn, err := loadVPNConfig(strings.TrimSpace(os.Getenv("GVA_SITE_VPN_CONFIG")))
+	if err != nil {
+		zap.L().Error("site VPN enrollment is disabled", zap.Error(err))
+	}
+	if vpn != nil {
+		if err := global.GVA_DB.AutoMigrate(&vpnEnrollment{}); err != nil {
+			zap.L().Error("site VPN enrollment migration failed", zap.Error(err))
+			vpn = nil
+		}
+	}
+	api := API{service: service, admins: admins, vpn: vpn}
 	base := global.GVA_CONFIG.System.RouterPrefix + "/site-control"
 	admin := engine.Group(base, middleware.JWTAuth(), middleware.CasbinHandler())
 	admin.GET("/overview", api.overview)
@@ -70,6 +80,14 @@ func (Plugin) Register(engine *gin.Engine) {
 	admin.POST("/grant", api.grant)
 	admin.POST("/revoke", api.revoke)
 	admin.POST("/launch", api.launch)
+	admin.GET("/vpn/status", api.getVPNStatus)
+	admin.POST("/vpn/code", api.createVPNCode)
+
+	if vpn != nil {
+		connector := engine.Group(global.GVA_CONFIG.System.RouterPrefix + "/site-vpn")
+		connector.POST("/enroll", api.vpnEnroll)
+		connector.POST("/renew", api.vpnRenew)
+	}
 
 	agent := engine.Group(base+"/agent", api.machineAuth(false))
 	agent.GET("/snapshot", api.snapshot)
@@ -103,6 +121,8 @@ var adminEndpoints = []endpoint{
 	{http.MethodPost, "/site-control/grant", "设置站点授权"},
 	{http.MethodGet, "/site-control/grant-history", "查看授权版本历史"},
 	{http.MethodPost, "/site-control/revoke", "撤销站点授权"},
+	{http.MethodGet, "/site-control/vpn/status", "查看站点 VPN 接入状态"},
+	{http.MethodPost, "/site-control/vpn/code", "生成站点 VPN 接入码"},
 }
 
 func registerAccess(db *gorm.DB, admins, viewers map[uint]bool) error {

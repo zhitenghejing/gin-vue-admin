@@ -151,7 +151,7 @@ func (s Service) StartLaunch(ctx context.Context, actor Actor, siteID string) (L
 	if !idOK(siteID) {
 		return LaunchResult{}, ErrInvalid
 	}
-	secret, err := launchSecret()
+	secret, err := credentialSecret()
 	if err != nil {
 		return LaunchResult{}, err
 	}
@@ -184,7 +184,7 @@ func (s Service) StartLaunch(ctx context.Context, actor Actor, siteID string) (L
 		if grant.EndsAt.Before(expiresAt) {
 			expiresAt = grant.EndsAt
 		}
-		launch := Launch{Digest: launchDigest(secret), RequestID: requestID, GrantID: grant.ID,
+		launch := Launch{Digest: credentialDigest(secret), RequestID: requestID, GrantID: grant.ID,
 			Version: grant.Version, SessionID: actor.SessionID, ExpiresAt: expiresAt}
 		if err := tx.Where("expires_at <= ?", now).Delete(&Launch{}).Error; err != nil {
 			return err
@@ -221,7 +221,7 @@ func (s Service) Consume(ctx context.Context, authenticatedSite string, input Co
 	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var launch Launch
 		now := time.Now().UTC()
-		if err := tx.First(&launch, "digest = ? AND expires_at > ?", launchDigest(input.Launch), now).Error; err != nil {
+		if err := tx.First(&launch, "digest = ? AND expires_at > ?", credentialDigest(input.Launch), now).Error; err != nil {
 			return ErrDenied
 		}
 		site, err := siteByID(lock(tx), input.SiteID)

@@ -21,6 +21,7 @@ import (
 type API struct {
 	service Service
 	admins  map[uint]bool
+	vpn     *vpnConfig
 }
 
 type Overview struct {
