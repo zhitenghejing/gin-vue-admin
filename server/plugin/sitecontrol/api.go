@@ -25,12 +25,13 @@ type API struct {
 }
 
 type Overview struct {
-	Tenants     []Tenant     `json:"tenants"`
-	Sites       []Site       `json:"sites"`
-	People      []Person     `json:"people"`
-	Assignments []Assignment `json:"assignments"`
-	Grants      []Grant      `json:"grants"`
-	Invites     []Invitation `json:"invites"`
+	Tenants     []Tenant             `json:"tenants"`
+	Sites       []Site               `json:"sites"`
+	People      []Person             `json:"people"`
+	Engineers   []EngineerCandidate  `json:"engineers"`
+	Assignments []CustomerAssignment `json:"assignments"`
+	Grants      []Grant              `json:"grants"`
+	Invites     []Invitation         `json:"invites"`
 }
 
 func readJSON(c *gin.Context, dst any) error {
@@ -80,9 +81,15 @@ func (a API) overview(c *gin.Context) {
 		writeResult(c, nil, err)
 		return
 	}
-	db := a.service.DB.WithContext(c.Request.Context())
+	ctx := c.Request.Context()
+	db := a.service.DB.WithContext(ctx)
+	engineers, err := a.service.Engineers(ctx)
+	if err != nil {
+		writeResult(c, nil, err)
+		return
+	}
 	data := Overview{
-		Tenants: []Tenant{}, Sites: []Site{}, People: []Person{}, Assignments: []Assignment{},
+		Tenants: []Tenant{}, Sites: []Site{}, People: []Person{}, Assignments: []CustomerAssignment{}, Engineers: engineers,
 		Grants: []Grant{}, Invites: []Invitation{},
 	}
 	for _, collection := range []any{&data.Tenants, &data.Sites, &data.People, &data.Assignments, &data.Grants, &data.Invites} {
@@ -241,7 +248,7 @@ func (a API) person(c *gin.Context) {
 	ctx := c.Request.Context()
 	input.Issuer = strings.TrimSpace(input.Issuer)
 	input.Subject = strings.TrimSpace(input.Subject)
-	if input.Issuer != global.GVA_CONFIG.Identity.Issuer {
+	if input.Kind != Employee || input.Issuer != global.GVA_CONFIG.Identity.Issuer {
 		writeResult(c, nil, ErrInvalid)
 		return
 	}
@@ -255,16 +262,14 @@ func (a API) person(c *gin.Context) {
 			writeResult(c, nil, ErrDenied)
 			return
 		}
-		if input.Kind == Employee {
-			var linked int64
-			err := a.service.DB.WithContext(ctx).Model(&identity.IdentityAccount{}).
-				Where("issuer = ? AND subject = ? AND admin_user_id <> 0", input.Issuer, input.Subject).
-				Count(&linked).Error
-			if err != nil || linked != 0 {
-				writeResult(c, nil, ErrDenied)
-				return
-			}
-		}
+	}
+	var linked int64
+	err = a.service.DB.WithContext(ctx).Model(&identity.IdentityAccount{}).
+		Where("issuer = ? AND subject = ? AND admin_user_id <> 0", input.Issuer, input.Subject).
+		Count(&linked).Error
+	if err != nil || linked != 0 {
+		writeResult(c, nil, ErrDenied)
+		return
 	}
 
 	value, err := a.service.SavePerson(c.Request.Context(), actor.ID, input)
@@ -301,12 +306,12 @@ func (a API) invite(c *gin.Context) {
 // @Tags SiteControl
 // @Summary 保存工程师派工关系
 // @Security ApiKeyAuth
-// @Param data body Assignment true "派工"
-// @Success 200 {object} response.Response{data=Assignment}
+// @Param data body CustomerAssignmentsInput true "客户派工名单及修改前的名单"
+// @Success 200 {object} response.Response
 // @Router /site-control/assignment [post]
 func (a API) assignment(c *gin.Context) {
 	actor, err := a.actor(c, true)
-	var input Assignment
+	var input CustomerAssignmentsInput
 	if err == nil {
 		err = readJSON(c, &input)
 	}
@@ -314,8 +319,8 @@ func (a API) assignment(c *gin.Context) {
 		writeResult(c, nil, err)
 		return
 	}
-	value, err := a.service.SaveAssignment(c.Request.Context(), actor.ID, input)
-	writeResult(c, value, err)
+	err = a.service.SaveCustomerAssignments(c.Request.Context(), actor.ID, input)
+	writeResult(c, nil, err)
 }
 
 // grant godoc

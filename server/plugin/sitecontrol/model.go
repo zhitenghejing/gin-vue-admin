@@ -64,13 +64,22 @@ type Person struct {
 
 func (Person) TableName() string { return "site_control_people" }
 
-type Assignment struct {
+type legacyAssignment struct {
 	PersonID string `json:"personId" gorm:"size:36;primaryKey"`
 	SiteID   string `json:"siteId" gorm:"size:36;primaryKey;index"`
 	Active   bool   `json:"active" gorm:"not null"`
 }
 
-func (Assignment) TableName() string { return "site_control_assignments" }
+func (legacyAssignment) TableName() string { return "site_control_assignments" }
+
+type CustomerAssignment struct {
+	TenantID    string `json:"tenantId" gorm:"size:36;primaryKey"`
+	AdminUserID uint   `json:"adminUserId" gorm:"primaryKey;autoIncrement:false;index"`
+	PersonID    string `json:"personId" gorm:"size:36;not null;index"`
+	Active      bool   `json:"active" gorm:"not null"`
+}
+
+func (CustomerAssignment) TableName() string { return "site_control_customer_assignments" }
 
 type Grant struct {
 	ID          string    `json:"id" gorm:"size:36;primaryKey"`
@@ -131,6 +140,7 @@ type Audit struct {
 	At        time.Time `json:"at" gorm:"not null;index"`
 	ActorID   uint      `json:"actorId"`
 	Action    string    `json:"action" gorm:"size:32;not null;index"`
+	TenantID  string    `json:"tenantId" gorm:"size:36;index"`
 	SiteID    string    `json:"siteId" gorm:"size:36;index"`
 	PersonID  string    `json:"personId" gorm:"size:36;index"`
 	GrantID   string    `json:"grantId" gorm:"size:36;index"`

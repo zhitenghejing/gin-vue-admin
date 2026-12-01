@@ -2,7 +2,7 @@ import service from '@/utils/request'
 
 const base = '/site-control'
 
-/** Load only the current employee's assigned customer sites. */
+/** Load the current engineer's assigned customers and their optional sites. */
 export const getMySites = () => service({ url: base + '/my-sites', method: 'get' })
 
 /** Load the site records the current operations administrator can manage. */
@@ -22,6 +22,7 @@ export const saveSite = (data) => post('site', data)
 export const issueSiteVPNCode = (siteId) => post('vpn/code', { siteId })
 export const savePerson = (data) => post('person', data)
 export const inviteEmployee = (data) => post('invite', data)
+/** Replace the active engineers for a customer using the roster loaded when editing. */
 export const saveAssignment = (data) => post('assignment', data)
 export const saveGrant = (data) => post('grant', data)
 export const revokeGrant = (grantId) => post('revoke', { grantId })

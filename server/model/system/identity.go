@@ -13,6 +13,8 @@ type IdentityAccount struct {
 	// Zero means this identity has no administrative access.
 	AdminBindingKey *string `json:"-" gorm:"size:64;uniqueIndex"`
 	AdminUserID     uint    `json:"adminUserId" gorm:"index"`
+	// A pending local disable must stay closed while Keycloak is unreachable.
+	AdminDisablePending bool `json:"-" gorm:"not null;default:false"`
 }
 
 // ConsoleAdmission controls administrative access independently of the Keycloak user.

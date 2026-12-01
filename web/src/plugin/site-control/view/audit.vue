@@ -21,13 +21,18 @@
       <el-table-column label="业务人员" min-width="160">
         <template #default="{ row }">{{ nameOf('people', row.personId) }}</template>
       </el-table-column>
+      <el-table-column label="客户" min-width="135">
+        <template #default="{ row }">{{ nameOf('tenants', row.tenantId) }}</template>
+      </el-table-column>
       <el-table-column label="站点" min-width="150">
         <template #default="{ row }">{{ nameOf('sites', row.siteId) }}</template>
       </el-table-column>
       <el-table-column label="操作人 ID" width="105">
         <template #default="{ row }">{{ row.actorId || '—' }}</template>
       </el-table-column>
-      <el-table-column prop="action" label="动作" min-width="140" />
+      <el-table-column label="动作" min-width="140">
+        <template #default="{ row }">{{ ASSIGNMENT_ACTIONS[row.action] ?? row.action }}</template>
+      </el-table-column>
       <el-table-column prop="requestId" label="关联 ID" min-width="200" show-overflow-tooltip />
     </el-table>
     <el-pagination v-model:current-page="page" :page-size="pageSize" :total="total" layout="total, prev, pager, next" @current-change="load" />
@@ -41,6 +46,7 @@ import { getSiteAudit, getSiteControl } from '../api/site-control.js'
 
 defineOptions({ name: 'SiteControlAudit' })
 
+const ASSIGNMENT_ACTIONS = { 'assignment.activate': '分配工程师', 'assignment.end': '结束派工' }
 const records = ref([])
 const labels = ref({ tenants: [], people: [], sites: [] })
 const filter = ref({ tenantId: '', siteId: '', personId: '' })

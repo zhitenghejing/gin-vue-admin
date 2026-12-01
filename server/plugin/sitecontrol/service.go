@@ -27,12 +27,16 @@ var (
 )
 
 type Service struct {
-	DB *gorm.DB
+	DB     *gorm.DB
+	Issuer string
 }
 
 func (s Service) Migrate() error {
-	return s.DB.AutoMigrate(&Tenant{}, &Site{}, &MachineIdentity{}, &Person{}, &Assignment{}, &Grant{},
-		&GrantRevision{}, &Launch{}, &LaunchReceipt{}, &Audit{}, &Invitation{})
+	if err := s.DB.AutoMigrate(&Tenant{}, &Site{}, &MachineIdentity{}, &Person{}, &CustomerAssignment{}, &Grant{},
+		&GrantRevision{}, &Launch{}, &LaunchReceipt{}, &Audit{}, &Invitation{}); err != nil {
+		return err
+	}
+	return migrateCustomerAssignments(s.DB)
 }
 
 func lock(db *gorm.DB) *gorm.DB {
@@ -347,7 +351,7 @@ func (s Service) SavePerson(ctx context.Context, actor uint, person Person) (Per
 		if person.Kind == Employee {
 			sites = sites.Where("tenant_id = ?", person.TenantID)
 		} else {
-			sites = sites.Where("id IN (?)", tx.Model(&Assignment{}).Select("site_id").Where("person_id = ?", person.ID))
+			sites = sites.Where("tenant_id IN (?)", tx.Model(&CustomerAssignment{}).Select("tenant_id").Where("person_id = ?", person.ID))
 		}
 		if err := sites.Update("version", gorm.Expr("version + 1")).Error; err != nil {
 			return err
@@ -377,39 +381,6 @@ func uniqueLegacyName(tx *gorm.DB, tenantID, personID, username string) error {
 	return nil
 }
 
-func (s Service) SaveAssignment(ctx context.Context, actor uint, input Assignment) (Assignment, error) {
-	if !idOK(input.PersonID) || !idOK(input.SiteID) {
-		return Assignment{}, ErrInvalid
-	}
-	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		person, err := personByID(lock(tx), input.PersonID)
-		if err != nil {
-			return err
-		}
-		if person.Kind != Engineer || input.Active && !person.Active {
-			return ErrDenied
-		}
-		site, err := siteByID(lock(tx), input.SiteID)
-		if err != nil {
-			return err
-		}
-		if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "person_id"}, {Name: "site_id"}},
-			DoUpdates: clause.AssignmentColumns([]string{"active"})}).Create(&input).Error; err != nil {
-			return err
-		}
-		if !input.Active {
-			if err := revokeGrants(tx, actor, "site_id = ? AND person_id = ?", site.ID, person.ID); err != nil {
-				return err
-			}
-		}
-		if err := bump(tx, site.ID); err != nil {
-			return err
-		}
-		return recordAudit(tx, Audit{ActorID: actor, Action: "assignment.save", SiteID: site.ID, PersonID: person.ID})
-	})
-	return input, err
-}
-
 func scopeAllowed(db *gorm.DB, site Site, person Person, onlyEngineer bool) error {
 	if !person.Active {
 		return ErrDenied
@@ -420,8 +391,11 @@ func scopeAllowed(db *gorm.DB, site Site, person Person, onlyEngineer bool) erro
 		}
 		return nil
 	}
-	var assignment Assignment
-	err := db.First(&assignment, "site_id = ? AND person_id = ? AND active = ?", site.ID, person.ID, true).Error
+	if err := currentEngineer(db, person, onlyEngineer); err != nil {
+		return err
+	}
+	var assignment CustomerAssignment
+	err := db.First(&assignment, "tenant_id = ? AND admin_user_id = ? AND person_id = ? AND active = ?", site.TenantID, *person.AdminUserID, person.ID, true).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return ErrDenied
 	}
@@ -468,14 +442,31 @@ func (s Service) SaveGrant(ctx context.Context, actor uint, input GrantInput) (G
 		input.StartsAt.IsZero() || !input.StartsAt.Before(input.EndsAt) || !time.Now().Before(input.EndsAt) {
 		return Grant{}, ErrInvalid
 	}
+	db := s.DB.WithContext(ctx)
+	priorPerson, err := personByID(db, input.PersonID)
+	if err != nil {
+		return Grant{}, err
+	}
 	var grant Grant
-	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = db.Transaction(func(tx *gorm.DB) error {
+		if priorPerson.AdminUserID != nil {
+			var user identity.SysUser
+			if err := lock(tx).First(&user, "id = ? AND enable = ?", *priorPerson.AdminUserID, 1).Error; err != nil {
+				return ErrDenied
+			}
+		}
 		person, err := personByID(lock(tx), input.PersonID)
 		if err != nil {
 			return err
 		}
-		if person.AdminUserID != nil && *person.AdminUserID == actor {
-			return ErrDenied
+		if person.Kind == Engineer {
+			if priorPerson.AdminUserID == nil || person.AdminUserID == nil || *priorPerson.AdminUserID != *person.AdminUserID ||
+				*person.AdminUserID == actor {
+				return ErrDenied
+			}
+			if err := currentEngineer(tx, person, true); err != nil {
+				return err
+			}
 		}
 		site, err := siteByID(lock(tx), input.SiteID)
 		if err != nil {

@@ -4,12 +4,15 @@
       <h2>我的客户</h2>
       <el-button :loading="loading" @click="load">刷新</el-button>
     </div>
-    <el-table v-loading="loading" :data="sites" row-key="siteId" empty-text="当前没有已派工的客户站点">
+    <el-table v-loading="loading" :data="sites" row-key="tenantId" empty-text="当前没有已派工的客户">
       <el-table-column prop="tenantName" label="客户" min-width="140" />
-      <el-table-column prop="siteName" label="站点" min-width="150" />
+      <el-table-column label="站点" min-width="150">
+        <template #default="{ row }">{{ row.siteName || '尚未登记站点' }}</template>
+      </el-table-column>
       <el-table-column label="站点健康" width="125">
         <template #default="{ row }">
-          <el-tag :type="row.healthy ? 'success' : 'info'">{{ row.healthy ? '在线' : '暂不可用' }}</el-tag>
+          <el-tag v-if="row.siteId" :type="row.healthy ? 'success' : 'info'">{{ row.healthy ? '在线' : '暂不可用' }}</el-tag>
+          <span v-else>—</span>
         </template>
       </el-table-column>
       <el-table-column label="Web 授权" min-width="140">
@@ -23,13 +26,14 @@
       <el-table-column label="操作" min-width="165">
         <template #default="{ row }">
           <el-button
-            v-if="row.state === 'ready'"
+            v-if="row.siteId && row.state === 'ready'"
             link
             type="primary"
             :loading="opening === row.siteId"
             :disabled="Boolean(opening) && opening !== row.siteId"
             @click="enter(row.siteId)"
           >进入夜莺</el-button>
+          <el-button v-else-if="row.state === 'no-site'" link disabled>进入夜莺</el-button>
           <span v-else>{{ status(row.state).action }}</span>
         </template>
       </el-table-column>
@@ -46,6 +50,7 @@ import { getMySites, launchSite } from '../api/site-control.js'
 defineOptions({ name: 'SiteControlMySites' })
 
 const states = {
+  'no-site': { label: '待登记站点', tone: 'info' },
   ready: { label: '已开通', tone: 'success' },
   unauthorized: { label: '未开通', tone: 'info', action: '联系授权管理员' },
   expired: { label: '已到期', tone: 'info', action: '联系授权管理员' },

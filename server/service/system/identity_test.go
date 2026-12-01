@@ -363,18 +363,18 @@ func TestIdentityManagedLifecyclePreservesBusinessIdentity(t *testing.T) {
 	user.NickName = "Managed Name"
 	user.Email = "managed@example.invalid"
 	user.Enable = 2
-	require.NoError(t, r.UpdateManagedAdmin(ctx, user))
+	require.NoError(t, r.UpdateManagedAdmin(ctx, 1, user))
 	require.False(t, d.users["lifecycle"].Enabled)
 	require.Contains(t, d.ended, "lifecycle")
 	_, _, err = r.Validate(ctx, login.Token, "admin")
 	require.ErrorIs(t, err, ErrIdentityDenied)
 	user.Enable = 1
-	require.NoError(t, r.UpdateManagedAdmin(ctx, user))
+	require.NoError(t, r.UpdateManagedAdmin(ctx, 1, user))
 	require.True(t, d.users["lifecycle"].Enabled)
 	// Old sessions remain revoked after re-enabling the account.
 	_, _, err = r.Validate(ctx, login.Token, "admin")
 	require.ErrorIs(t, err, ErrIdentityDenied)
-	require.NoError(t, r.DeleteManagedAdmin(ctx, user.ID))
+	require.NoError(t, r.DeleteManagedAdmin(ctx, 1, user.ID))
 	require.False(t, d.users["lifecycle"].Enabled)
 	var archived model.SysUser
 	require.NoError(t, r.db.Unscoped().First(&archived, user.ID).Error)
@@ -382,6 +382,35 @@ func TestIdentityManagedLifecyclePreservesBusinessIdentity(t *testing.T) {
 	var account model.IdentityAccount
 	require.NoError(t, r.db.Where("subject = ?", "lifecycle").First(&account).Error)
 	require.Equal(t, user.ID, account.AdminUserID)
+}
+
+func TestManagedDisableRemainsClosedWhenKeycloakIsUnavailable(t *testing.T) {
+	r, d := newIdentityTestRuntime(t)
+	ctx := context.Background()
+	login, err := testAdminLogin(t, r, d, "disable-unavailable")
+	require.NoError(t, err)
+	user := login.User.(model.SysUser)
+	user.Enable = 2
+	d.unavailable = true
+	require.ErrorIs(t, r.UpdateManagedAdmin(ctx, 1, user), ErrManagedAdminDisablePending)
+	require.True(t, d.users[user.Username].Enabled)
+	_, _, err = r.Validate(ctx, login.Token, "admin")
+	require.ErrorIs(t, err, ErrIdentityDenied)
+
+	// A provider response from before the disable cannot reopen the local account.
+	require.NoError(t, r.syncIdentityProfile(ctx, user.ID, d.users[user.Username]))
+	var current model.SysUser
+	require.NoError(t, r.db.First(&current, user.ID).Error)
+	require.Equal(t, 2, current.Enable)
+
+	// Retrying deletion remains possible from user management until synchronization succeeds.
+	require.ErrorIs(t, r.DeleteManagedAdmin(ctx, 1, user.ID), ErrManagedAdminDisablePending)
+	require.NoError(t, r.db.First(&current, user.ID).Error)
+	require.Equal(t, 2, current.Enable)
+	d.unavailable = false
+	require.NoError(t, r.DeleteManagedAdmin(ctx, 1, user.ID))
+	require.False(t, d.users[user.Username].Enabled)
+	require.ErrorIs(t, r.db.First(&model.SysUser{}, user.ID).Error, gorm.ErrRecordNotFound)
 }
 
 func TestIdentityIssuerHostnameMigration(t *testing.T) {

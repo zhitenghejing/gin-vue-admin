@@ -58,12 +58,19 @@ func (s Service) Snapshot(ctx context.Context, siteID string) (Snapshot, error) 
 		result.SiteID, result.TenantID, result.TenantName, result.Version = site.ID, site.TenantID, tenant.Name, site.Version
 		var people []Person
 		if err := tx.Where("(tenant_id = ? AND kind = ?) OR id IN (?)", site.TenantID, Employee,
-			tx.Model(&Assignment{}).Select("person_id").Where("site_id = ? AND active = ?", site.ID, true)).
+			snapshotEngineerIDs(tx, site.TenantID)).
 			Order("id").Find(&people).Error; err != nil {
 			return err
 		}
 		peopleByID := make(map[string]Person, len(people))
 		for _, p := range people {
+			if p.Kind == Engineer {
+				if err := currentEngineer(tx, p, false); errors.Is(err, ErrDenied) {
+					continue
+				} else if err != nil {
+					return err
+				}
+			}
 			peopleByID[p.ID] = p
 			result.People = append(result.People, SnapshotPerson{ID: p.ID, Issuer: p.Issuer, Subject: p.Subject,
 				Name: p.Name, Kind: p.Kind, Active: p.Active, LocalUsername: p.LocalUsername})
@@ -81,6 +88,10 @@ func (s Service) Snapshot(ctx context.Context, siteID string) (Snapshot, error) 
 		return nil
 	})
 	return result, err
+}
+
+func snapshotEngineerIDs(db *gorm.DB, tenantID string) *gorm.DB {
+	return db.Model(&CustomerAssignment{}).Select("person_id").Where("tenant_id = ? AND active = ?", tenantID, true)
 }
 
 func (s Service) Acknowledge(ctx context.Context, id string, ack Ack) error {
@@ -122,9 +133,8 @@ func (s Service) Acknowledge(ctx context.Context, id string, ack Ack) error {
 		}
 		if len(ack.FailedPersonIDs) != 0 {
 			var count int64
-			assignments := tx.Model(&Assignment{}).Select("person_id").Where("site_id = ? AND active = ?", id, true)
 			if err := tx.Model(&Person{}).Where("id IN ? AND active = ? AND ((kind = ? AND tenant_id = ?) OR id IN (?))",
-				ack.FailedPersonIDs, true, Employee, site.TenantID, assignments).
+				ack.FailedPersonIDs, true, Employee, site.TenantID, snapshotEngineerIDs(tx, site.TenantID)).
 				Count(&count).Error; err != nil {
 				return err
 			}

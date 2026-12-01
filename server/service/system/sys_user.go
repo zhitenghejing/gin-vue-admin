@@ -235,13 +235,13 @@ func (userService *UserService) SetUserAuthorities(adminAuthorityID, id uint, au
 //@param: id float64
 //@return: err error
 
-func (userService *UserService) DeleteUser(id int) (err error) {
+func (userService *UserService) DeleteUser(actor uint, id int) (err error) {
 	if identityEnabled() {
 		r, e := (&IdentityService{}).Runtime()
 		if e != nil {
 			return e
 		}
-		return r.DeleteManagedAdmin(context.Background(), uint(id))
+		return r.DeleteManagedAdmin(context.Background(), actor, uint(id))
 	}
 	return global.GVA_DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("id = ?", id).Delete(&system.SysUser{}).Error; err != nil {
@@ -260,13 +260,13 @@ func (userService *UserService) DeleteUser(id int) (err error) {
 //@param: reqUser model.SysUser
 //@return: err error, user model.SysUser
 
-func (userService *UserService) SetUserInfo(req system.SysUser) error {
+func (userService *UserService) SetUserInfo(actor uint, req system.SysUser) error {
 	if identityEnabled() {
 		r, e := (&IdentityService{}).Runtime()
 		if e != nil {
 			return e
 		}
-		return r.UpdateManagedAdmin(context.Background(), req)
+		return r.UpdateManagedAdmin(context.Background(), actor, req)
 	}
 	return global.GVA_DB.Model(&system.SysUser{}).
 		Select("updated_at", "nick_name", "header_img", "phone", "email", "enable").

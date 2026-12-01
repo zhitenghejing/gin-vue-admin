@@ -2,11 +2,13 @@ package system
 
 import (
 	"errors"
+	"strconv"
+	"sync/atomic"
+
 	"github.com/flipped-aurora/gin-vue-admin/server/global"
 	"github.com/flipped-aurora/gin-vue-admin/server/model/common/request"
 	"github.com/flipped-aurora/gin-vue-admin/server/model/system"
 	"gorm.io/gorm"
-	"strconv"
 )
 
 //@author: [piexlmax](https://github.com/piexlmax)
@@ -19,25 +21,42 @@ type MenuService struct{}
 
 var MenuServiceApp = new(MenuService)
 
-func (menuService *MenuService) getMenuTreeMap(authorityId uint) (treeMap map[uint][]system.SysMenu, err error) {
+var companyMenuIDs atomic.Pointer[[2]string]
+
+// RegisterCompanyMenus publishes the site-control root and My Customers menu after plugin initialization.
+func RegisterCompanyMenus(rootID, customerID uint) {
+	companyMenuIDs.Store(&[2]string{strconv.FormatUint(uint64(rootID), 10), strconv.FormatUint(uint64(customerID), 10)})
+}
+
+// CompanyMenuIDs supplies the common menu IDs for a JWT-authenticated company session.
+func CompanyMenuIDs() []string {
+	registered := companyMenuIDs.Load()
+	if registered == nil || !global.GVA_CONFIG.Identity.Enabled || !global.GVA_CONFIG.Identity.RequireCompanyAdmission {
+		return nil
+	}
+	ids := *registered
+	return ids[:]
+}
+
+func (menuService *MenuService) getMenuTreeMap(authorityId uint, additionalMenuIDs []string) (treeMap map[uint][]system.SysMenu, err error) {
 	var allMenus []system.SysMenu
 	var baseMenu []system.SysBaseMenu
 	var btns []system.SysAuthorityBtn
 	treeMap = make(map[uint][]system.SysMenu)
 
-	var SysAuthorityMenus []system.SysAuthorityMenu
-	err = global.GVA_DB.Where("sys_authority_authority_id = ?", authorityId).Find(&SysAuthorityMenus).Error
+	var roleMenus []system.SysAuthorityMenu
+	err = global.GVA_DB.Where("sys_authority_authority_id = ?", authorityId).Find(&roleMenus).Error
 	if err != nil {
 		return
 	}
 
-	var MenuIds []string
-
-	for i := range SysAuthorityMenus {
-		MenuIds = append(MenuIds, SysAuthorityMenus[i].MenuId)
+	menuIDs := make([]string, 0, len(roleMenus)+len(additionalMenuIDs))
+	for _, roleMenu := range roleMenus {
+		menuIDs = append(menuIDs, roleMenu.MenuId)
 	}
+	menuIDs = append(menuIDs, additionalMenuIDs...)
 
-	err = global.GVA_DB.Where("id in (?)", MenuIds).Order("sort").Preload("Parameters").Find(&baseMenu).Error
+	err = global.GVA_DB.Where("id in (?)", menuIDs).Order("sort").Preload("Parameters").Find(&baseMenu).Error
 	if err != nil {
 		return
 	}
@@ -75,8 +94,8 @@ func (menuService *MenuService) getMenuTreeMap(authorityId uint) (treeMap map[ui
 //@param: authorityId string
 //@return: menus []system.SysMenu, err error
 
-func (menuService *MenuService) GetMenuTree(authorityId uint) (menus []system.SysMenu, err error) {
-	menuTree, err := menuService.getMenuTreeMap(authorityId)
+func (menuService *MenuService) GetMenuTree(authorityId uint, additionalMenuIDs ...string) (menus []system.SysMenu, err error) {
+	menuTree, err := menuService.getMenuTreeMap(authorityId, additionalMenuIDs)
 	menus = menuTree[0]
 	for i := 0; i < len(menus); i++ {
 		err = menuService.getChildrenList(&menus[i], menuTree)

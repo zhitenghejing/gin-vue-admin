@@ -9,6 +9,7 @@ import (
 	"github.com/flipped-aurora/gin-vue-admin/server/global"
 	"github.com/flipped-aurora/gin-vue-admin/server/middleware"
 	identity "github.com/flipped-aurora/gin-vue-admin/server/model/system"
+	"github.com/flipped-aurora/gin-vue-admin/server/service/system"
 	"github.com/flipped-aurora/gin-vue-admin/server/utils"
 	plugin "github.com/flipped-aurora/gin-vue-admin/server/utils/plugin/v2"
 	"github.com/gin-gonic/gin"
@@ -45,12 +46,13 @@ func (Plugin) Register(engine *gin.Engine) {
 		zap.L().Error("site control has no configured administrator")
 		return
 	}
-	service := Service{DB: global.GVA_DB}
+	service := Service{DB: global.GVA_DB, Issuer: global.GVA_CONFIG.Identity.Issuer}
 	if err := service.Migrate(); err != nil {
 		zap.L().Error("site control migration failed", zap.Error(err))
 		return
 	}
-	if err := registerAccess(global.GVA_DB, admins, idSet(os.Getenv("GVA_SITE_CONTROL_VIEW_ROLE_IDS"))); err != nil {
+	companyMenus, err := registerAccess(global.GVA_DB, admins, idSet(os.Getenv("GVA_SITE_CONTROL_VIEW_ROLE_IDS")))
+	if err != nil {
 		zap.L().Error("site control menu or policy registration failed", zap.Error(err))
 		return
 	}
@@ -66,10 +68,12 @@ func (Plugin) Register(engine *gin.Engine) {
 	}
 	api := API{service: service, admins: admins, vpn: vpn}
 	base := global.GVA_CONFIG.System.RouterPrefix + "/site-control"
-	admin := engine.Group(base, middleware.JWTAuth(), middleware.CasbinHandler())
+	company := engine.Group(base, middleware.JWTAuth())
+	company.GET("/my-sites", api.mySites)
+	company.POST("/launch", api.launch)
+	admin := company.Group("", middleware.CasbinHandler())
 	admin.GET("/overview", api.overview)
 	admin.GET("/audit", api.audit)
-	admin.GET("/my-sites", api.mySites)
 	admin.GET("/person-status", api.personStatus)
 	admin.GET("/grant-history", api.grantHistory)
 	admin.POST("/tenant", api.tenant)
@@ -79,7 +83,6 @@ func (Plugin) Register(engine *gin.Engine) {
 	admin.POST("/assignment", api.assignment)
 	admin.POST("/grant", api.grant)
 	admin.POST("/revoke", api.revoke)
-	admin.POST("/launch", api.launch)
 	admin.GET("/vpn/status", api.getVPNStatus)
 	admin.POST("/vpn/code", api.createVPNCode)
 
@@ -96,6 +99,7 @@ func (Plugin) Register(engine *gin.Engine) {
 	gateway.POST("/consume", api.consume)
 	gateway.POST("/check", api.check)
 	gateway.POST("/health", api.gatewayHealth)
+	system.RegisterCompanyMenus(companyMenus[0], companyMenus[1])
 }
 
 type endpoint struct {
@@ -125,17 +129,18 @@ var adminEndpoints = []endpoint{
 	{http.MethodPost, "/site-control/vpn/code", "生成站点 VPN 接入码"},
 }
 
-func registerAccess(db *gorm.DB, admins, viewers map[uint]bool) error {
+func registerAccess(db *gorm.DB, admins, viewers map[uint]bool) ([2]uint, error) {
+	var companyMenus [2]uint
 	adminIDs := make([]uint, 0, len(admins))
 	for id := range admins {
 		adminIDs = append(adminIDs, id)
 	}
 	var adminRoles []uint
 	if err := db.Model(&identity.SysUser{}).Where("id IN (?) AND enable = ?", adminIDs, 1).Pluck("authority_id", &adminRoles).Error; err != nil {
-		return err
+		return companyMenus, err
 	}
 	if len(adminRoles) == 0 {
-		return ErrDenied
+		return companyMenus, ErrDenied
 	}
 	managers := make(map[uint]bool, len(adminRoles))
 	for _, id := range adminRoles {
@@ -176,6 +181,9 @@ func registerAccess(db *gorm.DB, admins, viewers map[uint]bool) error {
 			if err := tx.Where("name = ?", menu.Name).FirstOrCreate(menu).Error; err != nil {
 				return err
 			}
+			if i < len(companyMenus) {
+				companyMenus[i] = menu.ID
+			}
 			menuID := strconv.FormatUint(uint64(menu.ID), 10)
 			roles := viewers
 			if i >= 2 {
@@ -198,11 +206,11 @@ func registerAccess(db *gorm.DB, admins, viewers map[uint]bool) error {
 		return nil
 	})
 	if err != nil {
-		return err
+		return companyMenus, err
 	}
 	enforcer := utils.GetCasbin()
 	if enforcer == nil {
-		return ErrUnavailable
+		return companyMenus, ErrUnavailable
 	}
 	for roleID := range viewers {
 		role := strconv.FormatUint(uint64(roleID), 10)
@@ -212,9 +220,9 @@ func registerAccess(db *gorm.DB, admins, viewers map[uint]bool) error {
 		}
 		for _, route := range routes {
 			if _, err := enforcer.AddPolicy(role, route.Path, route.Method); err != nil {
-				return err
+				return companyMenus, err
 			}
 		}
 	}
-	return nil
+	return companyMenus, nil
 }

@@ -54,6 +54,8 @@ func newEngineer(t *testing.T, s Service) (Person, Actor) {
 	ctx := context.Background()
 	user := identity.SysUser{GVA_MODEL: global.GVA_MODEL{ID: 2}, Username: "engineer", Enable: 1, AuthorityId: 888}
 	require.NoError(t, s.DB.Create(&user).Error)
+	require.NoError(t, s.DB.Create(&identity.SysAuthority{AuthorityId: user.AuthorityId, AuthorityName: "Company user"}).Error)
+	require.NoError(t, s.DB.Create(&identity.SysUserAuthority{SysUserId: user.ID, SysAuthorityAuthorityId: user.AuthorityId}).Error)
 	account := identity.IdentityAccount{Issuer: testIssuer, Subject: "remote-subject", AdminUserID: user.ID}
 	require.NoError(t, s.DB.Create(&account).Error)
 	require.NoError(t, s.DB.Create(&identity.ConsoleAdmission{IdentityAccountID: account.ID, Active: true}).Error)
@@ -101,7 +103,9 @@ func TestLaunchBoundToIdentitySiteAndGrant(t *testing.T) {
 	_, err := s.SaveGrant(ctx, 1, input)
 	require.ErrorIs(t, err, ErrDenied)
 
-	_, err = s.SaveAssignment(ctx, 1, Assignment{PersonID: person.ID, SiteID: site.ID, Active: true})
+	err = s.SaveCustomerAssignments(ctx, 1, CustomerAssignmentsInput{
+		TenantID: site.TenantID, AdminUserIDs: []uint{actor.ID}, ExpectedAdminUserIDs: []uint{},
+	})
 	require.NoError(t, err)
 	ackReady(t, s, site.ID, []int64{7, 8})
 	_, err = s.SaveGrant(ctx, actor.ID, input)
@@ -145,6 +149,11 @@ func TestLaunchBoundToIdentitySiteAndGrant(t *testing.T) {
 	_, err = s.Consume(ctx, site.ID, consume)
 	require.ErrorIs(t, err, ErrDenied)
 	require.NoError(t, s.Check(ctx, site.ID, decision))
+	var role identity.SysUserAuthority
+	require.NoError(t, s.DB.First(&role, "sys_user_id = ?", actor.ID).Error)
+	require.NoError(t, s.DB.Where("sys_user_id = ?", actor.ID).Delete(&identity.SysUserAuthority{}).Error)
+	require.ErrorIs(t, s.Check(ctx, site.ID, decision), ErrDenied)
+	require.NoError(t, s.DB.Create(&role).Error)
 	require.NoError(t, s.DB.Model(&identity.ConsoleAdmission{}).Where("active = ?", true).Update("active", false).Error)
 	require.ErrorIs(t, s.Check(ctx, site.ID, decision), ErrDenied)
 	require.NoError(t, s.DB.Model(&identity.ConsoleAdmission{}).Where("active = ?", false).Update("active", true).Error)
@@ -182,8 +191,10 @@ func TestRenewalPreservesScopeAndRecordsImmutableHistory(t *testing.T) {
 	s := openService(t)
 	ctx := context.Background()
 	site := newSite(t, s, strings.Repeat("a", 64), strings.Repeat("b", 64))
-	person, _ := newEngineer(t, s)
-	_, err := s.SaveAssignment(ctx, 1, Assignment{SiteID: site.ID, PersonID: person.ID, Active: true})
+	person, actor := newEngineer(t, s)
+	err := s.SaveCustomerAssignments(ctx, 1, CustomerAssignmentsInput{
+		TenantID: site.TenantID, AdminUserIDs: []uint{actor.ID}, ExpectedAdminUserIDs: []uint{},
+	})
 	require.NoError(t, err)
 	ackReady(t, s, site.ID, []int64{7})
 	input := GrantInput{PersonID: person.ID, SiteID: site.ID, Channel: Web,
@@ -204,7 +215,9 @@ func TestRenewalPreservesScopeAndRecordsImmutableHistory(t *testing.T) {
 	expanded, err := s.SaveGrant(ctx, 1, input)
 	require.NoError(t, err)
 	require.Equal(t, []int64{7, 8}, expanded.GroupIDs)
-	_, err = s.SaveAssignment(ctx, 1, Assignment{SiteID: site.ID, PersonID: person.ID, Active: false})
+	err = s.SaveCustomerAssignments(ctx, 1, CustomerAssignmentsInput{
+		TenantID: site.TenantID, AdminUserIDs: []uint{}, ExpectedAdminUserIDs: []uint{actor.ID},
+	})
 	require.NoError(t, err)
 	history, total, err := s.GrantHistory(ctx, grant.ID, 1, 10)
 	require.NoError(t, err)

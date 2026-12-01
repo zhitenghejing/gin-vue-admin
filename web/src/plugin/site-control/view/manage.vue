@@ -40,11 +40,8 @@
           <el-button type="primary" @click="edit('invite')">邀请客户员工</el-button>
           <el-button @click="edit('person')">登记已有身份</el-button>
         </div>
-        <el-table :data="records.people" v-loading="loading" row-key="id">
+        <el-table :data="employees" v-loading="loading" row-key="id" empty-text="暂无客户员工">
           <el-table-column prop="name" label="人员" min-width="140" />
-          <el-table-column label="类型" width="110">
-            <template #default="{ row }">{{ row.kind === 'engineer' ? '工程师' : '客户员工' }}</template>
-          </el-table-column>
           <el-table-column label="客户" min-width="125">
             <template #default="{ row }">{{ nameOf('tenants', row.tenantId) }}</template>
           </el-table-column>
@@ -61,7 +58,7 @@
           <el-table-column label="操作" width="180">
             <template #default="{ row }">
               <el-button type="primary" link @click="edit('person', row)">编辑</el-button>
-              <el-button v-if="row.kind === 'employee' && row.subject" :loading="checking === row.id" type="primary" link @click="checkPerson(row.id)">核对状态</el-button>
+              <el-button v-if="row.subject" :loading="checking === row.id" type="primary" link @click="checkPerson(row.id)">核对状态</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -69,6 +66,9 @@
         <el-table :data="records.invites" row-key="id" empty-text="暂无开户邀请">
           <el-table-column prop="username" label="用户名" />
           <el-table-column prop="email" label="电子邮件" />
+          <el-table-column label="客户" min-width="125">
+            <template #default="{ row }">{{ nameOf('tenants', row.tenantId) }}</template>
+          </el-table-column>
           <el-table-column label="邀请状态">
             <template #default="{ row }">{{ { pending: '待发送', invited: '已发送', 'delivery-failed': '发送失败' }[row.state] ?? row.state }}</template>
           </el-table-column>
@@ -78,19 +78,25 @@
         </el-table>
       </el-tab-pane>
       <el-tab-pane label="工程师派工" name="assignments">
-        <el-button type="primary" class="mb-3" @click="edit('assignment')">派工</el-button>
-        <el-table :data="records.assignments" v-loading="loading" row-key="id">
-          <el-table-column label="工程师">
-            <template #default="{ row }">{{ nameOf('people', row.personId) }}</template>
+        <el-table :data="customerAssignments" v-loading="loading" row-key="id" empty-text="请先新增客户">
+          <el-table-column prop="name" label="客户" min-width="160" />
+          <el-table-column label="站点" min-width="160">
+            <template #default="{ row }">{{ row.site?.name ?? '尚未登记站点' }}</template>
           </el-table-column>
-          <el-table-column label="站点">
-            <template #default="{ row }">{{ nameOf('sites', row.siteId) }}</template>
+          <el-table-column label="已派工程师" min-width="260">
+            <template #default="{ row }">
+              <span v-if="!row.engineers.length">—</span>
+              <div v-else class="flex flex-wrap gap-2">
+                <el-tag v-for="engineer in row.engineers" :key="engineer.id" :type="engineer.eligible ? 'info' : 'warning'">
+                  {{ engineer.label }}
+                </el-tag>
+              </div>
+            </template>
           </el-table-column>
-          <el-table-column label="状态">
-            <template #default="{ row }">{{ row.active ? '生效' : '已结束' }}</template>
-          </el-table-column>
-          <el-table-column label="操作" width="110">
-            <template #default="{ row }"><el-button type="primary" link @click="edit('assignment', row)">编辑</el-button></template>
+          <el-table-column label="操作" width="130">
+            <template #default="{ row }">
+              <el-button type="primary" link @click="edit('assignment', row)">{{ row.engineers.length ? '调整派工' : '分配工程师' }}</el-button>
+            </template>
           </el-table-column>
         </el-table>
       </el-tab-pane>
@@ -129,19 +135,13 @@
 
     <el-drawer v-model="visible" :title="titles[kind]" :size="appStore.drawerSize" destroy-on-close>
       <el-form :model="form" label-position="top" @submit.prevent="submit">
-        <template v-if="kind === 'tenant' || kind === 'site' || kind === 'person' || kind === 'invite'">
+        <template v-if="kind === 'tenant' || kind === 'site' || kind === 'person'">
           <el-form-item :label="kind === 'tenant' ? '客户名称' : kind === 'site' ? '站点名称' : '姓名'" required>
             <el-input v-model.trim="form.name" maxlength="120" />
           </el-form-item>
         </template>
-        <el-form-item v-if="kind === 'person'" label="人员类型" required>
-          <el-select v-model="form.kind" :disabled="Boolean(form.id)">
-            <el-option value="engineer" label="公司工程师" />
-            <el-option value="employee" label="客户员工" />
-          </el-select>
-        </el-form-item>
-        <el-form-item v-if="kind === 'site' || kind === 'invite' || (kind === 'person' && form.kind === 'employee')" label="所属客户" required>
-          <el-select v-model="form.tenantId" filterable :disabled="kind !== 'invite' && Boolean(form.id)">
+        <el-form-item v-if="kind === 'site' || kind === 'invite' || kind === 'person'" label="所属客户" required>
+          <el-select v-model="form.tenantId" filterable :disabled="kind === 'invite' ? Boolean(form.state) : Boolean(form.id)">
             <el-option v-for="tenant in records.tenants" :key="tenant.id" :value="tenant.id" :label="tenant.name" />
           </el-select>
         </el-form-item>
@@ -160,8 +160,7 @@
         <template v-if="kind === 'person'">
           <el-form-item label="认证发行方 Issuer" required><el-input v-model.trim="form.issuer" :disabled="Boolean(form.subject && originalSubject)" /></el-form-item>
           <el-form-item label="Keycloak 用户 ID" required><el-input v-model.trim="form.subject" :disabled="Boolean(originalSubject)" /></el-form-item>
-          <el-form-item v-if="form.kind === 'engineer'" label="已关联的 GVA 用户 ID" required><el-input-number v-model="form.adminUserId" :min="1" /></el-form-item>
-          <el-form-item v-else label="夜莺旧账号用户名（已核验时填写）"><el-input v-model.trim="form.localUsername" :disabled="Boolean(form.id) && personStatuses[form.id]?.roster !== 'mapping-error'" /></el-form-item>
+          <el-form-item label="夜莺旧账号用户名（已核验时填写）"><el-input v-model.trim="form.localUsername" :disabled="Boolean(form.id) && personStatuses[form.id]?.roster !== 'mapping-error'" /></el-form-item>
           <el-form-item label="业务账号"><el-switch v-model="form.active" active-text="启用" /></el-form-item>
         </template>
         <template v-if="kind === 'invite'">
@@ -171,20 +170,32 @@
           <el-form-item label="名" required><el-input v-model.trim="form.firstName" /> </el-form-item>
           <el-form-item label="夜莺旧账号用户名（已核验时填写）"><el-input v-model.trim="form.localUsername" /></el-form-item>
         </template>
-        <template v-if="kind === 'assignment' || kind === 'grant'">
+        <template v-if="kind === 'assignment'">
+          <el-form-item label="客户">
+            {{ nameOf('tenants', form.tenantId) }}
+          </el-form-item>
+          <el-form-item label="负责工程师">
+            <el-select v-model="form.adminUserIds" multiple filterable placeholder="按姓名或 GVA 用户名搜索" no-data-text="暂无符合派工条件的 GVA 账号" class="w-full">
+              <el-option v-for="engineer in assignmentOptions" :key="engineer.id" :value="engineer.id" :label="engineer.label" />
+            </el-select>
+            <div class="mt-2 text-sm">
+              可选账号须已启用、绑定统一身份并开通中控准入。派工后可在站点登记并同步后开通访问授权。
+            </div>
+          </el-form-item>
+        </template>
+        <template v-if="kind === 'grant'">
           <el-form-item label="站点" required>
-            <el-select v-model="form.siteId" filterable :disabled="kind === 'grant' && Boolean(form.id)" @change="form.personId = ''">
+            <el-select v-model="form.siteId" filterable :disabled="Boolean(form.id)" @change="form.personId = ''">
               <el-option v-for="site in records.sites" :key="site.id" :value="site.id" :label="site.name" />
             </el-select>
           </el-form-item>
-          <el-form-item :label="kind === 'assignment' ? '工程师' : '人员'" required>
-            <el-select v-model="form.personId" filterable :disabled="kind === 'grant' && Boolean(form.id)">
+          <el-form-item label="人员" required>
+            <el-select v-model="form.personId" filterable :disabled="Boolean(form.id)">
+              <el-option v-if="form.id && !grantPersonAvailable" :value="form.personId" :label="nameOf('people', form.personId)" disabled />
               <el-option v-for="person in availablePeople" :key="person.id" :value="person.id" :label="person.name" />
             </el-select>
+            <div v-if="form.id && !grantPersonAvailable" class="mt-2 text-sm">当前人员不符合本站点的授权条件。</div>
           </el-form-item>
-        </template>
-        <el-form-item v-if="kind === 'assignment'" label="派工状态"><el-switch v-model="form.active" active-text="生效" /></el-form-item>
-        <template v-if="kind === 'grant'">
           <el-form-item label="渠道" required>
             <el-select v-model="form.channel" :disabled="Boolean(form.id)" @change="form.personId = ''">
               <el-option v-for="(label, value) in channels" :key="value" :value="value" :label="label" />
@@ -198,8 +209,8 @@
           </el-form-item>
           <el-alert
             v-if="form.channel === 'web'"
-            :title="'全站运维预设 · ' + grantGroups.length + ' 个业务组'"
-            :description="'查看告警和监控对象，修改单台设备备注。范围：' + (grantGroups.join('、') || '无已批准且已同步的业务组')"
+            :title="'站点运维权限 · ' + grantGroups.length + ' 个业务组'"
+            :description="'可查看告警和监控对象、修改单台设备备注。拥有相应夜莺本地权限时，可在获准业务组内维护告警规则。获准业务组 ' + (grantGroups.join('、') || '尚未同步')"
             type="info"
             :closable="false"
           />
@@ -208,7 +219,7 @@
       </el-form>
       <template #footer>
         <el-button @click="visible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="submit">{{ kind === 'invite' ? '发送邀请' : '保存' }}</el-button>
+        <el-button type="primary" :loading="saving" :disabled="saveDisabled" @click="submit">{{ kind === 'invite' ? '发送邀请' : '保存' }}</el-button>
       </template>
     </el-drawer>
     <el-drawer v-model="historyVisible" title="授权历史" :size="appStore.drawerSize">
@@ -250,11 +261,11 @@ const historyRows = ref([])
 const historyPage = ref(1)
 const historyTotal = ref(0)
 const titles = {
-  tenant: '客户', site: '站点', person: '人员与身份', invite: '邀请客户员工',
+  tenant: '客户', site: '站点', person: '客户员工身份', invite: '邀请客户员工',
   assignment: '工程师派工', grant: '站点访问授权'
 }
 const appStore = useAppStore()
-const records = ref({ tenants: [], sites: [], people: [], invites: [], assignments: [], grants: [] })
+const records = ref({ tenants: [], sites: [], people: [], invites: [], engineers: [], assignments: [], grants: [] })
 const tab = ref('tenants')
 const vpnSite = ref(null)
 const visible = ref(false)
@@ -263,6 +274,43 @@ const saving = ref(false)
 const kind = ref('')
 const form = ref({})
 const originalSubject = ref('')
+let overviewRequest = 0
+const employees = computed(() => records.value.people.filter((person) => person.kind === 'employee'))
+const engineerOptions = computed(() => records.value.engineers.map((engineer) => ({
+  id: engineer.adminUserId,
+  label: engineer.name && engineer.name !== engineer.username ? `${engineer.name}（${engineer.username}）` : engineer.username,
+  eligible: true
+})))
+const eligibleEngineers = computed(() => new Map(engineerOptions.value.map((engineer) => [engineer.id, engineer])))
+const customerAssignments = computed(() => {
+  const sites = new Map(records.value.sites.map((site) => [site.tenantId, site]))
+  const people = new Map(records.value.people.map((person) => [person.id, person.name]))
+  const assignments = new Map()
+  for (const assignment of records.value.assignments) {
+    if (!assignment.active) continue
+    const id = assignment.adminUserId
+    const engineer = eligibleEngineers.value.get(id)
+    const name = people.get(assignment.personId) || `GVA 用户 #${id}`
+    const engineers = assignments.get(assignment.tenantId) ?? []
+    engineers.push(engineer ?? { id, label: `${name}（当前不可派工）`, eligible: false })
+    assignments.set(assignment.tenantId, engineers)
+  }
+  return records.value.tenants.map((tenant) => ({
+    ...tenant,
+    site: sites.get(tenant.id),
+    engineers: assignments.get(tenant.id) ?? []
+  }))
+})
+const assignmentOptions = computed(() => {
+  const customer = customerAssignments.value.find((row) => row.id === form.value.tenantId)
+  const retained = customer?.engineers.filter((engineer) => !engineer.eligible) ?? []
+  return [...engineerOptions.value, ...retained]
+})
+const assignmentChanged = computed(() => {
+  if (kind.value !== 'assignment') return false
+  const { adminUserIds, expectedAdminUserIds } = form.value
+  return adminUserIds.length !== expectedAdminUserIds.length || adminUserIds.some((id) => !expectedAdminUserIds.includes(id))
+})
 const selectedSite = computed(() => records.value.sites.find((site) => site.id === form.value.siteId))
 const grantGroups = computed(() => {
   const site = selectedSite.value
@@ -271,12 +319,15 @@ const grantGroups = computed(() => {
   return form.value.id && !form.value.updateScope ? approved.filter((id) => form.value.groupIds.includes(id)) : approved
 })
 const availablePeople = computed(() => records.value.people.filter((person) => {
-  if (!person.active) return false
-  if (kind.value === 'assignment') return person.kind === 'engineer'
-  if (!selectedSite.value) return false
-  if (person.kind === 'employee') return form.value.channel !== 'web' && person.tenantId === selectedSite.value.tenantId
-  return records.value.assignments.some((assignment) => assignment.active && assignment.siteId === selectedSite.value.id && assignment.personId === person.id)
+  const site = selectedSite.value
+  if (!person.active || !site) return false
+  if (person.kind === 'employee') return form.value.channel !== 'web' && person.tenantId === site.tenantId
+  return records.value.assignments.some((assignment) => assignment.active && assignment.tenantId === site.tenantId &&
+    assignment.personId === person.id && eligibleEngineers.value.has(assignment.adminUserId))
 }))
+const grantPersonAvailable = computed(() => availablePeople.value.some((person) => person.id === form.value.personId))
+const saveDisabled = computed(() => (kind.value === 'assignment' && !assignmentChanged.value) ||
+  (kind.value === 'grant' && Boolean(form.value.id) && !grantPersonAvailable.value))
 
 function nameOf(type, id) {
   return records.value[type].find((item) => item.id === id)?.name ?? (id || '—')
@@ -331,21 +382,26 @@ function grantStatus(row) {
 }
 
 async function load() {
+  const request = ++overviewRequest
   loading.value = true
   try {
     const res = await getSiteControl()
-    if (res.code !== 0) return
+    if (res.code !== 0 || request !== overviewRequest) return
     records.value = Object.fromEntries(Object.keys(records.value).map((key) => [key, res.data[key] ?? []]))
     personStatuses.value = {}
   } finally {
-    loading.value = false
+    if (request === overviewRequest) loading.value = false
   }
 }
 
 function edit(type, row = {}) {
   kind.value = type
   originalSubject.value = row.subject ?? ''
-  form.value = { active: true, kind: 'engineer', channel: 'web', ...row }
+  form.value = { active: true, kind: 'employee', channel: 'web', ...row }
+  if (type === 'assignment') {
+    const expectedAdminUserIds = row.engineers.map((engineer) => engineer.id)
+    form.value = { tenantId: row.id, adminUserIds: [...expectedAdminUserIds], expectedAdminUserIds }
+  }
   if (type === 'site') form.value.approvedGroupIds = row.approvedGroupIds ?? []
   if (type === 'grant' && row.startsAt && row.endsAt) form.value.period = [new Date(row.startsAt), new Date(row.endsAt)]
   if (type === 'invite' && !row.id) {
@@ -361,17 +417,18 @@ function edit(type, row = {}) {
 const fields = {
   tenant: ['id', 'name'],
   site: ['id', 'tenantId', 'name', 'remoteOrigin', 'consent', 'agentFingerprint', 'gatewayFingerprint', 'approvedGroupIds', 'mobileEnabled', 'notifyEnabled'],
-  person: ['id', 'name', 'kind', 'tenantId', 'issuer', 'subject', 'localUsername', 'adminUserId', 'active'],
+  person: ['id', 'name', 'kind', 'tenantId', 'issuer', 'subject', 'localUsername', 'active'],
   invite: ['id', 'tenantId', 'username', 'email', 'firstName', 'lastName', 'localUsername'],
-  assignment: ['personId', 'siteId', 'active'],
+  assignment: ['tenantId', 'adminUserIds', 'expectedAdminUserIds'],
   grant: ['personId', 'siteId', 'channel', 'startsAt', 'endsAt', 'grantId', 'expectedVersion', 'updateScope']
 }
 
 async function submit() {
-  if (saving.value) return
+  if (saving.value || saveDisabled.value) return
+  const action = kind.value
   const values = { ...form.value }
   const actions = { tenant: saveTenant, site: saveSite, person: savePerson, invite: inviteEmployee, assignment: saveAssignment, grant: saveGrant }
-  if (kind.value === 'grant') {
+  if (action === 'grant') {
     if (!values.period?.length || !values.personId || !values.siteId || values.period[0] >= values.period[1]) {
       ElMessage.warning('请选择站点、人员和有效的授权时间')
       return
@@ -381,17 +438,24 @@ async function submit() {
     if (values.id) Object.assign(values, { grantId: values.id, expectedVersion: values.version })
     delete values.period
   }
-  if (kind.value === 'assignment' && (!values.siteId || !values.personId)) {
-    ElMessage.warning('请选择站点和工程师')
+  if ((action === 'person' || action === 'invite') && !values.tenantId) {
+    ElMessage.warning('请选择客户员工的所属客户')
     return
   }
   saving.value = true
   try {
-    const payload = Object.fromEntries(fields[kind.value].filter((key) => values[key] !== undefined).map((key) => [key, values[key]]))
-    const res = await actions[kind.value](payload)
+    if (action === 'assignment' && values.expectedAdminUserIds.some((id) => !values.adminUserIds.includes(id))) {
+      try {
+        await ElMessageBox.confirm('将结束被移除工程师的派工，并撤销他们在该客户站点已有的访问授权。', '确认调整派工', { type: 'warning' })
+      } catch {
+        return
+      }
+    }
+    const payload = Object.fromEntries(fields[action].filter((key) => values[key] !== undefined).map((key) => [key, values[key]]))
+    const res = await actions[action](payload)
     if (res.code === 0) {
       visible.value = false
-      ElMessage.success(kind.value === 'invite' ? '开户请求已提交' : '已保存')
+      ElMessage.success(action === 'invite' ? '开户请求已提交' : '已保存')
       await load()
     }
   } finally {

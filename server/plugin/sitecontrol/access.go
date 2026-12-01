@@ -32,6 +32,13 @@ func loadActor(db *gorm.DB, userID uint, sessionID string) (Actor, error) {
 		sessionID, userID, "admin", time.Now().UTC()).Error; err != nil {
 		return Actor{}, ErrDenied
 	}
+	var assigned int64
+	if err := db.Table("sys_user_authority AS membership").
+		Joins("JOIN sys_authorities AS company_role ON company_role.authority_id = membership.sys_authority_authority_id AND company_role.deleted_at IS NULL").
+		Where("membership.sys_user_id = ? AND membership.sys_authority_authority_id = ?", userID, session.AuthorityID).
+		Count(&assigned).Error; err != nil || assigned == 0 {
+		return Actor{}, ErrDenied
+	}
 	var linked identity.IdentityAccount
 	if err := db.First(&linked, "id = ? AND admin_user_id = ?", session.IdentityAccountID, userID).Error; err != nil {
 		return Actor{}, ErrDenied
@@ -46,7 +53,10 @@ func personForActor(db *gorm.DB, actor Actor) (Person, error) {
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return Person{}, ErrDenied
 	}
-	return person, err
+	if err != nil {
+		return Person{}, err
+	}
+	return person, currentEngineer(db, person, true)
 }
 
 func grantCurrent(db *gorm.DB, site Site, person Person, grant Grant, now time.Time) error {
@@ -101,17 +111,29 @@ func (s Service) MySites(ctx context.Context, actor Actor) ([]MySite, error) {
 	if err != nil {
 		return nil, err
 	}
-	var sites []Site
-	if err := db.Where("id IN (?)", db.Model(&Assignment{}).Select("site_id").
-		Where("person_id = ? AND active = ?", person.ID, true)).Order("name, id").Find(&sites).Error; err != nil {
+	assignedTenants := func() *gorm.DB {
+		return db.Model(&CustomerAssignment{}).Select("tenant_id").
+			Where("admin_user_id = ? AND person_id = ? AND active = ?", actor.ID, person.ID, true)
+	}
+	var tenants []Tenant
+	if err := db.Where("id IN (?)", assignedTenants()).Order("name, id").Find(&tenants).Error; err != nil {
 		return nil, err
 	}
-	items := make([]MySite, 0, len(sites))
-	now := time.Now()
+	var sites []Site
+	if err := db.Where("tenant_id IN (?)", assignedTenants()).Find(&sites).Error; err != nil {
+		return nil, err
+	}
+	sitesByTenant := make(map[string]Site, len(sites))
 	for _, site := range sites {
-		var tenant Tenant
-		if err := db.First(&tenant, "id = ?", site.TenantID).Error; err != nil {
-			return nil, err
+		sitesByTenant[site.TenantID] = site
+	}
+	items := make([]MySite, 0, len(tenants))
+	now := time.Now()
+	for _, tenant := range tenants {
+		site, exists := sitesByTenant[tenant.ID]
+		if !exists {
+			items = append(items, MySite{TenantID: tenant.ID, TenantName: tenant.Name, State: "no-site"})
+			continue
 		}
 		item := MySite{TenantID: tenant.ID, TenantName: tenant.Name, SiteID: site.ID,
 			SiteName: site.Name, State: "unauthorized", Healthy: siteFresh(site, now) && gatewayFresh(site, now)}

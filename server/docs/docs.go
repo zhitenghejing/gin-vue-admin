@@ -6874,12 +6874,12 @@ const docTemplate = `{
                 "summary": "保存工程师派工关系",
                 "parameters": [
                     {
-                        "description": "派工",
+                        "description": "客户派工名单及修改前的名单",
                         "name": "data",
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/sitecontrol.Assignment"
+                            "$ref": "#/definitions/sitecontrol.CustomerAssignmentsInput"
                         }
                     }
                 ],
@@ -6887,19 +6887,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "allOf": [
-                                {
-                                    "$ref": "#/definitions/response.Response"
-                                },
-                                {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "$ref": "#/definitions/sitecontrol.Assignment"
-                                        }
-                                    }
-                                }
-                            ]
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -10958,16 +10946,53 @@ const docTemplate = `{
                 }
             }
         },
-        "sitecontrol.Assignment": {
+        "sitecontrol.CustomerAssignment": {
             "type": "object",
             "properties": {
                 "active": {
                     "type": "boolean"
                 },
+                "adminUserId": {
+                    "type": "integer"
+                },
                 "personId": {
                     "type": "string"
                 },
-                "siteId": {
+                "tenantId": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitecontrol.CustomerAssignmentsInput": {
+            "type": "object",
+            "properties": {
+                "adminUserIds": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "expectedAdminUserIds": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "tenantId": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitecontrol.EngineerCandidate": {
+            "type": "object",
+            "properties": {
+                "adminUserId": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "username": {
                     "type": "string"
                 }
             }
@@ -10997,6 +11022,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "siteId": {
+                    "type": "string"
+                },
+                "tenantId": {
                     "type": "string"
                 }
             }
@@ -11267,7 +11295,13 @@ const docTemplate = `{
                 "assignments": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/sitecontrol.Assignment"
+                        "$ref": "#/definitions/sitecontrol.CustomerAssignment"
+                    }
+                },
+                "engineers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/sitecontrol.EngineerCandidate"
                     }
                 },
                 "grants": {

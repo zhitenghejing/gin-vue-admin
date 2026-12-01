@@ -2004,13 +2004,37 @@ definitions:
       version:
         type: integer
     type: object
-  sitecontrol.Assignment:
+  sitecontrol.CustomerAssignment:
     properties:
       active:
         type: boolean
+      adminUserId:
+        type: integer
       personId:
         type: string
-      siteId:
+      tenantId:
+        type: string
+    type: object
+  sitecontrol.CustomerAssignmentsInput:
+    properties:
+      adminUserIds:
+        items:
+          type: integer
+        type: array
+      expectedAdminUserIds:
+        items:
+          type: integer
+        type: array
+      tenantId:
+        type: string
+    type: object
+  sitecontrol.EngineerCandidate:
+    properties:
+      adminUserId:
+        type: integer
+      name:
+        type: string
+      username:
         type: string
     type: object
   sitecontrol.Audit:
@@ -2030,6 +2054,8 @@ definitions:
       requestId:
         type: string
       siteId:
+        type: string
+      tenantId:
         type: string
     type: object
   sitecontrol.ConsumeInput:
@@ -2206,7 +2232,11 @@ definitions:
     properties:
       assignments:
         items:
-          $ref: '#/definitions/sitecontrol.Assignment'
+          $ref: '#/definitions/sitecontrol.CustomerAssignment'
+        type: array
+      engineers:
+        items:
+          $ref: '#/definitions/sitecontrol.EngineerCandidate'
         type: array
       grants:
         items:
@@ -6507,22 +6537,17 @@ paths:
   /site-control/assignment:
     post:
       parameters:
-      - description: 派工
+      - description: 客户派工名单及修改前的名单
         in: body
         name: data
         required: true
         schema:
-          $ref: '#/definitions/sitecontrol.Assignment'
+          $ref: '#/definitions/sitecontrol.CustomerAssignmentsInput'
       responses:
         "200":
           description: OK
           schema:
-            allOf:
-            - $ref: '#/definitions/response.Response'
-            - properties:
-                data:
-                  $ref: '#/definitions/sitecontrol.Assignment'
-              type: object
+            $ref: '#/definitions/response.Response'
       security:
       - ApiKeyAuth: []
       summary: 保存工程师派工关系

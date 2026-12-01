@@ -14,7 +14,7 @@ func (s Service) AuditRows(ctx context.Context, filter AuditQuery) ([]Audit, int
 		}
 	}
 	if filter.TenantID != "" {
-		query = query.Where("site_id IN (?) OR person_id IN (?)",
+		query = query.Where("tenant_id = ? OR site_id IN (?) OR person_id IN (?)", filter.TenantID,
 			db.Model(&Site{}).Select("id").Where("tenant_id = ?", filter.TenantID),
 			db.Model(&Person{}).Select("id").Where("tenant_id = ?", filter.TenantID))
 	}
