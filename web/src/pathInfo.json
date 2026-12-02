@@ -18,6 +18,7 @@
   "/src/view/example/index.vue": "Example",
   "/src/view/example/upload/scanUpload.vue": "scanUpload",
   "/src/view/example/upload/upload.vue": "Upload",
+  "/src/view/identity/welcome.vue": "IdentityWelcome",
   "/src/view/init/index.vue": "Init",
   "/src/view/layout/aside/asideComponent/asyncSubmenu.vue": "AsyncSubmenu",
   "/src/view/layout/aside/asideComponent/index.vue": "AsideComponent",
@@ -42,6 +43,7 @@
   "/src/view/layout/setting/modules/general/index.vue": "GeneralSettings",
   "/src/view/layout/setting/modules/layout/index.vue": "LayoutSettings",
   "/src/view/layout/tabs/index.vue": "HistoryComponent",
+  "/src/view/login/identity-callback.vue": "IdentityCallback",
   "/src/view/login/index.vue": "Login",
   "/src/view/person/person.vue": "Person",
   "/src/view/routerHolder.vue": "RouterHolder",
@@ -91,5 +93,11 @@
   "/src/plugin/auto/view/installPlugin/index.vue": "Index",
   "/src/plugin/auto/view/pubPlug/pubPlug.vue": "PubPlug",
   "/src/plugin/auto/view/skills/index.vue": "Index",
-  "/src/plugin/email/view/index.vue": "Email"
+  "/src/plugin/email/view/index.vue": "Email",
+  "/src/plugin/site-control/view/audit.vue": "SiteControlAudit",
+  "/src/plugin/site-control/view/employee-credential-dialog.vue": "EmployeeCredentialDialog",
+  "/src/plugin/site-control/view/manage.vue": "SiteControlManage",
+  "/src/plugin/site-control/view/my-sites.vue": "SiteControlMySites",
+  "/src/plugin/site-control/view/site-vpn-dialog.vue": "SiteVpnDialog",
+  "/src/plugin/site-control/view/wechat.vue": "SiteControlWechat"
 }

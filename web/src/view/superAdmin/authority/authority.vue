@@ -150,8 +150,8 @@
       destroy-on-close
     >
       <template #header>
-        <div class="flex justify-between items-center">
-          <span class="text-lg">分配用户 - {{ assignRow.authorityName }}</span>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-lg break-all">分配用户 - {{ assignRow.authorityName }}</span>
           <div>
             <el-button @click="assignDrawerVisible = false">取 消</el-button>
             <el-button type="primary" :loading="assignSubmitting" @click="confirmAssign">确 定</el-button>

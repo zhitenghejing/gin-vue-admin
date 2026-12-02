@@ -42,10 +42,18 @@ export default ({ mode }) => {
       }
     },
     server: {
+      host: env.VITE_LISTEN_HOST || undefined,
       // 如果使用docker-compose开发模式，设置为false
       open: true,
       port: Number(env.VITE_CLI_PORT),
+      strictPort: mode === 'identity',
       proxy: {
+        // Keep browser authentication on the same reachable LAN origin.
+        '/keycloak': {
+          target: 'http://127.0.0.1:18080',
+          changeOrigin: false,
+          rewrite: (path) => path.replace(/^\/keycloak(?=\/|$)/, '') || '/'
+        },
         // 把key的路径代理到target位置
         // detail: https://cli.vuejs.org/config/#devserver-proxy
         [env.VITE_BASE_API]: {

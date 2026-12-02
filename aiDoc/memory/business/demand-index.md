@@ -2,9 +2,12 @@
 
 ## Active
 
-暂无。
+- [Keycloak 集中身份管理](active/keycloak-identity.md)：共享 HTTPS Keycloak、隔离 preview、后台统一身份、首次登录自动映射及失败后切换账号。
+- [V1.7 托管中控与四端访问](active/v17-site-access.md)：客户、站点、工程师访问、微信渠道、夜莺业务权限及独立 OpenVPN 站点接入。
 
 ## Done
+
+- [右侧抽屉与后台续期](done/drawer-width-and-identity-refresh.md)记录后台抽屉的响应式宽度、续期重试和认证提示。
 
 - [预览局域网与固定公网入口](done/preview-network-access.md)：独立 LAN 网关、命名/临时公网、生命周期联动及重新授权后的固定域名验证。
 

@@ -51,6 +51,6 @@ make verify-all
 
 根据变更选择实际 UI/API 场景，覆盖成功、错误及权限拒绝。交付记录包含版本、命令、实际结果、验收步骤和未验证项；将自动测试、Agent 浏览器检查、人工验收及发布结果分别说明。
 
-使用 `make preview` 创建 worktree 独立的回环预览，修改后执行 `make preview-refresh`，验收前执行 `make preview-check` 并核对 `sourceChanged=false`。命令、数据边界、版本核验和清理见[预览运行手册](worktree-preview.md)。可显式启用局域网网关、临时或命名公网隧道，地址和探测结果由 status 返回；命名隧道需先完成 DNS 授权和路由。当前 worktree 固定公网入口为 `https://gva-dev1.zhiteng.win`，不使用 Nightingale 的地址或数据。
+使用 `make preview` 创建 worktree 独立的回环预览，修改后执行 `make preview-refresh`，验收前执行 `make preview-check` 并核对 `sourceChanged=false`。命令、数据边界、版本核验和清理见[预览运行手册](worktree-preview.md)。可显式启用局域网网关、临时或命名公网隧道，地址和探测结果由 status 返回；命名隧道需先完成 DNS 授权和路由。每个 worktree 使用独立网络入口，不接管其他 preview 或 Nightingale 的地址和数据。统一身份预览使用独立共享的 `https://gva-auth.zhiteng.win`，接入步骤见[共享身份运行手册](../../deploy/keycloak/SHARED.md)。
 
 提交使用 `type(scope): description`。沿用会话中的授权完成提交、推送、PR、合并和发布；有本地通过记录不代表远端 CI 或人工验收已通过。接口、配置与使用行为变化时同步相关文档和需求记忆。

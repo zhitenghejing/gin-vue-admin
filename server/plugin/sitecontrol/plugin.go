@@ -1,0 +1,232 @@
+package sitecontrol
+
+import (
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/flipped-aurora/gin-vue-admin/server/global"
+	"github.com/flipped-aurora/gin-vue-admin/server/middleware"
+	identity "github.com/flipped-aurora/gin-vue-admin/server/model/system"
+	"github.com/flipped-aurora/gin-vue-admin/server/service/system"
+	"github.com/flipped-aurora/gin-vue-admin/server/utils"
+	plugin "github.com/flipped-aurora/gin-vue-admin/server/utils/plugin/v2"
+	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
+	"gorm.io/gorm"
+)
+
+type Plugin struct{}
+
+func init() {
+	plugin.Register(Plugin{})
+}
+
+func idSet(raw string) map[uint]bool {
+	items := make(map[uint]bool)
+	for _, token := range strings.Split(raw, ",") {
+		if value, err := strconv.ParseUint(strings.TrimSpace(token), 10, 32); err == nil && value != 0 {
+			items[uint(value)] = true
+		}
+	}
+	return items
+}
+
+func (Plugin) Register(engine *gin.Engine) {
+	if !strings.EqualFold(os.Getenv("GVA_SITE_CONTROL_ENABLED"), "true") {
+		return
+	}
+	if !global.GVA_CONFIG.Identity.Enabled || !global.GVA_CONFIG.Identity.RequireCompanyAdmission {
+		zap.L().Error("site control requires Keycloak company admission")
+		return
+	}
+	admins := idSet(os.Getenv("GVA_SITE_CONTROL_ADMIN_USER_IDS"))
+	if len(admins) == 0 {
+		zap.L().Error("site control has no configured administrator")
+		return
+	}
+	service := Service{DB: global.GVA_DB, Issuer: global.GVA_CONFIG.Identity.Issuer}
+	if err := service.Migrate(); err != nil {
+		zap.L().Error("site control migration failed", zap.Error(err))
+		return
+	}
+	companyMenus, err := registerAccess(global.GVA_DB, admins, idSet(os.Getenv("GVA_SITE_CONTROL_VIEW_ROLE_IDS")))
+	if err != nil {
+		zap.L().Error("site control menu or policy registration failed", zap.Error(err))
+		return
+	}
+	vpn, err := loadVPNConfig(strings.TrimSpace(os.Getenv("GVA_SITE_VPN_CONFIG")))
+	if err != nil {
+		zap.L().Error("site VPN enrollment is disabled", zap.Error(err))
+	}
+	if vpn != nil {
+		if err := global.GVA_DB.AutoMigrate(&vpnEnrollment{}); err != nil {
+			zap.L().Error("site VPN enrollment migration failed", zap.Error(err))
+			vpn = nil
+		}
+	}
+	api := API{service: service, admins: admins, vpn: vpn}
+	base := global.GVA_CONFIG.System.RouterPrefix + "/site-control"
+	company := engine.Group(base, middleware.JWTAuth())
+	company.GET("/my-sites", api.mySites)
+	company.POST("/launch", api.launch)
+	admin := company.Group("", middleware.CasbinHandler())
+	admin.GET("/overview", api.overview)
+	admin.GET("/audit", api.audit)
+	admin.GET("/person-status", api.personStatus)
+	admin.GET("/grant-history", api.grantHistory)
+	admin.POST("/tenant", api.tenant)
+	admin.POST("/site", api.site)
+	admin.POST("/person", api.person)
+	admin.POST("/invite", api.invite)
+	admin.POST("/employee", api.openEmployee)
+	admin.POST("/employee/reset-password", api.resetEmployeePassword)
+	admin.POST("/assignment", api.assignment)
+	admin.POST("/grant", api.grant)
+	admin.POST("/revoke", api.revoke)
+	admin.GET("/vpn/status", api.getVPNStatus)
+	admin.POST("/vpn/code", api.createVPNCode)
+
+	if vpn != nil {
+		connector := engine.Group(global.GVA_CONFIG.System.RouterPrefix + "/site-vpn")
+		connector.POST("/enroll", api.vpnEnroll)
+		connector.POST("/renew", api.vpnRenew)
+	}
+
+	agent := engine.Group(base+"/agent", api.machineAuth(false))
+	agent.GET("/snapshot", api.snapshot)
+	agent.POST("/ack", api.acknowledge)
+	gateway := engine.Group(base+"/gateway", api.machineAuth(true))
+	gateway.POST("/consume", api.consume)
+	gateway.POST("/check", api.check)
+	gateway.POST("/health", api.gatewayHealth)
+	system.RegisterCompanyMenus(companyMenus[0], companyMenus[1])
+}
+
+type endpoint struct {
+	Method string
+	Path   string
+	Label  string
+}
+
+var engineerEndpoints = []endpoint{
+	{http.MethodGet, "/site-control/my-sites", "查看我的客户"},
+	{http.MethodPost, "/site-control/launch", "启动夜莺访问"},
+}
+
+var adminEndpoints = []endpoint{
+	{http.MethodGet, "/site-control/overview", "查看站点运营配置"},
+	{http.MethodGet, "/site-control/audit", "查询站点访问审计"},
+	{http.MethodPost, "/site-control/tenant", "设置客户"},
+	{http.MethodPost, "/site-control/site", "设置站点"},
+	{http.MethodPost, "/site-control/person", "设置业务人员"},
+	{http.MethodGet, "/site-control/person-status", "核对业务人员激活与名册同步"},
+	{http.MethodPost, "/site-control/invite", "邀请客户员工"},
+	{http.MethodPost, "/site-control/employee", "开通客户员工"},
+	{http.MethodPost, "/site-control/employee/reset-password", "重置客户员工临时密码"},
+	{http.MethodPost, "/site-control/assignment", "工程师派工"},
+	{http.MethodPost, "/site-control/grant", "设置站点授权"},
+	{http.MethodGet, "/site-control/grant-history", "查看授权版本历史"},
+	{http.MethodPost, "/site-control/revoke", "撤销站点授权"},
+	{http.MethodGet, "/site-control/vpn/status", "查看站点 VPN 接入状态"},
+	{http.MethodPost, "/site-control/vpn/code", "生成站点 VPN 接入码"},
+}
+
+func registerAccess(db *gorm.DB, admins, viewers map[uint]bool) ([2]uint, error) {
+	var companyMenus [2]uint
+	adminIDs := make([]uint, 0, len(admins))
+	for id := range admins {
+		adminIDs = append(adminIDs, id)
+	}
+	var adminRoles []uint
+	if err := db.Model(&identity.SysUser{}).Where("id IN (?) AND enable = ?", adminIDs, 1).Pluck("authority_id", &adminRoles).Error; err != nil {
+		return companyMenus, err
+	}
+	if len(adminRoles) == 0 {
+		return companyMenus, ErrDenied
+	}
+	managers := make(map[uint]bool, len(adminRoles))
+	for _, id := range adminRoles {
+		viewers[id], managers[id] = true, true
+	}
+	ownedMenus := []identity.SysBaseMenu{
+		{MenuLevel: 0, Path: "site-control", Name: "site-control", Sort: 20, Component: "view/routerHolder.vue",
+			Meta: identity.Meta{Title: "托管中控", Icon: "set-up"}},
+		{MenuLevel: 1, Path: "my-sites", Name: "site-control-my-sites", Sort: 1, Component: "plugin/site-control/view/my-sites.vue",
+			Meta: identity.Meta{Title: "我的客户"}},
+		{MenuLevel: 1, Path: "manage", Name: "site-control-manage", Sort: 2, Component: "plugin/site-control/view/manage.vue",
+			Meta: identity.Meta{Title: "客户与站点"}},
+		{MenuLevel: 1, Path: "audit", Name: "site-control-audit", Sort: 3, Component: "plugin/site-control/view/audit.vue",
+			Meta: identity.Meta{Title: "访问审计"}},
+	}
+	managementEndpoints := append([]endpoint{}, adminEndpoints...)
+	wechatEnabled := strings.TrimSpace(os.Getenv("GVA_SITE_WECHAT_CONFIG")) != ""
+	officialEnabled := strings.TrimSpace(os.Getenv("GVA_SITE_OFFICIAL_CONFIG")) != ""
+	if wechatEnabled || officialEnabled {
+		ownedMenus = append(ownedMenus, identity.SysBaseMenu{MenuLevel: 1, Path: "wechat", Name: "site-control-wechat", Sort: 4,
+			Component: "plugin/site-control/view/wechat.vue", Meta: identity.Meta{Title: "微信渠道"}})
+	}
+	if wechatEnabled {
+		managementEndpoints = append(managementEndpoints,
+			endpoint{http.MethodGet, "/site-control/wechat/bindings", "查看微信绑定"})
+	}
+	if officialEnabled {
+		managementEndpoints = append(managementEndpoints,
+			endpoint{http.MethodGet, "/site-control/official/overview", "查看公众号及通知状态"},
+			endpoint{http.MethodPost, "/site-control/official/site", "配置站点公众号"})
+	}
+	err := db.Transaction(func(tx *gorm.DB) error {
+		for i := range ownedMenus {
+			menu := &ownedMenus[i]
+			if i > 0 {
+				menu.ParentId = ownedMenus[0].ID
+			}
+			if err := tx.Where("name = ?", menu.Name).FirstOrCreate(menu).Error; err != nil {
+				return err
+			}
+			if i < len(companyMenus) {
+				companyMenus[i] = menu.ID
+			}
+			menuID := strconv.FormatUint(uint64(menu.ID), 10)
+			roles := viewers
+			if i >= 2 {
+				roles = managers
+			}
+			for roleID := range roles {
+				role := strconv.FormatUint(uint64(roleID), 10)
+				relation := identity.SysAuthorityMenu{MenuId: menuID, AuthorityId: role}
+				if err := tx.Where(&relation).FirstOrCreate(&relation).Error; err != nil {
+					return err
+				}
+			}
+		}
+		for _, route := range append(append([]endpoint{}, engineerEndpoints...), managementEndpoints...) {
+			api := identity.SysApi{Path: route.Path, Method: route.Method, ApiGroup: "托管中控", Description: route.Label}
+			if err := tx.Where("path = ? AND method = ?", api.Path, api.Method).FirstOrCreate(&api).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return companyMenus, err
+	}
+	enforcer := utils.GetCasbin()
+	if enforcer == nil {
+		return companyMenus, ErrUnavailable
+	}
+	for roleID := range viewers {
+		role := strconv.FormatUint(uint64(roleID), 10)
+		routes := engineerEndpoints
+		if managers[roleID] {
+			routes = append(append([]endpoint{}, routes...), managementEndpoints...)
+		}
+		for _, route := range routes {
+			if _, err := enforcer.AddPolicy(role, route.Path, route.Method); err != nil {
+				return companyMenus, err
+			}
+		}
+	}
+	return companyMenus, nil
+}

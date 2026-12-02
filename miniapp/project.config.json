@@ -1,0 +1,8 @@
+{
+  "appid": "touristappid",
+  "compileType": "miniprogram",
+  "miniprogramRoot": "./",
+  "projectname": "site-operations-mini",
+  "setting": { "urlCheck": true, "es6": true },
+  "description": "V1.7 客户运维小程序"
+}

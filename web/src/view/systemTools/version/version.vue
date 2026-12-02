@@ -99,7 +99,7 @@
     <el-drawer v-model="exportDialogVisible" title="创建发版" direction="rtl" size="80%" :before-close="closeExportDialog"
       :show-close="false">
       <template #header>
-        <div class="flex justify-between items-center">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <span class="text-lg">创建发版</span>
           <div>
             <el-button @click="closeExportDialog">取消</el-button>
@@ -107,7 +107,7 @@
           </div>
         </div>
       </template>
-      <el-form :model="exportForm" label-width="100px">
+      <el-form :model="exportForm" label-position="top">
         <el-form-item label="版本名称" required>
           <el-input v-model="exportForm.versionName" placeholder="请输入版本名称" />
         </el-form-item>
@@ -118,7 +118,7 @@
           <el-input v-model="exportForm.description" type="textarea" placeholder="请输入版本描述" />
         </el-form-item>
         <el-form-item label="发版信息">
-          <div class="flex gap-3 w-full">
+          <div class="version-card-grid">
             <!-- 菜单选择 -->
             <div class="card-col card-vertical">
               <div class="card-header">
@@ -203,7 +203,7 @@
     <el-drawer v-model="importDialogVisible" title="导入版本" direction="rtl" size="80%" :before-close="closeImportDialog"
       :show-close="false">
       <template #header>
-        <div class="flex justify-between items-center">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <span class="text-lg">导入版本</span>
           <div>
             <el-button @click="closeImportDialog">取消</el-button>
@@ -212,7 +212,7 @@
           </div>
         </div>
       </template>
-      <el-form label-width="100px">
+      <el-form label-position="top">
         <el-form-item label="上传文件">
           <el-upload ref="uploadRef" :auto-upload="false" :show-file-list="true" :limit="1" accept=".json"
             :on-change="handleFileChange" :on-remove="handleFileRemove" drag>
@@ -233,7 +233,7 @@
         </el-form-item>
         <el-form-item label="预览内容" v-if="importPreviewData">
           <div class="preview-wrap">
-            <div class="flex gap-3 w-full">
+            <div class="version-card-grid">
               <div class="card-col">
                 <div class="card-vertical">
                   <div class="card-header">
@@ -949,9 +949,16 @@ const downloadJson = async (row) => {
 </script>
 
 <style scoped>
+.version-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 12px;
+  width: 100%;
+}
+
 /* 复用卡片样式（支持暗色） */
 .card-col {
-  @apply border border-gray-300 dark:border-gray-600 rounded overflow-hidden flex-1 bg-white dark:bg-gray-900;
+  @apply border border-gray-300 dark:border-gray-600 rounded overflow-hidden min-w-0 bg-white dark:bg-gray-900;
 }
 
 .card-vertical {
@@ -971,11 +978,11 @@ const downloadJson = async (row) => {
 }
 
 .card-body {
-  @apply flex-1 p-2 min-h-[300px] max-h-[400px] overflow-y-auto;
+  @apply flex-1 p-2 min-h-[300px] max-h-[400px] overflow-auto;
 }
 
 .preview-wrap {
-  @apply flex flex-col flex-1 gap-4 border border-gray-300 dark:border-gray-600 rounded p-4 bg-gray-50 dark:bg-gray-900;
+  @apply w-full min-w-0 border border-gray-300 dark:border-gray-600 rounded p-4 bg-gray-50 dark:bg-gray-900;
 }
 
 /* Element Plus 树形组件样式优化 */

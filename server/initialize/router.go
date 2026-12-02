@@ -38,7 +38,10 @@ func Routers() *gin.Engine {
 	// 使用自定义的 Recovery 中间件，记录 panic 并入库
 	Router.Use(middleware.GinRecovery(true))
 	if gin.Mode() == gin.DebugMode {
-		Router.Use(gin.Logger())
+		prefix := global.GVA_CONFIG.System.RouterPrefix
+		Router.Use(gin.LoggerWithConfig(gin.LoggerConfig{SkipPaths: []string{
+			prefix + "/admin/auth/callback", prefix + "/site-wechat/bind/callback", prefix + "/site-official/callback",
+		}}))
 	}
 
 	systemRouter := router.RouterGroupApp.System
@@ -69,6 +72,7 @@ func Routers() *gin.Engine {
 		})
 	}
 	{
+		systemRouter.InitIdentityRouter(PublicGroup)
 		systemRouter.InitBaseRouter(PublicGroup) // 注册基础功能路由 不做鉴权
 		systemRouter.InitInitRouter(PublicGroup) // 自动初始化相关
 	}

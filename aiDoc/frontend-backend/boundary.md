@@ -45,3 +45,5 @@
 - `system.listen-host` 是可选绑定地址，默认空值保持原有监听行为。
 - 由预览管理器设置 `GVA_PREVIEW_BUILD_ID`、绝对 `GVA_PREVIEW_DATA_DIR` 与 `GVA_PREVIEW_PORT` 后，启动与配置重载固定使用回环监听、实例 SQLite、相对上传路径和实例代码生成目录，并关闭外部数据库列表、Redis 与 Mongo。
 - 预览响应增加 `X-GVA-Preview-Build`，用于版本探测；业务响应结构和鉴权保持不变。普通启动不设置预览环境变量时行为不变。
+
+统一身份相关变更参见 [后台统一身份契约](identity.md)。

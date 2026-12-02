@@ -20,6 +20,27 @@ type JwtApi struct{}
 // @Success   200  {object}  response.Response{msg=string}  "jwt加入黑名单"
 // @Router    /jwt/jsonInBlacklist [post]
 func (j *JwtApi) JsonInBlacklist(c *gin.Context) {
+	if global.GVA_CONFIG.Identity.Enabled {
+		runtime, err := identityService.Runtime()
+		if err != nil {
+			identityFailure(c, err)
+			return
+		}
+		claims := utils.GetUserInfo(c)
+		if claims == nil {
+			response.NoAuth("登录状态无效", c)
+			return
+		}
+		if err = runtime.Revoke(c.Request.Context(), claims.SessionID); err != nil {
+			identityFailure(c, err)
+			return
+		}
+		identityCookie(c, identityRefreshCookie, "", -1)
+		utils.ClearToken(c)
+		response.Ok(c)
+		return
+	}
+
 	token := utils.GetToken(c)
 	jwt := system.JwtBlacklist{Jwt: token}
 	err := jwtService.JsonInBlacklist(jwt)

@@ -38,6 +38,14 @@ func (e *ensureTables) MigrateTable(ctx context.Context) (context.Context, error
 	tables := []interface{}{
 		sysModel.SysApi{},
 		sysModel.SysUser{},
+		sysModel.IdentityAccount{},
+		sysModel.AuthSession{},
+		sysModel.ConsoleAdmission{},
+		sysModel.AuthRefreshGrant{},
+		sysModel.OIDCLoginTransaction{},
+		sysModel.OIDCLogoutEvent{},
+		sysModel.IdentityRateBucket{},
+
 		sysModel.SysBaseMenu{},
 		sysModel.SysAuthority{},
 		sysModel.JwtBlacklist{},
@@ -84,6 +92,14 @@ func (e *ensureTables) TableCreated(ctx context.Context) bool {
 	tables := []interface{}{
 		sysModel.SysApi{},
 		sysModel.SysUser{},
+		sysModel.IdentityAccount{},
+		sysModel.AuthSession{},
+		sysModel.ConsoleAdmission{},
+		sysModel.AuthRefreshGrant{},
+		sysModel.OIDCLoginTransaction{},
+		sysModel.OIDCLogoutEvent{},
+		sysModel.IdentityRateBucket{},
+
 		sysModel.SysBaseMenu{},
 		sysModel.SysAuthority{},
 		sysModel.JwtBlacklist{},

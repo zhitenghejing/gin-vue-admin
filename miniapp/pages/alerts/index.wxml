@@ -1,0 +1,14 @@
+<view class="screen">
+  <view class="panel" wx:if="{{item}}">
+    <view class="item-title">{{item.ruleName || item.ident}}</view>
+    <view class="item-meta">资源 ID {{item.id}}</view>
+    <view class="item-meta" wx:if="{{item.ruleName}}">告警等级 {{item.severity}}</view>
+    <view class="item-meta" wx:if="{{triggerTime}}">触发时间 {{triggerTime}}</view>
+  </view>
+  <view class="panel" wx:if="{{loading}}">正在验证访问权限…</view>
+  <view class="panel error" wx:if="{{error}}">{{error}}</view>
+  <view class="actions">
+    <button size="mini" loading="{{loading}}" bindtap="load">刷新</button>
+    <button size="mini" bindtap="portal">返回客户运维</button>
+  </view>
+</view>

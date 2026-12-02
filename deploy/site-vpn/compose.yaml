@@ -1,0 +1,26 @@
+name: gva-site-vpn
+services:
+  openvpn:
+    image: ${GVA_SITE_VPN_IMAGE:-gva-site-vpn:2.6}
+    build:
+      context: .
+    network_mode: host
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /run:mode=0755
+    volumes:
+      - type: bind
+        source: ${GVA_SITE_VPN_HUB_DIR:?Set the absolute path to the private hub directory}
+        target: /etc/openvpn/site-hub
+        read_only: true
+        bind:
+          create_host_path: false
+    restart: unless-stopped

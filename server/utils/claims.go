@@ -55,6 +55,15 @@ func GetToken(c *gin.Context) string {
 }
 
 func GetClaims(c *gin.Context) (*systemReq.CustomClaims, error) {
+	if value, ok := c.Get("claims"); ok {
+		if claims, ok := value.(*systemReq.CustomClaims); ok {
+			return claims, nil
+		}
+	}
+	if global.GVA_CONFIG.Identity.Enabled {
+		return nil, TokenInvalid
+	}
+
 	token := GetToken(c)
 	j := NewJWT()
 	claims, err := j.ParseToken(token)

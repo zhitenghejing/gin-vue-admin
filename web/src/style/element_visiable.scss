@@ -22,6 +22,38 @@
   }
 }
 
+// Element Plus 用行内样式设置 size，右侧抽屉统一按视口分配宽度。
+.el-drawer.rtl {
+  width: clamp(600px, 50vw, 1280px) !important;
+  max-width: 100%;
+
+  .el-drawer__footer {
+    // 为右下角的固定页脚标识留出空间。
+    padding-block-end: calc(48px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .el-pagination,
+  .el-pager {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+
+  .el-form--inline .el-form-item {
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 767px) {
+  .el-drawer.rtl {
+    width: 100% !important;
+
+    .el-form--inline .el-form-item {
+      display: flex;
+      margin-inline-end: 0;
+    }
+  }
+}
+
 .el-drawer__header {
   margin-bottom: 0 !important;
   padding-top: 16px !important;

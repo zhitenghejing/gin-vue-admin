@@ -35,6 +35,12 @@ func RunServer() {
 	}
 
 	Router := initialize.Routers()
+	stopSiteControlTLS, err := startSiteControlTLS(Router, global.GVA_CONFIG.System.RouterPrefix)
+	if err != nil {
+		zap.L().Fatal("站点授权 mTLS listener 启动失败", zap.Error(err))
+		return
+	}
+	defer stopSiteControlTLS()
 	handler, err := webui.Wrap(Router, global.GVA_CONFIG.System.RouterPrefix)
 	if err != nil {
 		zap.L().Fatal("初始化内嵌前端失败", zap.Error(err))

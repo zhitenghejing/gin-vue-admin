@@ -2,6 +2,12 @@ import { createRouter, createWebHashHistory } from 'vue-router'
 
 const routes = [
   {
+    path: '/auth/callback',
+    name: 'IdentityCallback',
+    meta: { title: '统一登录' },
+    component: () => import('@/view/login/identity-callback.vue')
+  },
+  {
     path: '/',
     redirect: '/login'
   },

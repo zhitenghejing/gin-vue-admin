@@ -23,7 +23,13 @@
                 A management platform using Golang and Vue
               </p>
             </div>
+            <el-button
+              v-if="userStore.identityMode"
+              type="primary" size="large" class="w-full mb-6"
+              @click="startIdentityLogin"
+            >统一身份登录</el-button>
             <el-form
+              v-else
               ref="loginForm"
               :model="loginFormData"
               :rules="rules"
@@ -124,6 +130,7 @@
 </template>
 
 <script setup>
+  import { identityLoginURL } from '@/api/identity'
   import { captcha } from '@/api/user'
   import { checkDB } from '@/api/initdb'
   import BottomInfo from '@/components/bottomInfo/bottomInfo.vue'
@@ -185,7 +192,7 @@
     loginFormData.captchaId = ele.data?.captchaId
     loginFormData.openCaptcha = ele.data?.openCaptcha
   }
-  loginVerify()
+
 
   // 登录相关操作
   const loginForm = ref(null)
@@ -204,6 +211,10 @@
   })
 
   const userStore = useUserStore()
+  const startIdentityLogin = () => {
+    window.location.assign(identityLoginURL())
+  }
+  if (!userStore.identityMode) loginVerify()
   const login = async () => {
     return await userStore.LoginIn(loginFormData)
   }

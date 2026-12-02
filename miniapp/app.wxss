@@ -1,0 +1,17 @@
+page {
+  background: #f5f8f7;
+  color: #18312f;
+  font-size: 30rpx;
+}
+.screen { padding: 26rpx; }
+.heading { font-size: 46rpx; font-weight: 650; margin-bottom: 16rpx; }
+.subtle { color: #4b635e; }
+.panel { background: #fff; border: 1rpx solid #dce7e2; border-radius: 22rpx; padding: 24rpx; margin-bottom: 20rpx; }
+.item-title { font-size: 33rpx; font-weight: 600; overflow-wrap: anywhere; }
+.item-meta { margin-top: 10rpx; color: #4b635e; }
+.site-select { padding: 20rpx 26rpx; }
+.site-select__name { font-weight: 650; margin-left: 12rpx; }
+.actions { display: flex; flex-wrap: wrap; gap: 12rpx; }
+.actions button { margin: 0; }
+.error { color: #9a3728; margin-bottom: 20rpx; }
+input { border: 1rpx solid #b6c8c1; padding: 16rpx; margin: 20rpx 0; border-radius: 10rpx; }

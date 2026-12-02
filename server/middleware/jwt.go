@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/flipped-aurora/gin-vue-admin/server/global"
+	"github.com/flipped-aurora/gin-vue-admin/server/service"
 	"github.com/flipped-aurora/gin-vue-admin/server/utils"
 	"github.com/golang-jwt/jwt/v5"
 
@@ -15,6 +16,25 @@ import (
 
 func JWTAuth() gin.HandlerFunc {
 	return func(c *gin.Context) {
+		if global.GVA_CONFIG.Identity.Enabled {
+			r, err := service.ServiceGroupApp.SystemServiceGroup.IdentityService.Runtime()
+			if err != nil {
+				response.NoAuth("统一身份认证不可用", c)
+				c.Abort()
+				return
+			}
+			// Cookies are not accepted as administrative access tokens in centralized mode.
+			claims, user, err := r.Validate(c.Request.Context(), c.GetHeader("x-token"), "admin")
+			if err != nil {
+				response.NoAuth("登录状态无效，请重新登录", c)
+				c.Abort()
+				return
+			}
+			c.Set("claims", claims)
+			c.Set("identityUser", user)
+			c.Next()
+			return
+		}
 		// 我们这里jwt鉴权取头部信息 x-token 登录时回返回token信息 这里前端需要把token存储到cookie或者本地localStorage中 不过需要跟后端协商过期时间 可以约定刷新令牌或者重新登录
 		token := utils.GetToken(c)
 		if token == "" {
@@ -44,6 +64,11 @@ func JWTAuth() gin.HandlerFunc {
 			return
 		}
 
+		if claims.SessionID != "" || claims.PrincipalType != "" {
+			response.NoAuth("认证模式已变更，请重新登录", c)
+			c.Abort()
+			return
+		}
 		// 已登录用户被管理员禁用 需要使该用户的jwt失效 此处比较消耗性能 如果需要 请自行打开
 		// 用户被删除的逻辑 需要优化 此处比较消耗性能 如果需要 请自行打开
 

@@ -1,4 +1,59 @@
 definitions:
+  request.IdentityBinding:
+    type: object
+    required:
+    - subject
+    - userId
+    properties:
+      subject:
+        type: string
+        maxLength: 191
+      userId:
+        type: integer
+  response.IdentityOptions:
+    type: object
+    properties:
+      accountUrl:
+        type: string
+      enabled:
+        type: boolean
+      loginUrl:
+        type: string
+  response.IdentityLogin:
+    type: object
+    properties:
+      expiresAt:
+        type: integer
+      refreshToken:
+        type: string
+      token:
+        type: string
+      user: {}
+  config.Identity:
+    type: object
+    properties:
+      auto-provision:
+        type: boolean
+      default-authority-id:
+        type: integer
+      development-http-host:
+        type: string
+      allow-loopback-http:
+        type: boolean
+      client-id:
+        type: string
+      enabled:
+        type: boolean
+      frontend-url:
+        type: string
+      issuer:
+        type: string
+      logout-redirect-url:
+        type: string
+      redirect-url:
+        type: string
+      service-client-id:
+        type: string
   common.JSONMap:
     additionalProperties: true
     type: object
@@ -441,6 +496,8 @@ definitions:
     type: object
   config.Server:
     properties:
+      identity:
+        $ref: '#/definitions/config.Identity'
       aliyun-oss:
         $ref: '#/definitions/config.AliyunOSS'
       autocode:
@@ -1928,12 +1985,871 @@ definitions:
       config:
         $ref: '#/definitions/config.Server'
     type: object
+  sitecontrol.Ack:
+    properties:
+      employeeSessionRevocation:
+        type: boolean
+      failedPersonIds:
+        items:
+          type: string
+        type: array
+      groupIds:
+        items:
+          type: integer
+        type: array
+      healthy:
+        type: boolean
+      readyGrantIds:
+        items:
+          type: string
+        type: array
+      version:
+        type: integer
+    type: object
+  sitecontrol.CustomerAssignment:
+    properties:
+      active:
+        type: boolean
+      adminUserId:
+        type: integer
+      personId:
+        type: string
+      tenantId:
+        type: string
+    type: object
+  sitecontrol.CustomerAssignmentsInput:
+    properties:
+      adminUserIds:
+        items:
+          type: integer
+        type: array
+      expectedAdminUserIds:
+        items:
+          type: integer
+        type: array
+      tenantId:
+        type: string
+    type: object
+  sitecontrol.EngineerCandidate:
+    properties:
+      adminUserId:
+        type: integer
+      name:
+        type: string
+      username:
+        type: string
+    type: object
+  sitecontrol.Audit:
+    properties:
+      action:
+        type: string
+      actorId:
+        type: integer
+      at:
+        type: string
+      grantId:
+        type: string
+      id:
+        type: string
+      personId:
+        type: string
+      requestId:
+        type: string
+      siteId:
+        type: string
+      tenantId:
+        type: string
+    type: object
+  sitecontrol.ConsumeInput:
+    properties:
+      issuer:
+        type: string
+      launch:
+        type: string
+      siteId:
+        type: string
+      subject:
+        type: string
+    type: object
+  sitecontrol.Decision:
+    properties:
+      expiresAt:
+        type: string
+      grantId:
+        type: string
+      grantVersion:
+        type: integer
+      issuer:
+        type: string
+      personId:
+        type: string
+      requestId:
+        type: string
+      siteId:
+        type: string
+      subject:
+        type: string
+      tenantId:
+        type: string
+    type: object
+  sitecontrol.Grant:
+    properties:
+      active:
+        type: boolean
+      actorId:
+        type: integer
+      channel:
+        type: string
+      consent:
+        type: string
+      endsAt:
+        type: string
+      groupIds:
+        items:
+          type: integer
+        type: array
+      id:
+        type: string
+      personId:
+        type: string
+      siteId:
+        type: string
+      startsAt:
+        type: string
+      synced:
+        type: boolean
+      tenantId:
+        type: string
+      version:
+        type: integer
+    type: object
+  sitecontrol.GrantInput:
+    properties:
+      channel:
+        type: string
+      endsAt:
+        type: string
+      expectedVersion:
+        type: integer
+      grantId:
+        type: string
+      personId:
+        type: string
+      siteId:
+        type: string
+      startsAt:
+        type: string
+      updateScope:
+        type: boolean
+    type: object
+  sitecontrol.GrantRevision:
+    properties:
+      active:
+        type: boolean
+      actorId:
+        type: integer
+      at:
+        type: string
+      consent:
+        type: string
+      endsAt:
+        type: string
+      grantId:
+        type: string
+      groupIds:
+        items:
+          type: integer
+        type: array
+      startsAt:
+        type: string
+      version:
+        type: integer
+    type: object
+  sitecontrol.Invitation:
+    properties:
+      email:
+        type: string
+      firstName:
+        type: string
+      id:
+        type: string
+      lastName:
+        type: string
+      localUsername:
+        type: string
+      state:
+        type: string
+      tenantId:
+        type: string
+      username:
+        type: string
+    type: object
+  sitecontrol.InviteInput:
+    properties:
+      email:
+        type: string
+      firstName:
+        type: string
+      id:
+        type: string
+      lastName:
+        type: string
+      localUsername:
+        type: string
+      tenantId:
+        type: string
+      username:
+        type: string
+    type: object
+  sitecontrol.LaunchInput:
+    properties:
+      siteId:
+        type: string
+    type: object
+  sitecontrol.LaunchResult:
+    properties:
+      requestId:
+        type: string
+      url:
+        type: string
+    type: object
+  sitecontrol.MySite:
+    properties:
+      endsAt:
+        type: string
+      healthy:
+        type: boolean
+      siteId:
+        type: string
+      siteName:
+        type: string
+      state:
+        type: string
+      tenantId:
+        type: string
+      tenantName:
+        type: string
+    type: object
+  sitecontrol.EmployeeOpeningInput:
+    properties:
+      email:
+        type: string
+      firstName:
+        type: string
+      id:
+        type: string
+      lastName:
+        type: string
+      password:
+        type: string
+      phone:
+        type: string
+      tenantId:
+        type: string
+      username:
+        type: string
+    type: object
+  sitecontrol.EmployeeOpening:
+    properties:
+      email:
+        type: string
+      firstName:
+        type: string
+      id:
+        type: string
+      lastName:
+        type: string
+      needsPassword:
+        type: boolean
+      phone:
+        type: string
+      recovered:
+        type: boolean
+      state:
+        type: string
+      tenantId:
+        type: string
+      username:
+        type: string
+    type: object
+  sitecontrol.EmployeePasswordResetInput:
+    properties:
+      password:
+        type: string
+      personId:
+        type: string
+      tenantId:
+        type: string
+    type: object
+  sitecontrol.Overview:
+    properties:
+      assignments:
+        items:
+          $ref: '#/definitions/sitecontrol.CustomerAssignment'
+        type: array
+      employeeOpenings:
+        items:
+          $ref: '#/definitions/sitecontrol.EmployeeOpening'
+        type: array
+      engineers:
+        items:
+          $ref: '#/definitions/sitecontrol.EngineerCandidate'
+        type: array
+      grants:
+        items:
+          $ref: '#/definitions/sitecontrol.Grant'
+        type: array
+      invites:
+        items:
+          $ref: '#/definitions/sitecontrol.Invitation'
+        type: array
+      people:
+        items:
+          $ref: '#/definitions/sitecontrol.Person'
+        type: array
+      sites:
+        items:
+          $ref: '#/definitions/sitecontrol.Site'
+        type: array
+      tenants:
+        items:
+          $ref: '#/definitions/sitecontrol.Tenant'
+        type: array
+    type: object
+  sitecontrol.Person:
+    properties:
+      active:
+        type: boolean
+      adminUserId:
+        type: integer
+      id:
+        type: string
+      issuer:
+        type: string
+      kind:
+        type: string
+      localUsername:
+        type: string
+      name:
+        type: string
+      passwordResetPending:
+        type: boolean
+      subject:
+        type: string
+      tenantId:
+        type: string
+    type: object
+  sitecontrol.PersonStatus:
+    properties:
+      activation:
+        type: string
+      roster:
+        type: string
+    type: object
+  sitecontrol.RevokeInput:
+    properties:
+      grantId:
+        type: string
+    type: object
+  sitecontrol.Site:
+    properties:
+      agentFingerprint:
+        type: string
+      approvedGroupIds:
+        items:
+          type: integer
+        type: array
+      consent:
+        type: string
+      gatewayFingerprint:
+        type: string
+      gatewayHealthy:
+        type: boolean
+      gatewayObservedAt:
+        type: string
+      groupIds:
+        items:
+          type: integer
+        type: array
+      healthy:
+        type: boolean
+      id:
+        type: string
+      mobileEnabled:
+        type: boolean
+      name:
+        type: string
+      notifyEnabled:
+        type: boolean
+      observedAt:
+        type: string
+      readyVersion:
+        type: integer
+      remoteOrigin:
+        type: string
+      tenantId:
+        type: string
+      version:
+        type: integer
+    type: object
+  sitecontrol.SiteInput:
+    properties:
+      agentFingerprint:
+        type: string
+      approvedGroupIds:
+        items:
+          type: integer
+        type: array
+      consent:
+        type: string
+      gatewayFingerprint:
+        type: string
+      id:
+        type: string
+      mobileEnabled:
+        type: boolean
+      name:
+        type: string
+      notifyEnabled:
+        type: boolean
+      remoteOrigin:
+        type: string
+      tenantId:
+        type: string
+    type: object
+  sitecontrol.Snapshot:
+    properties:
+      grants:
+        items:
+          $ref: '#/definitions/sitecontrol.SnapshotGrant'
+        type: array
+      people:
+        items:
+          $ref: '#/definitions/sitecontrol.SnapshotPerson'
+        type: array
+      siteId:
+        type: string
+      tenantId:
+        type: string
+      tenantName:
+        type: string
+      version:
+        type: integer
+    type: object
+  sitecontrol.SnapshotGrant:
+    properties:
+      active:
+        type: boolean
+      channel:
+        type: string
+      endsAt:
+        type: string
+      groupIds:
+        items:
+          type: integer
+        type: array
+      id:
+        type: string
+      personId:
+        type: string
+      startsAt:
+        type: string
+      version:
+        type: integer
+    type: object
+  sitecontrol.SnapshotPerson:
+    properties:
+      active:
+        type: boolean
+      id:
+        type: string
+      issuer:
+        type: string
+      kind:
+        type: string
+      localUsername:
+        type: string
+      name:
+        type: string
+      sessionVersion:
+        type: integer
+      subject:
+        type: string
+    type: object
+  sitecontrol.Tenant:
+    properties:
+      id:
+        type: string
+      name:
+        type: string
+    type: object
+  sitecontrol.healthInput:
+    properties:
+      healthy:
+        type: boolean
+    type: object
+  siteofficial.AppOverview:
+    properties:
+      appId:
+        type: string
+      label:
+        type: string
+      startUrl:
+        type: string
+      templates:
+        items:
+          $ref: '#/definitions/siteofficial.Template'
+        type: array
+    type: object
+  siteofficial.Delivery:
+    properties:
+      alertId:
+        type: integer
+      attempts:
+        type: integer
+      detail:
+        type: string
+      expiresAt:
+        type: string
+      personId:
+        type: string
+      ruleId:
+        type: integer
+      siteId:
+        type: string
+      status:
+        type: string
+      updatedAt:
+        type: string
+    type: object
+  siteofficial.Overview:
+    properties:
+      apps:
+        items:
+          $ref: '#/definitions/siteofficial.AppOverview'
+        type: array
+      deliveries:
+        items:
+          $ref: '#/definitions/siteofficial.Delivery'
+        type: array
+      settings:
+        items:
+          $ref: '#/definitions/siteofficial.Setting'
+        type: array
+    type: object
+  siteofficial.Setting:
+    properties:
+      appId:
+        type: string
+      enabled:
+        type: boolean
+      siteId:
+        type: string
+      templateId:
+        type: string
+    type: object
+  siteofficial.Template:
+    properties:
+      id:
+        type: string
+      includeRuleName:
+        type: boolean
+      summaryField:
+        type: string
+    type: object
+  sitewechat.bindingOverview:
+    properties:
+      appId:
+        type: string
+      channel:
+        type: string
+      createdAt:
+        type: string
+      personId:
+        type: string
+    type: object
+  sitewechat.codeInput:
+    properties:
+      code:
+        type: string
+    type: object
+  sitewechat.mobileAlert:
+    properties:
+      id:
+        type: integer
+      ruleName:
+        type: string
+      severity:
+        type: integer
+      triggerTime:
+        type: integer
+    type: object
+  sitecontrol.vpnCode:
+    properties:
+      code:
+        type: string
+      expiresAt:
+        type: string
+    type: object
+  sitecontrol.vpnCodeRequest:
+    properties:
+      siteId:
+        type: string
+    type: object
+  sitecontrol.vpnEnrollRequest:
+    properties:
+      code:
+        type: string
+      csrPem:
+        type: string
+      expectedSiteId:
+        type: string
+    type: object
+  sitecontrol.vpnProfile:
+    properties:
+      caPem:
+        type: string
+      certificatePem:
+        type: string
+      expiresAt:
+        type: string
+      protocol:
+        type: string
+      remoteHost:
+        type: string
+      remotePort:
+        type: integer
+      renewalToken:
+        type: string
+      serverName:
+        type: string
+      siteId:
+        type: string
+      tlsCryptKey:
+        type: string
+      tunnelAddress:
+        type: string
+    type: object
+  sitecontrol.vpnRenewRequest:
+    properties:
+      csrPem:
+        type: string
+      renewalToken:
+        type: string
+    type: object
+  sitecontrol.vpnStatus:
+    properties:
+      available:
+        type: boolean
+      enrolled:
+        type: boolean
+      expiresAt:
+        type: string
+      gatewayHealthy:
+        type: boolean
+      healthy:
+        type: boolean
+    type: object
 info:
   contact: {}
   description: 使用gin+vue进行极速开发的全栈开发基础平台
   title: Gin-Vue-Admin Swagger API接口文档
   version: v2.7.9-beta
 paths:
+  /admin/auth/backchannel-logout:
+    post:
+      consumes:
+      - application/x-www-form-urlencoded
+      tags:
+      - Identity
+      summary: Keycloak 后端退出通知
+      parameters:
+      - type: string
+        description: 签名的 OIDC Logout Token
+        name: logout_token
+        in: formData
+        required: true
+      responses:
+        '200':
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+        '401':
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Response'
+        '503':
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.Response'
+  /admin/auth/callback:
+    get:
+      tags:
+      - Identity
+      summary: Keycloak 登录回调，首次认证自动创建平台用户映射
+      parameters:
+      - type: string
+        description: 登录事务 state
+        name: state
+        in: query
+        required: true
+      - type: string
+        description: 授权码
+        name: code
+        in: query
+        required: true
+      responses:
+        '302':
+          description: 设置刷新 Cookie 并返回配置的前端页面
+          schema:
+            type: string
+        '401':
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Response'
+        '503':
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.Response'
+        '403':
+          description: 未开通平台访问
+          schema:
+            $ref: '#/definitions/response.Response'
+  /admin/auth/login:
+    get:
+      tags:
+      - Identity
+      summary: 跳转 Keycloak 登录
+      responses:
+        '302':
+          description: 重定向到 Keycloak；设置浏览器事务 Cookie
+          schema:
+            type: string
+        '503':
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.Response'
+  /admin/auth/logout:
+    post:
+      security:
+      - ApiKeyAuth: []
+      tags:
+      - Identity
+      summary: 退出后台并发起统一退出
+      responses:
+        '200':
+          description: data.logoutUrl 为 Keycloak 退出地址
+          schema:
+            $ref: '#/definitions/response.Response'
+        '401':
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Response'
+        '503':
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.Response'
+  /admin/auth/me:
+    get:
+      security:
+      - ApiKeyAuth: []
+      tags:
+      - Identity
+      summary: 当前后台用户
+      responses:
+        '200':
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+        '401':
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Response'
+  /admin/auth/options:
+    get:
+      produces:
+      - application/json
+      tags:
+      - Identity
+      summary: 获取登录方式
+      responses:
+        '200':
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - type: object
+              properties:
+                data:
+                  $ref: '#/definitions/response.IdentityOptions'
+  /admin/auth/refresh:
+    post:
+      tags:
+      - Identity
+      summary: 后台刷新登录态
+      parameters:
+      - type: string
+        description: 配置的前端 Origin
+        name: Origin
+        in: header
+        required: true
+      responses:
+        '200':
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - type: object
+              properties:
+                data:
+                  $ref: '#/definitions/response.IdentityLogin'
+        '401':
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Response'
+        '503':
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.Response'
+  /admin/auth/switch-account:
+    get:
+      responses:
+        "302":
+          description: 请求 Keycloak 确认退出，完成后返回固定登录入口
+          schema:
+            type: string
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: 退出当前统一登录会话后切换账号
+      tags:
+      - Identity
+  /user/bindIdentity:
+    post:
+      security:
+      - ApiKeyAuth: []
+      consumes:
+      - application/json
+      tags:
+      - Identity
+      summary: 将已有后台用户显式绑定到 Keycloak 身份
+      parameters:
+      - description: 后台用户与 Keycloak subject
+        name: data
+        in: body
+        required: true
+        schema:
+          $ref: '#/definitions/request.IdentityBinding'
+      responses:
+        '200':
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+        '401':
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Response'
   /api/createApi:
     post:
       consumes:
@@ -5668,6 +6584,774 @@ paths:
       summary: 设置用户信息
       tags:
       - SysUser
+  /site-control/agent/ack:
+    post:
+      parameters:
+      - description: 同步结果
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.Ack'
+      responses:
+        "204":
+          description: No Content
+      summary: 确认已同步的版本、业务组和有效授权
+      tags:
+      - SiteControlMachine
+  /site-control/agent/snapshot:
+    get:
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/sitecontrol.Snapshot'
+      summary: 用站点同步证书获取本站名册和授权版本
+      tags:
+      - SiteControlMachine
+  /site-control/employee:
+    post:
+      parameters:
+      - description: 客户人员及临时密码
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.EmployeeOpeningInput'
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/sitecontrol.EmployeeOpening'
+              type: object
+      security:
+      - ApiKeyAuth: []
+      summary: 为指定客户开户并设置首次登录临时密码
+      tags:
+      - SiteControl
+  /site-control/employee/reset-password:
+    post:
+      parameters:
+      - description: 所属客户、人员及新临时密码
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.EmployeePasswordResetInput'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - ApiKeyAuth: []
+      summary: 为客户员工重置临时密码并撤销原会话
+      tags:
+      - SiteControl
+  /site-control/assignment:
+    post:
+      parameters:
+      - description: 客户派工名单及修改前的名单
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.CustomerAssignmentsInput'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - ApiKeyAuth: []
+      summary: 保存工程师派工关系
+      tags:
+      - SiteControl
+  /site-control/audit:
+    get:
+      parameters:
+      - in: query
+        name: from
+        type: string
+      - in: query
+        name: page
+        type: integer
+      - in: query
+        name: pageSize
+        type: integer
+      - in: query
+        name: personId
+        type: string
+      - in: query
+        name: siteId
+        type: string
+      - in: query
+        name: tenantId
+        type: string
+      - in: query
+        name: to
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  allOf:
+                  - $ref: '#/definitions/response.PageResult'
+                  - properties:
+                      list:
+                        items:
+                          $ref: '#/definitions/sitecontrol.Audit'
+                        type: array
+                    type: object
+              type: object
+      security:
+      - ApiKeyAuth: []
+      summary: 按人员、客户、站点或时间查看授权审计
+      tags:
+      - SiteControl
+  /site-control/gateway/check:
+    post:
+      parameters:
+      - description: 跳转兑换结果
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.Decision'
+      responses:
+        "204":
+          description: No Content
+      summary: 重新核验跳转关联的中控会话及站点授权
+      tags:
+      - SiteControlMachine
+  /site-control/gateway/consume:
+    post:
+      parameters:
+      - description: 站点、凭证与网关确认的身份
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.ConsumeInput'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/sitecontrol.Decision'
+      summary: 用站点网关证书兑换当前身份的单次跳转凭证
+      tags:
+      - SiteControlMachine
+  /site-control/gateway/health:
+    post:
+      parameters:
+      - description: 站点健康
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.healthInput'
+      responses:
+        "204":
+          description: No Content
+      summary: 签报网关到本站点的链路健康状态
+      tags:
+      - SiteControlMachine
+  /site-control/grant:
+    post:
+      parameters:
+      - description: 授权
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.GrantInput'
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/sitecontrol.Grant'
+              type: object
+      security:
+      - ApiKeyAuth: []
+      summary: 开通或更新站点渠道授权
+      tags:
+      - SiteControl
+  /site-control/grant-history:
+    get:
+      parameters:
+      - description: 授权 ID
+        in: query
+        name: id
+        required: true
+        type: string
+      - description: 页码
+        in: query
+        name: page
+        type: integer
+      - description: 每页条数
+        in: query
+        name: pageSize
+        type: integer
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  allOf:
+                  - $ref: '#/definitions/response.PageResult'
+                  - properties:
+                      list:
+                        items:
+                          $ref: '#/definitions/sitecontrol.GrantRevision'
+                        type: array
+                    type: object
+              type: object
+      security:
+      - ApiKeyAuth: []
+      summary: 查看站点授权版本与撤销记录
+      tags:
+      - SiteControl
+  /site-control/invite:
+    post:
+      parameters:
+      - description: 邀请
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.InviteInput'
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/sitecontrol.Invitation'
+              type: object
+      security:
+      - ApiKeyAuth: []
+      summary: 邀请客户人员在 Keycloak 激活账号
+      tags:
+      - SiteControl
+  /site-control/launch:
+    post:
+      parameters:
+      - description: 站点 ID
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.LaunchInput'
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/sitecontrol.LaunchResult'
+              type: object
+      security:
+      - ApiKeyAuth: []
+      summary: 创建目标站点的一次性跳转引用
+      tags:
+      - SiteControl
+  /site-control/my-sites:
+    get:
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/sitecontrol.MySite'
+                  type: array
+              type: object
+      security:
+      - ApiKeyAuth: []
+      summary: 查看当前工程师负责的客户和站点
+      tags:
+      - SiteControl
+  /site-control/official/overview:
+    get:
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/siteofficial.Overview'
+              type: object
+      security:
+      - ApiKeyAuth: []
+      summary: 查看公众号配置和投递状态
+      tags:
+      - SiteOfficial
+  /site-control/official/site:
+    post:
+      parameters:
+      - description: 站点配置
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/siteofficial.Setting'
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/siteofficial.Setting'
+              type: object
+      security:
+      - ApiKeyAuth: []
+      summary: 保存客户站点公众号及批准模板
+      tags:
+      - SiteOfficial
+  /site-control/overview:
+    get:
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/sitecontrol.Overview'
+              type: object
+      security:
+      - ApiKeyAuth: []
+      summary: 查看客户、站点、员工和授权
+      tags:
+      - SiteControl
+  /site-control/person:
+    post:
+      parameters:
+      - description: 人员档案
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.Person'
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/sitecontrol.Person'
+              type: object
+      security:
+      - ApiKeyAuth: []
+      summary: 保存已核验身份的人员
+      tags:
+      - SiteControl
+  /site-control/person-status:
+    get:
+      parameters:
+      - description: 业务人员 ID
+        in: query
+        name: id
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/sitecontrol.PersonStatus'
+              type: object
+      security:
+      - ApiKeyAuth: []
+      summary: 核对院方人员在身份中心的激活及站点名册同步状态
+      tags:
+      - SiteControl
+  /site-control/revoke:
+    post:
+      parameters:
+      - description: 授权 ID
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.RevokeInput'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - ApiKeyAuth: []
+      summary: 撤销站点渠道授权
+      tags:
+      - SiteControl
+  /site-control/site:
+    post:
+      parameters:
+      - description: 站点
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.SiteInput'
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/sitecontrol.Site'
+              type: object
+      security:
+      - ApiKeyAuth: []
+      summary: 保存客户站点
+      tags:
+      - SiteControl
+  /site-control/tenant:
+    post:
+      parameters:
+      - description: 客户
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.Tenant'
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/sitecontrol.Tenant'
+              type: object
+      security:
+      - ApiKeyAuth: []
+      summary: 保存托管客户
+      tags:
+      - SiteControl
+  /site-control/wechat/bindings:
+    get:
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/sitewechat.bindingOverview'
+                  type: array
+              type: object
+      security:
+      - ApiKeyAuth: []
+      summary: 查看微信绑定状态
+      tags:
+      - SiteWechat
+  /site-wechat/mini/alert-reference/{reference}:
+    get:
+      parameters:
+      - description: Bearer 小程序会话
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: 通知携带的事件引用
+        in: path
+        name: reference
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/sitewechat.mobileAlert'
+              type: object
+      summary: 更换告警跳转引用为已授权详情
+      tags:
+      - SiteWechat
+  /site-wechat/mini/link:
+    post:
+      parameters:
+      - description: Bearer 小程序会话
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: 通过业务身份绑定页取得的一次性代码
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/sitewechat.codeInput'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: 确认绑定业务账号
+      tags:
+      - SiteWechat
+  /site-wechat/mini/login:
+    post:
+      parameters:
+      - description: wx.login 临时代码
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/sitewechat.codeInput'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: 微信小程序登录
+      tags:
+      - SiteWechat
+  /site-wechat/mini/sites:
+    get:
+      parameters:
+      - description: Bearer 小程序会话
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/sitecontrol.MySite'
+                  type: array
+              type: object
+      summary: 查看小程序的已授权站点
+      tags:
+      - SiteWechat
+  /site-wechat/mini/sites/{site}/{resource}:
+    get:
+      parameters:
+      - description: Bearer 小程序会话
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: 站点 ID
+        in: path
+        name: site
+        required: true
+        type: string
+      - description: alerts 或 targets
+        in: path
+        name: resource
+        required: true
+        type: string
+      - description: 页码
+        in: query
+        name: page
+        type: integer
+      - description: 每页条数
+        in: query
+        name: limit
+        type: integer
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: 查询已授权告警或监控对象列表
+      tags:
+      - SiteWechat
+  /site-wechat/mini/sites/{site}/{resource}/{id}:
+    get:
+      parameters:
+      - description: Bearer 小程序会话
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: 站点 ID
+        in: path
+        name: site
+        required: true
+        type: string
+      - description: alerts 或 targets
+        in: path
+        name: resource
+        required: true
+        type: string
+      - description: 夜莺资源 ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: 查看已授权告警或监控对象详情
+      tags:
+      - SiteWechat
+  /site-wechat/mini/unlink:
+    post:
+      parameters:
+      - description: Bearer 小程序会话
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: 解绑微信并作废小程序会话
+      tags:
+      - SiteWechat
+  /site-control/vpn/code:
+    post:
+      parameters:
+      - description: 已登记的站点
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.vpnCodeRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/sitecontrol.vpnCode'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - ApiKeyAuth: []
+      summary: 授权管理员为站点生成一次性 VPN 接入码
+      tags:
+      - SiteControl
+  /site-control/vpn/status:
+    get:
+      parameters:
+      - description: 站点 ID
+        in: query
+        name: siteId
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/sitecontrol.vpnStatus'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - ApiKeyAuth: []
+      summary: 查看站点 VPN 签发和就绪状态
+      tags:
+      - SiteControl
+  /site-vpn/enroll:
+    post:
+      parameters:
+      - description: 站点配对凭证，已知站点 ID 时须匹配
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.vpnEnrollRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/sitecontrol.vpnProfile'
+              type: object
+      summary: 站点连接服务凭一次性接入码和 CSR 领取 VPN 配置
+      tags:
+      - SiteControl
+  /site-vpn/renew:
+    post:
+      parameters:
+      - description: 站点续期凭证
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.vpnRenewRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/sitecontrol.vpnProfile'
+              type: object
+      summary: 站点连接服务凭本站续期令牌及原密钥的 CSR 续签 VPN 证书
+      tags:
+      - SiteControl
 securityDefinitions:
   ApiKeyAuth:
     in: header
