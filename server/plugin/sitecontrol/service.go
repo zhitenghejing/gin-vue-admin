@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	identity "github.com/flipped-aurora/gin-vue-admin/server/model/system"
+	identityService "github.com/flipped-aurora/gin-vue-admin/server/service/system"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -33,7 +34,7 @@ type Service struct {
 
 func (s Service) Migrate() error {
 	if err := s.DB.AutoMigrate(&Tenant{}, &Site{}, &MachineIdentity{}, &Person{}, &CustomerAssignment{}, &Grant{},
-		&GrantRevision{}, &Launch{}, &LaunchReceipt{}, &Audit{}, &Invitation{}); err != nil {
+		&GrantRevision{}, &Launch{}, &LaunchReceipt{}, &Audit{}, &Invitation{}, &EmployeeOpening{}); err != nil {
 		return err
 	}
 	return migrateCustomerAssignments(s.DB)
@@ -313,6 +314,25 @@ func (s Service) SavePerson(ctx context.Context, actor uint, person Person) (Per
 				return err
 			}
 		}
+		var prior Person
+		if person.ID != "" {
+			var err error
+			prior, err = personByID(lock(tx), person.ID)
+			if err != nil {
+				return err
+			}
+			if prior.TenantID != person.TenantID || prior.Kind != person.Kind || prior.Issuer != person.Issuer || prior.Subject != person.Subject {
+				return ErrConflict
+			}
+		}
+		if person.Kind == Employee && s.Issuer != "" {
+			if person.Issuer != s.Issuer {
+				return ErrInvalid
+			}
+			if err := identityService.ReserveCustomerEmployeeIdentity(tx, person.Issuer, person.Subject); err != nil {
+				return err
+			}
+		}
 		if person.AdminUserID != nil {
 			var existing identity.IdentityAccount
 			if err := tx.First(&existing, "issuer = ? AND subject = ? AND admin_user_id = ?",
@@ -326,12 +346,15 @@ func (s Service) SavePerson(ctx context.Context, actor uint, person Person) (Per
 				return err
 			}
 		} else {
-			prior, err := personByID(lock(tx), person.ID)
-			if err != nil {
-				return err
-			}
-			if prior.TenantID != person.TenantID || prior.Kind != person.Kind || prior.Issuer != person.Issuer || prior.Subject != person.Subject {
-				return ErrConflict
+			person.SessionVersion, person.PasswordResetPending = prior.SessionVersion, prior.PasswordResetPending
+			if prior.Kind == Employee {
+				var unfinished int64
+				if err := tx.Model(&EmployeeOpening{}).Where("id = ? AND state <> ?", person.ID, openingReady).Count(&unfinished).Error; err != nil {
+					return err
+				}
+				if unfinished != 0 {
+					return ErrConflict
+				}
 			}
 			if prior.LocalUsername != person.LocalUsername {
 				var site Site
@@ -382,7 +405,7 @@ func uniqueLegacyName(tx *gorm.DB, tenantID, personID, username string) error {
 }
 
 func scopeAllowed(db *gorm.DB, site Site, person Person, onlyEngineer bool) error {
-	if !person.Active {
+	if !person.Active || person.PasswordResetPending {
 		return ErrDenied
 	}
 	if person.Kind == Employee {

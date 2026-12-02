@@ -60,6 +60,9 @@ func (r *identityRuntime) SetCompanyConsoleAdmission(ctx context.Context, userID
 		if err := tx.First(&account, "admin_user_id = ? AND issuer = ?", userID, r.cfg.Issuer).Error; err != nil {
 			return err
 		}
+		if active && account.CustomerEmployee {
+			return ErrIdentityDenied
+		}
 		admission := model.ConsoleAdmission{IdentityAccountID: account.ID, Active: active, UpdatedAt: time.Now()}
 		if err := tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&admission).Error; err != nil {
 			return err
@@ -85,8 +88,7 @@ func (r *identityRuntime) InviteCustomer(ctx context.Context, businessID, userna
 		len(username) > 120 || len(businessID) > 80 || strings.TrimSpace(first) == "" || strings.TrimSpace(last) == "" {
 		return "", "", errors.New("开户需要有效的用户名、姓名与邮箱")
 	}
-	const attribute = "gva_business_user_id"
-	query := url.Values{"username": {username}, "exact": {"true"}, "max": {"2"}}
+	query := url.Values{"username": {username}, "exact": {"true"}, "max": {"2"}, "briefRepresentation": {"false"}}
 	var found []directoryUser
 	if _, _, err = directory.request(ctx, http.MethodGet, "/users?"+query.Encode(), nil, &found); err != nil {
 		return "", "", err
@@ -96,19 +98,21 @@ func (r *identityRuntime) InviteCustomer(ctx context.Context, businessID, userna
 	case 0:
 		account, err = directory.Create(ctx, directoryUser{
 			Username: username, FirstName: first, LastName: last, Email: email, Enabled: true,
-			RequiredActions: []string{"UPDATE_PASSWORD"}, Attributes: map[string][]string{attribute: {businessID}},
+			RequiredActions: []string{"UPDATE_PASSWORD"}, Attributes: map[string][]string{customerBusinessIDAttribute: {businessID}},
 		})
 		if err != nil {
 			return "", "", err
 		}
 	case 1:
 		account = found[0]
-		values := account.Attributes[attribute]
-		if len(values) != 1 || values[0] != businessID || account.ID == "" || !account.Enabled || account.Email != email {
+		if !customerOwnsDirectoryUser(account, businessID) || !account.Enabled || account.Email != email {
 			return "", "", errors.New("身份账号已存在，请核验后显式绑定")
 		}
 	default:
 		return "", "", errors.New("身份账号存在冲突")
+	}
+	if err := requireNotCompanyIdentity(r.db.WithContext(ctx), r.cfg.Issuer, account.ID); err != nil {
+		return "", "", err
 	}
 	_, _, err = directory.request(ctx, http.MethodPut, "/users/"+url.PathEscape(account.ID)+"/execute-actions-email",
 		[]string{"UPDATE_PASSWORD"}, nil)

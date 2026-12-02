@@ -25,13 +25,14 @@ type API struct {
 }
 
 type Overview struct {
-	Tenants     []Tenant             `json:"tenants"`
-	Sites       []Site               `json:"sites"`
-	People      []Person             `json:"people"`
-	Engineers   []EngineerCandidate  `json:"engineers"`
-	Assignments []CustomerAssignment `json:"assignments"`
-	Grants      []Grant              `json:"grants"`
-	Invites     []Invitation         `json:"invites"`
+	Tenants          []Tenant             `json:"tenants"`
+	Sites            []Site               `json:"sites"`
+	People           []Person             `json:"people"`
+	Engineers        []EngineerCandidate  `json:"engineers"`
+	Assignments      []CustomerAssignment `json:"assignments"`
+	Grants           []Grant              `json:"grants"`
+	Invites          []Invitation         `json:"invites"`
+	EmployeeOpenings []EmployeeOpening    `json:"employeeOpenings"`
 }
 
 func readJSON(c *gin.Context, dst any) error {
@@ -44,8 +45,19 @@ func readJSON(c *gin.Context, dst any) error {
 
 func errBrief(err error) string {
 	switch {
-	case errors.Is(err, ErrInvalid), errors.Is(err, ErrDenied), errors.Is(err, ErrConflict), errors.Is(err, ErrUnavailable):
+	case errors.Is(err, ErrInvalid), errors.Is(err, ErrDenied), errors.Is(err, ErrConflict), errors.Is(err, ErrUnavailable),
+		errors.Is(err, errEmployeePassword), errors.Is(err, errEmployeeSiteUpgrade):
 		return err.Error()
+	case errors.Is(err, system.ErrCustomerIdentityConflict):
+		return system.ErrCustomerIdentityConflict.Error()
+	case errors.Is(err, system.ErrCustomerProfileRejected):
+		return system.ErrCustomerProfileRejected.Error()
+	case errors.Is(err, system.ErrCustomerPasswordRejected):
+		return system.ErrCustomerPasswordRejected.Error()
+	case errors.Is(err, system.ErrIdentityUnavailable):
+		return system.ErrIdentityUnavailable.Error()
+	case errors.Is(err, system.ErrIdentityDenied):
+		return ErrDenied.Error()
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		return "找不到对应记录"
 	default:
@@ -90,13 +102,16 @@ func (a API) overview(c *gin.Context) {
 	}
 	data := Overview{
 		Tenants: []Tenant{}, Sites: []Site{}, People: []Person{}, Assignments: []CustomerAssignment{}, Engineers: engineers,
-		Grants: []Grant{}, Invites: []Invitation{},
+		Grants: []Grant{}, Invites: []Invitation{}, EmployeeOpenings: []EmployeeOpening{},
 	}
-	for _, collection := range []any{&data.Tenants, &data.Sites, &data.People, &data.Assignments, &data.Grants, &data.Invites} {
+	for _, collection := range []any{&data.Tenants, &data.Sites, &data.People, &data.Assignments, &data.Grants, &data.Invites, &data.EmployeeOpenings} {
 		if err := db.Find(collection).Error; err != nil {
 			writeResult(c, nil, err)
 			return
 		}
+	}
+	for i := range data.EmployeeOpenings {
+		data.EmployeeOpenings[i].NeedsPassword = data.EmployeeOpenings[i].Subject == ""
 	}
 	sites := make(map[string]Site, len(data.Sites))
 	now := time.Now()
@@ -153,6 +168,9 @@ func (a API) personStatus(c *gin.Context) {
 		return
 	}
 	view := PersonStatus{Activation: state, Roster: "no-site"}
+	if person.PasswordResetPending {
+		view.Activation = "reset-pending"
+	}
 	var site Site
 	err = db.First(&site, "tenant_id = ?", person.TenantID).Error
 	if err == nil {
@@ -300,6 +318,63 @@ func (a API) invite(c *gin.Context) {
 	}
 	value, err := a.service.Invite(c.Request.Context(), actor.ID, input, runtime.InviteCustomer)
 	writeResult(c, value, err)
+}
+
+// openEmployee godoc
+// @Tags SiteControl
+// @Summary 为指定客户开户并设置首次登录临时密码
+// @Security ApiKeyAuth
+// @Param data body EmployeeOpeningInput true "客户人员及临时密码"
+// @Success 200 {object} response.Response{data=EmployeeOpening}
+// @Router /site-control/employee [post]
+func (a API) openEmployee(c *gin.Context) {
+	actor, err := a.actor(c, true)
+	var input EmployeeOpeningInput
+	if err == nil {
+		err = readJSON(c, &input)
+	}
+	if err != nil {
+		writeResult(c, nil, err)
+		return
+	}
+	runtime, err := (&system.IdentityService{}).Runtime()
+	if err != nil {
+		writeResult(c, nil, ErrUnavailable)
+		return
+	}
+	opening, err := a.service.OpenEmployee(c.Request.Context(), actor.ID, input, runtime)
+	if err != nil && opening.ID != "" {
+		c.Header("Cache-Control", "no-store")
+		response.FailWithDetailed(opening, errBrief(err), c)
+		return
+	}
+	writeResult(c, opening, err)
+}
+
+// resetEmployeePassword godoc
+// @Tags SiteControl
+// @Summary 为客户员工重置临时密码并撤销原会话
+// @Security ApiKeyAuth
+// @Param data body EmployeePasswordResetInput true "所属客户、人员及新临时密码"
+// @Success 200 {object} response.Response
+// @Router /site-control/employee/reset-password [post]
+func (a API) resetEmployeePassword(c *gin.Context) {
+	actor, err := a.actor(c, true)
+	var input EmployeePasswordResetInput
+	if err == nil {
+		err = readJSON(c, &input)
+	}
+	if err != nil {
+		writeResult(c, nil, err)
+		return
+	}
+	runtime, err := (&system.IdentityService{}).Runtime()
+	if err != nil {
+		writeResult(c, nil, ErrUnavailable)
+		return
+	}
+	err = a.service.ResetEmployeePassword(c.Request.Context(), actor.ID, input, runtime)
+	writeResult(c, nil, err)
 }
 
 // assignment godoc

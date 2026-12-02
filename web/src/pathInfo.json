@@ -95,6 +95,7 @@
   "/src/plugin/auto/view/skills/index.vue": "Index",
   "/src/plugin/email/view/index.vue": "Email",
   "/src/plugin/site-control/view/audit.vue": "SiteControlAudit",
+  "/src/plugin/site-control/view/employee-credential-dialog.vue": "EmployeeCredentialDialog",
   "/src/plugin/site-control/view/manage.vue": "SiteControlManage",
   "/src/plugin/site-control/view/my-sites.vue": "SiteControlMySites",
   "/src/plugin/site-control/view/site-vpn-dialog.vue": "SiteVpnDialog",

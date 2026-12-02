@@ -26,9 +26,15 @@ func (r *identityRuntime) ensureAdminAccount(ctx context.Context, remote directo
 	if remote.ID == "" || len(remote.ID) > 191 || !remote.Enabled {
 		return account, ErrIdentityDenied
 	}
+	if _, customer := remote.Attributes[customerBusinessIDAttribute]; customer {
+		return account, ErrIdentityDenied
+	}
 	err := r.db.WithContext(ctx).Where("issuer = ? AND subject = ?", r.cfg.Issuer, remote.ID).First(&account).Error
+	if err == nil && account.CustomerEmployee {
+		return model.IdentityAccount{}, ErrIdentityDenied
+	}
 	if err == nil && account.AdminUserID != 0 {
-		return account, nil
+		return account, companyIdentityNotInCustomerRoster(r.db.WithContext(ctx), r.cfg.Issuer, remote.ID)
 	}
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return account, err
@@ -42,6 +48,12 @@ func (r *identityRuntime) ensureAdminAccount(ctx context.Context, remote directo
 			return err
 		}
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("issuer = ? AND subject = ?", r.cfg.Issuer, remote.ID).First(&account).Error; err != nil {
+			return err
+		}
+		if account.CustomerEmployee {
+			return ErrIdentityDenied
+		}
+		if err := companyIdentityNotInCustomerRoster(tx, r.cfg.Issuer, remote.ID); err != nil {
 			return err
 		}
 		if account.AdminUserID != 0 {
@@ -88,7 +100,8 @@ func (r *identityRuntime) ensureAdminAccount(ctx context.Context, remote directo
 			return err
 		}
 		key := strconv.FormatUint(uint64(user.ID), 10)
-		update := tx.Model(&account).Where("admin_user_id = 0").Updates(map[string]any{"admin_user_id": user.ID, "admin_binding_key": key})
+		update := tx.Model(&account).Where("admin_user_id = 0 AND customer_employee = ?", false).
+			Updates(map[string]any{"admin_user_id": user.ID, "admin_binding_key": key})
 		if update.Error != nil {
 			return update.Error
 		}

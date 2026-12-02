@@ -43,6 +43,19 @@ systemctl --user status gva-shared-auth-tunnel.service
 
 迁移后旧的 18081 `/keycloak` issuer 已被替换。旧平台若继续运行，需更新其 Client、配置并通过 `--previous-issuer` 迁移身份；新 SQLite preview 直接使用共享 issuer。不要再启动旧本地 Keycloak Compose。
 
+## 客户员工直接开户
+
+新 Realm 默认关闭邮箱验证，邮箱为选填资料。客户员工使用临时密码，在首次登录时通过 Keycloak 改密。`gva_business_user_id` 由目录服务写入，用于核对同一开户申请的重试，普通用户无法更改此字段。
+
+既有共享 Realm 使用原数据卷，需显式检查和应用对应设置。准备目标 Realm 的短期管理员令牌，按私有权限存放在文件中。检查需要读取 Realm 和用户配置的权限，应用还需要管理这些配置的权限。
+
+```bash
+python3 -B deploy/keycloak/customer_policy.py --issuer "$KEYCLOAK_ISSUER" --token-file "$KEYCLOAK_ADMIN_TOKEN_FILE"
+python3 -B deploy/keycloak/customer_policy.py --issuer "$KEYCLOAK_ISSUER" --token-file "$KEYCLOAK_ADMIN_TOKEN_FILE" --apply
+```
+
+命令返回 `ready: true` 表示配置已符合要求。带 `--apply` 的命令关闭 `Verify email` 及默认邮箱必做操作，将用户资料中的邮箱改为选填，并配置开户申请标识的管理员权限。MFA 及其他认证流程沿用 Realm 当前配置。历史账号已显式挂载邮箱必做操作时，在管理台核对后按人处理。正式启用前，用未填邮箱的测试账号通过对应夜莺站点完成首次改密。
+
 ## 新 preview 接入
 
 先按最新工作流安装依赖、初始化隔离 preview，配置它自己的固定域名和隧道；不能复用另一个 preview 的 Client 或回调域名：

@@ -1987,6 +1987,8 @@ definitions:
     type: object
   sitecontrol.Ack:
     properties:
+      employeeSessionRevocation:
+        type: boolean
       failedPersonIds:
         items:
           type: string
@@ -2228,11 +2230,66 @@ definitions:
       tenantName:
         type: string
     type: object
+  sitecontrol.EmployeeOpeningInput:
+    properties:
+      email:
+        type: string
+      firstName:
+        type: string
+      id:
+        type: string
+      lastName:
+        type: string
+      password:
+        type: string
+      phone:
+        type: string
+      tenantId:
+        type: string
+      username:
+        type: string
+    type: object
+  sitecontrol.EmployeeOpening:
+    properties:
+      email:
+        type: string
+      firstName:
+        type: string
+      id:
+        type: string
+      lastName:
+        type: string
+      needsPassword:
+        type: boolean
+      phone:
+        type: string
+      recovered:
+        type: boolean
+      state:
+        type: string
+      tenantId:
+        type: string
+      username:
+        type: string
+    type: object
+  sitecontrol.EmployeePasswordResetInput:
+    properties:
+      password:
+        type: string
+      personId:
+        type: string
+      tenantId:
+        type: string
+    type: object
   sitecontrol.Overview:
     properties:
       assignments:
         items:
           $ref: '#/definitions/sitecontrol.CustomerAssignment'
+        type: array
+      employeeOpenings:
+        items:
+          $ref: '#/definitions/sitecontrol.EmployeeOpening'
         type: array
       engineers:
         items:
@@ -2275,6 +2332,8 @@ definitions:
         type: string
       name:
         type: string
+      passwordResetPending:
+        type: boolean
       subject:
         type: string
       tenantId:
@@ -2412,6 +2471,8 @@ definitions:
         type: string
       name:
         type: string
+      sessionVersion:
+        type: integer
       subject:
         type: string
     type: object
@@ -6548,6 +6609,49 @@ paths:
       summary: 用站点同步证书获取本站名册和授权版本
       tags:
       - SiteControlMachine
+  /site-control/employee:
+    post:
+      parameters:
+      - description: 客户人员及临时密码
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.EmployeeOpeningInput'
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/sitecontrol.EmployeeOpening'
+              type: object
+      security:
+      - ApiKeyAuth: []
+      summary: 为指定客户开户并设置首次登录临时密码
+      tags:
+      - SiteControl
+  /site-control/employee/reset-password:
+    post:
+      parameters:
+      - description: 所属客户、人员及新临时密码
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.EmployeePasswordResetInput'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - ApiKeyAuth: []
+      summary: 为客户员工重置临时密码并撤销原会话
+      tags:
+      - SiteControl
   /site-control/assignment:
     post:
       parameters:

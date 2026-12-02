@@ -31,7 +31,7 @@
         <template #default="{ row }">{{ row.actorId || '—' }}</template>
       </el-table-column>
       <el-table-column label="动作" min-width="140">
-        <template #default="{ row }">{{ ASSIGNMENT_ACTIONS[row.action] ?? row.action }}</template>
+        <template #default="{ row }">{{ AUDIT_ACTION_LABELS[row.action] ?? row.action }}</template>
       </el-table-column>
       <el-table-column prop="requestId" label="关联 ID" min-width="200" show-overflow-tooltip />
     </el-table>
@@ -46,7 +46,13 @@ import { getSiteAudit, getSiteControl } from '../api/site-control.js'
 
 defineOptions({ name: 'SiteControlAudit' })
 
-const ASSIGNMENT_ACTIONS = { 'assignment.activate': '分配工程师', 'assignment.end': '结束派工' }
+const AUDIT_ACTION_LABELS = {
+  'assignment.activate': '分配工程师',
+  'assignment.end': '结束派工',
+  'person.open': '客户员工开户',
+  'person.reset-begin': '发起密码重置',
+  'person.reset-password': '完成密码重置'
+}
 const records = ref([])
 const labels = ref({ tenants: [], people: [], sites: [] })
 const filter = ref({ tenantId: '', siteId: '', personId: '' })

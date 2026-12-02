@@ -6883,6 +6883,82 @@ const docTemplate = `{
                 }
             }
         },
+        "/site-control/employee": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "SiteControl"
+                ],
+                "summary": "为指定客户开户并设置首次登录临时密码",
+                "parameters": [
+                    {
+                        "description": "客户人员及临时密码",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/sitecontrol.EmployeeOpeningInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/sitecontrol.EmployeeOpening"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/site-control/employee/reset-password": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "SiteControl"
+                ],
+                "summary": "为客户员工重置临时密码并撤销原会话",
+                "parameters": [
+                    {
+                        "description": "所属客户、人员及新临时密码",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/sitecontrol.EmployeePasswordResetInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/site-control/assignment": {
             "post": {
                 "security": [
@@ -10942,6 +11018,9 @@ const docTemplate = `{
         "sitecontrol.Ack": {
             "type": "object",
             "properties": {
+                "employeeSessionRevocation": {
+                    "type": "boolean"
+                },
                 "failedPersonIds": {
                     "type": "array",
                     "items": {
@@ -11311,6 +11390,84 @@ const docTemplate = `{
                 }
             }
         },
+        "sitecontrol.EmployeeOpeningInput": {
+            "type": "object",
+            "properties": {
+                "email": {
+                    "type": "string"
+                },
+                "firstName": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "lastName": {
+                    "type": "string"
+                },
+                "password": {
+                    "type": "string"
+                },
+                "phone": {
+                    "type": "string"
+                },
+                "tenantId": {
+                    "type": "string"
+                },
+                "username": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitecontrol.EmployeeOpening": {
+            "type": "object",
+            "properties": {
+                "email": {
+                    "type": "string"
+                },
+                "firstName": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "lastName": {
+                    "type": "string"
+                },
+                "needsPassword": {
+                    "type": "boolean"
+                },
+                "phone": {
+                    "type": "string"
+                },
+                "recovered": {
+                    "type": "boolean"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "tenantId": {
+                    "type": "string"
+                },
+                "username": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitecontrol.EmployeePasswordResetInput": {
+            "type": "object",
+            "properties": {
+                "password": {
+                    "type": "string"
+                },
+                "personId": {
+                    "type": "string"
+                },
+                "tenantId": {
+                    "type": "string"
+                }
+            }
+        },
         "sitecontrol.Overview": {
             "type": "object",
             "properties": {
@@ -11318,6 +11475,12 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/sitecontrol.CustomerAssignment"
+                    }
+                },
+                "employeeOpenings": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/sitecontrol.EmployeeOpening"
                     }
                 },
                 "engineers": {
@@ -11381,6 +11544,9 @@ const docTemplate = `{
                 },
                 "name": {
                     "type": "string"
+                },
+                "passwordResetPending": {
+                    "type": "boolean"
                 },
                 "subject": {
                     "type": "string"
@@ -11590,6 +11756,9 @@ const docTemplate = `{
                 },
                 "name": {
                     "type": "string"
+                },
+                "sessionVersion": {
+                    "type": "integer"
                 },
                 "subject": {
                     "type": "string"

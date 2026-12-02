@@ -157,8 +157,12 @@ func (r *identityRuntime) BindAdmin(ctx context.Context, userID uint, subject st
 	if subject == "" || len(subject) > 191 {
 		return ErrIdentityDenied
 	}
-	if _, err := r.directory.User(ctx, subject); err != nil {
+	remote, err := r.directory.User(ctx, subject)
+	if err != nil {
 		return err
+	}
+	if _, customer := remote.Attributes[customerBusinessIDAttribute]; customer {
+		return ErrIdentityDenied
 	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var user model.SysUser
@@ -176,14 +180,21 @@ func (r *identityRuntime) BindAdmin(ctx context.Context, userID uint, subject st
 		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&account).Error; err != nil {
 			return err
 		}
-		if err := tx.Where("issuer = ? AND subject = ?", r.cfg.Issuer, subject).First(&account).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&account, "issuer = ? AND subject = ?", r.cfg.Issuer, subject).Error; err != nil {
+			return err
+		}
+		if account.CustomerEmployee {
+			return ErrIdentityDenied
+		}
+		if err := companyIdentityNotInCustomerRoster(tx, r.cfg.Issuer, subject); err != nil {
 			return err
 		}
 		if account.AdminUserID != 0 && account.AdminUserID != userID {
 			return errors.New("身份已绑定其他后台账号")
 		}
 		key := strconv.FormatUint(uint64(userID), 10)
-		updated := tx.Model(&account).Where("admin_user_id = 0 OR admin_user_id = ?", userID).Updates(map[string]any{"admin_user_id": userID, "admin_binding_key": key})
+		updated := tx.Model(&account).Where("customer_employee = ? AND (admin_user_id = 0 OR admin_user_id = ?)", false, userID).
+			Updates(map[string]any{"admin_user_id": userID, "admin_binding_key": key})
 		if updated.Error != nil {
 			return updated.Error
 		}

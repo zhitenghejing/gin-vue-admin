@@ -19,25 +19,26 @@ type Tenant struct {
 func (Tenant) TableName() string { return "site_control_tenants" }
 
 type Site struct {
-	ID                 string    `json:"id" gorm:"size:36;primaryKey"`
-	TenantID           string    `json:"tenantId" gorm:"size:36;not null;uniqueIndex:site_control_primary_site"`
-	Name               string    `json:"name" gorm:"size:255;not null"`
-	RemoteOrigin       string    `json:"remoteOrigin" gorm:"size:255;not null;uniqueIndex"`
-	Consent            string    `json:"consent" gorm:"size:1024;not null"`
-	AgentFingerprint   string    `json:"agentFingerprint" gorm:"size:64;not null;uniqueIndex"`
-	MobileEnabled      bool      `json:"mobileEnabled" gorm:"not null;default:false"`
-	NotifyEnabled      bool      `json:"notifyEnabled" gorm:"not null;default:false"`
-	GatewayFingerprint string    `json:"gatewayFingerprint" gorm:"size:64;not null;uniqueIndex"`
-	Version            uint64    `json:"version" gorm:"not null"`
-	ReadyVersion       uint64    `json:"readyVersion" gorm:"not null"`
-	GroupIDs           []int64   `json:"groupIds" gorm:"serializer:json;type:text"`
-	ApprovedGroupIDs   []int64   `json:"approvedGroupIds" gorm:"serializer:json;type:text"`
-	ReadyGrantIDs      []string  `json:"-" gorm:"serializer:json;type:text"`
-	FailedPersonIDs    []string  `json:"-" gorm:"serializer:json;type:text"`
-	Healthy            bool      `json:"healthy" gorm:"not null"`
-	ObservedAt         time.Time `json:"observedAt"`
-	GatewayHealthy     bool      `json:"gatewayHealthy" gorm:"not null;default:false"`
-	GatewayObservedAt  time.Time `json:"gatewayObservedAt"`
+	ID                        string    `json:"id" gorm:"size:36;primaryKey"`
+	TenantID                  string    `json:"tenantId" gorm:"size:36;not null;uniqueIndex:site_control_primary_site"`
+	Name                      string    `json:"name" gorm:"size:255;not null"`
+	RemoteOrigin              string    `json:"remoteOrigin" gorm:"size:255;not null;uniqueIndex"`
+	Consent                   string    `json:"consent" gorm:"size:1024;not null"`
+	AgentFingerprint          string    `json:"agentFingerprint" gorm:"size:64;not null;uniqueIndex"`
+	MobileEnabled             bool      `json:"mobileEnabled" gorm:"not null;default:false"`
+	NotifyEnabled             bool      `json:"notifyEnabled" gorm:"not null;default:false"`
+	GatewayFingerprint        string    `json:"gatewayFingerprint" gorm:"size:64;not null;uniqueIndex"`
+	Version                   uint64    `json:"version" gorm:"not null"`
+	ReadyVersion              uint64    `json:"readyVersion" gorm:"not null"`
+	GroupIDs                  []int64   `json:"groupIds" gorm:"serializer:json;type:text"`
+	ApprovedGroupIDs          []int64   `json:"approvedGroupIds" gorm:"serializer:json;type:text"`
+	ReadyGrantIDs             []string  `json:"-" gorm:"serializer:json;type:text"`
+	FailedPersonIDs           []string  `json:"-" gorm:"serializer:json;type:text"`
+	Healthy                   bool      `json:"healthy" gorm:"not null"`
+	ObservedAt                time.Time `json:"observedAt"`
+	GatewayHealthy            bool      `json:"gatewayHealthy" gorm:"not null;default:false"`
+	GatewayObservedAt         time.Time `json:"gatewayObservedAt"`
+	EmployeeSessionRevocation bool      `json:"-" gorm:"not null;default:false"`
 }
 
 func (Site) TableName() string { return "site_control_sites" }
@@ -51,15 +52,17 @@ type MachineIdentity struct {
 func (MachineIdentity) TableName() string { return "site_control_machine_identities" }
 
 type Person struct {
-	ID            string `json:"id" gorm:"size:36;primaryKey"`
-	Name          string `json:"name" gorm:"size:255;not null"`
-	Kind          string `json:"kind" gorm:"size:12;not null"`
-	TenantID      string `json:"tenantId" gorm:"size:36;index"`
-	Issuer        string `json:"issuer" gorm:"size:255;not null;uniqueIndex:site_control_identity"`
-	Subject       string `json:"subject" gorm:"size:191;not null;uniqueIndex:site_control_identity"`
-	LocalUsername string `json:"localUsername" gorm:"size:160"`
-	AdminUserID   *uint  `json:"adminUserId" gorm:"uniqueIndex"`
-	Active        bool   `json:"active" gorm:"not null"`
+	ID                   string `json:"id" gorm:"size:36;primaryKey"`
+	Name                 string `json:"name" gorm:"size:255;not null"`
+	Kind                 string `json:"kind" gorm:"size:12;not null"`
+	TenantID             string `json:"tenantId" gorm:"size:36;index"`
+	Issuer               string `json:"issuer" gorm:"size:255;not null;uniqueIndex:site_control_identity"`
+	Subject              string `json:"subject" gorm:"size:191;not null;uniqueIndex:site_control_identity"`
+	LocalUsername        string `json:"localUsername" gorm:"size:160"`
+	AdminUserID          *uint  `json:"adminUserId" gorm:"uniqueIndex"`
+	Active               bool   `json:"active" gorm:"not null"`
+	SessionVersion       uint64 `json:"-" gorm:"not null;default:0"`
+	PasswordResetPending bool   `json:"passwordResetPending,omitempty" gorm:"not null;default:false"`
 }
 
 func (Person) TableName() string { return "site_control_people" }
@@ -150,13 +153,14 @@ type Audit struct {
 func (Audit) TableName() string { return "site_control_audit" }
 
 type SnapshotPerson struct {
-	ID            string `json:"id"`
-	Issuer        string `json:"issuer"`
-	Subject       string `json:"subject"`
-	Name          string `json:"name"`
-	Kind          string `json:"kind"`
-	Active        bool   `json:"active"`
-	LocalUsername string `json:"localUsername,omitempty"`
+	ID             string `json:"id"`
+	Issuer         string `json:"issuer"`
+	Subject        string `json:"subject"`
+	Name           string `json:"name"`
+	Kind           string `json:"kind"`
+	Active         bool   `json:"active"`
+	LocalUsername  string `json:"localUsername,omitempty"`
+	SessionVersion uint64 `json:"sessionVersion,omitempty"`
 }
 
 type SnapshotGrant struct {
@@ -180,11 +184,12 @@ type Snapshot struct {
 }
 
 type Ack struct {
-	Version         uint64   `json:"version"`
-	GroupIDs        []int64  `json:"groupIds"`
-	Healthy         bool     `json:"healthy"`
-	ReadyGrantIDs   []string `json:"readyGrantIds"`
-	FailedPersonIDs []string `json:"failedPersonIds"`
+	Version                   uint64   `json:"version"`
+	GroupIDs                  []int64  `json:"groupIds"`
+	Healthy                   bool     `json:"healthy"`
+	ReadyGrantIDs             []string `json:"readyGrantIds"`
+	FailedPersonIDs           []string `json:"failedPersonIds"`
+	EmployeeSessionRevocation bool     `json:"employeeSessionRevocation,omitempty"`
 }
 
 type Decision struct {

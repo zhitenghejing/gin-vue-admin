@@ -138,24 +138,32 @@ func (d *keycloakDirectory) User(ctx context.Context, subject string) (directory
 }
 
 func (d *keycloakDirectory) Create(ctx context.Context, user directoryUser) (directoryUser, error) {
+	created, status, err := d.create(ctx, user)
+	if status == http.StatusConflict {
+		return user, errors.New("身份账号已存在，请显式绑定")
+	}
+	if err != nil {
+		return user, err
+	}
+	return created, nil
+}
+
+func (d *keycloakDirectory) create(ctx context.Context, user directoryUser) (directoryUser, int, error) {
 	status, location, err := d.request(ctx, http.MethodPost, "/users", user, nil)
 	if err != nil {
-		if status == http.StatusConflict {
-			return user, errors.New("身份账号已存在，请显式绑定")
-		}
-		return user, err
+		return directoryUser{}, status, err
 	}
 	u, err := url.Parse(location)
 	if err != nil || u.Path == "" {
-		return user, ErrIdentityUnavailable
+		return directoryUser{}, status, ErrIdentityUnavailable
 	}
 	parts := strings.Split(strings.TrimRight(u.Path, "/"), "/")
 	user.ID = parts[len(parts)-1]
 	user.Credentials = nil
 	if user.ID == "" {
-		return user, ErrIdentityUnavailable
+		return directoryUser{}, status, ErrIdentityUnavailable
 	}
-	return user, nil
+	return user, status, nil
 }
 
 func (d *keycloakDirectory) Update(ctx context.Context, user directoryUser) error {

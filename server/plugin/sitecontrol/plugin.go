@@ -80,6 +80,8 @@ func (Plugin) Register(engine *gin.Engine) {
 	admin.POST("/site", api.site)
 	admin.POST("/person", api.person)
 	admin.POST("/invite", api.invite)
+	admin.POST("/employee", api.openEmployee)
+	admin.POST("/employee/reset-password", api.resetEmployeePassword)
 	admin.POST("/assignment", api.assignment)
 	admin.POST("/grant", api.grant)
 	admin.POST("/revoke", api.revoke)
@@ -121,6 +123,8 @@ var adminEndpoints = []endpoint{
 	{http.MethodPost, "/site-control/person", "设置业务人员"},
 	{http.MethodGet, "/site-control/person-status", "核对业务人员激活与名册同步"},
 	{http.MethodPost, "/site-control/invite", "邀请客户员工"},
+	{http.MethodPost, "/site-control/employee", "开通客户员工"},
+	{http.MethodPost, "/site-control/employee/reset-password", "重置客户员工临时密码"},
 	{http.MethodPost, "/site-control/assignment", "工程师派工"},
 	{http.MethodPost, "/site-control/grant", "设置站点授权"},
 	{http.MethodGet, "/site-control/grant-history", "查看授权版本历史"},
