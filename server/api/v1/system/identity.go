@@ -239,6 +239,28 @@ func (*IdentityApi) IdentityLogout(c *gin.Context) {
 	response.OkWithData(gin.H{"logoutUrl": target}, c)
 }
 
+// IdentitySwitchAccount redirects to the provider's explicit browser logout confirmation.
+// @Tags Identity
+// @Summary 退出当前统一登录会话后切换账号
+// @Success 302 {string} string "请求 Keycloak 确认退出，完成后返回固定登录入口"
+// @Failure 503 {object} response.Response
+// @Router /admin/auth/switch-account [get]
+func (*IdentityApi) IdentitySwitchAccount(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	c.Header("Referrer-Policy", "no-referrer")
+	r, err := identityService.Runtime()
+	if err != nil {
+		identityFailure(c, err)
+		return
+	}
+	target, err := r.SwitchAccountURL(c.Request.Context())
+	if err != nil {
+		identityFailure(c, err)
+		return
+	}
+	c.Redirect(http.StatusFound, target)
+}
+
 // IdentityBackchannel accepts only a signed OIDC logout token, not a platform login token.
 // @Tags Identity
 // @Summary Keycloak 后端退出通知

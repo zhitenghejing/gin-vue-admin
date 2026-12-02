@@ -208,6 +208,8 @@ service.interceptors.response.use(
         config._identityRetry = true
         try {
           await userStore.RefreshIdentity()
+          config.headers.set('x-token', userStore.token, true)
+          config.headers.set('x-user-id', userStore.userInfo.ID, true)
           return service(config)
         } catch {
           await userStore.ClearStorage()

@@ -12,6 +12,7 @@ func (*IdentityRouter) InitIdentityRouter(public *gin.RouterGroup) {
 	auth.Use(middleware.IdentityRequestSize())
 	auth.GET("options", identityApi.IdentityOptions)
 	auth.GET("login", identityApi.IdentityLogin)
+	auth.GET("switch-account", identityApi.IdentitySwitchAccount)
 	auth.GET("callback", identityApi.IdentityCallback)
 	auth.POST("refresh", identityApi.IdentityRefresh)
 	auth.POST("backchannel-logout", identityApi.IdentityBackchannel)

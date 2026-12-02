@@ -16,3 +16,4 @@ export const bindIdentity = (data) => service({
   url: '/user/bindIdentity', method: 'post', data
 })
 export const identityLoginURL = () => `${import.meta.env.VITE_BASE_API || ''}/admin/auth/login`
+export const identitySwitchAccountURL = () => `${import.meta.env.VITE_BASE_API || ''}/admin/auth/switch-account`

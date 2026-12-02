@@ -259,6 +259,28 @@
                 }
             }
         },
+        "/admin/auth/switch-account": {
+            "get": {
+                "tags": [
+                    "Identity"
+                ],
+                "summary": "退出当前统一登录会话后切换账号",
+                "responses": {
+                    "302": {
+                        "description": "请求 Keycloak 确认退出，完成后返回固定登录入口",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/user/bindIdentity": {
             "post": {
                 "security": [

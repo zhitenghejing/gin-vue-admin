@@ -200,6 +200,19 @@ func (r *identityRuntime) Logout(ctx context.Context, sid string, global bool) (
 	if session.Kind != identityAdmin || !global {
 		return "", nil
 	}
+	var stored providerTokens
+	if r.unseal(session.ProviderTokens, &stored) != nil {
+		return "", ErrIdentityDenied
+	}
+	return r.browserLogoutURL(ctx, stored.IDToken)
+}
+
+// SwitchAccountURL leaves the logout decision to the identity provider's browser confirmation.
+func (r *identityRuntime) SwitchAccountURL(ctx context.Context) (string, error) {
+	return r.browserLogoutURL(ctx, "")
+}
+
+func (r *identityRuntime) browserLogoutURL(ctx context.Context, idToken string) (string, error) {
 	provider, err := r.oidcProvider(ctx)
 	if err != nil {
 		return "", err
@@ -210,16 +223,16 @@ func (r *identityRuntime) Logout(ctx context.Context, sid string, global bool) (
 	if provider.Claims(&metadata) != nil || metadata.EndSessionEndpoint == "" {
 		return "", ErrIdentityUnavailable
 	}
-	var stored providerTokens
-	if r.unseal(session.ProviderTokens, &stored) != nil {
-		return "", ErrIdentityDenied
-	}
 	endpoint, err := url.Parse(metadata.EndSessionEndpoint)
-	if err != nil || !(endpoint.Scheme == "https" || endpoint.Scheme == "http" && r.cfg.AllowsHTTPHost(endpoint.Hostname())) {
+	if err != nil || endpoint.Host == "" || endpoint.User != nil || endpoint.Fragment != "" ||
+		!(endpoint.Scheme == "https" || endpoint.Scheme == "http" && r.cfg.AllowsHTTPHost(endpoint.Hostname())) {
 		return "", ErrIdentityUnavailable
 	}
 	q := endpoint.Query()
-	q.Set("id_token_hint", stored.IDToken)
+	q.Del("id_token_hint")
+	if idToken != "" {
+		q.Set("id_token_hint", idToken)
+	}
 	q.Set("client_id", r.cfg.ClientID)
 	q.Set("post_logout_redirect_uri", r.cfg.LogoutRedirectURL)
 	endpoint.RawQuery = q.Encode()

@@ -237,6 +237,30 @@ func TestIdentityRejectsForgedTokenClaims(t *testing.T) {
 	require.ErrorIs(t, err, ErrIdentityDenied)
 }
 
+func TestIdentitySwitchAccountUsesRegisteredLogoutWithoutTokenHint(t *testing.T) {
+	r, _ := newIdentityTestRuntime(t)
+	var issuer string
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"issuer": issuer, "authorization_endpoint": issuer + "/auth", "token_endpoint": issuer + "/token",
+			"jwks_uri": issuer + "/certs", "end_session_endpoint": issuer + "/logout?id_token_hint=discard",
+		})
+	}))
+	t.Cleanup(server.Close)
+	issuer = server.URL + "/realms/test"
+	r.cfg.Issuer = issuer
+	r.cfg.LogoutRedirectURL = "https://company.example/"
+	r.http = server.Client()
+	target, err := r.SwitchAccountURL(context.Background())
+	require.NoError(t, err)
+	endpoint, err := url.Parse(target)
+	require.NoError(t, err)
+	require.Equal(t, "/realms/test/logout", endpoint.Path)
+	require.Equal(t, r.cfg.ClientID, endpoint.Query().Get("client_id"))
+	require.Equal(t, r.cfg.LogoutRedirectURL, endpoint.Query().Get("post_logout_redirect_uri"))
+	require.False(t, endpoint.Query().Has("id_token_hint"))
+}
+
 func TestIdentityOIDCAndSignedLogout(t *testing.T) {
 	r, d := newIdentityTestRuntime(t)
 	ctx := context.Background()

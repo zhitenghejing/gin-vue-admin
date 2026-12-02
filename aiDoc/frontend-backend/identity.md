@@ -8,6 +8,7 @@
 |---|---|---|
 | GET /admin/auth/options | 无 | enabled、loginUrl、accountUrl；不包含密钥 |
 | GET /admin/auth/login | 无 | 创建浏览器绑定的 state/nonce/PKCE 事务，跳转 Keycloak |
+| GET /admin/auth/switch-account | 当前浏览器的 Keycloak 会话 | 用户在失败页主动选择切换时前往 Keycloak 退出端点，由 Keycloak 确认退出，完成后返回预先登记的 GVA 登录入口 |
 | GET /admin/auth/callback | code、state、事务 Cookie | 消费事务，首次登录按配置创建用户/映射/默认角色，设置刷新 Cookie，返回固定前端地址 |
 | POST /admin/auth/refresh | HttpOnly 刷新 Cookie + 精确 Origin | data.token、expiresAt（毫秒）、user；不返回 refreshToken |
 | GET /admin/auth/me | x-token | data.user |
