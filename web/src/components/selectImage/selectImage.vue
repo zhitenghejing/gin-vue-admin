@@ -29,9 +29,9 @@
     </div>
 
     <el-drawer v-model="drawer" title="媒体库 | 点击“文件名”可以编辑，选择的类别即是上传的类别" :size="880">
-      <div class="flex">
-        <div class="w-64" style="border-right: solid 1px var(--el-border-color);">
-          <el-scrollbar style="height: calc(100vh - 110px)">
+      <div class="media-library-layout">
+        <div class="media-library-categories">
+          <el-scrollbar max-height="var(--media-category-max-height)">
             <el-tree
                 :data="categories"
                 node-key="id"
@@ -40,9 +40,9 @@
                 default-expand-all
             >
               <template #default="{ data }">
-                <div class="w-36" :class="search.classId === data.ID ? 'text-blue-500 font-bold' : ''">{{ data.name }}
+                <div class="flex-1 min-w-0 truncate" :class="search.classId === data.ID ? 'text-blue-500 font-bold' : ''">{{ data.name }}
                 </div>
-                <el-dropdown>
+                <el-dropdown class="shrink-0">
                   <el-icon class="ml-3 text-right" v-if="data.ID > 0"><MoreFilled /></el-icon>
                   <el-icon class="ml-3 text-right mt-1" v-else><Plus /></el-icon>
                   <template #dropdown>
@@ -57,9 +57,9 @@
             </el-tree>
           </el-scrollbar>
         </div>
-        <div class="ml-4 w-[605px]">
+        <div class="min-w-0">
           <div class="gva-btn-list gap-2">
-            <el-input v-model.trim="search.keyword" class="w-96" placeholder="请输入文件名或备注" clearable />
+            <el-input v-model.trim="search.keyword" class="flex-1 min-w-0" placeholder="请输入文件名或备注" clearable />
             <el-button type="primary" icon="search" @click="onSubmit"></el-button>
           </div>
           <div class="gva-btn-list gap-2">
@@ -69,9 +69,9 @@
             <QRCodeUpload :classId="search.classId" @on-success="onSuccess" />
             <upload-image :image-url="imageUrl" :file-size="2048" :max-w-h="1080" :classId="search.classId" @on-success="onSuccess" />
           </div>
-          <div class="flex flex-wrap gap-4">
-            <div v-for="(item,key) in picList" :key="key" class="w-40">
-              <div class="w-40 h-40 border rounded overflow-hidden border-dashed border-gray-300 cursor-pointer relative group">
+          <div class="media-library-files">
+            <div v-for="(item,key) in picList" :key="key" class="min-w-0">
+              <div class="w-full aspect-square border rounded overflow-hidden border-dashed border-gray-300 cursor-pointer relative group">
                 <el-image :key="key" :src="getUrl(item.url)" fit="cover" class="w-full h-full relative" @click="toggleImageSelection(item)" :class="{ selected: isSelected(item) }">
                   <template #error>
                     <el-icon v-if="isVideoExt(item.url || '')" :size="32" class="absolute top-[calc(50%-16px)] left-[calc(50%-16px)]">
@@ -535,6 +535,37 @@ const onPasteFile = async(file) => {
 }
 </script>
 <style scoped>
+.media-library-layout,
+.media-library-files {
+  display: grid;
+  gap: 16px;
+}
+
+.media-library-layout {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+}
+
+.media-library-files {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 140px), 1fr));
+}
+
+.media-library-categories {
+  --media-category-max-height: calc(100vh - 110px);
+  border-inline-end: 1px solid var(--el-border-color);
+}
+
+@media (max-width: 767px) {
+  .media-library-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .media-library-categories {
+    --media-category-max-height: 160px;
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--el-border-color);
+  }
+}
+
 .selected {
   border: 3px solid #409eff;
 }

@@ -7,6 +7,8 @@
 
 ## Done
 
+- [右侧抽屉与后台续期](done/drawer-width-and-identity-refresh.md)记录后台抽屉的响应式宽度、续期重试和认证提示。
+
 - [预览局域网与固定公网入口](done/preview-network-access.md)：独立 LAN 网关、命名/临时公网、生命周期联动及重新授权后的固定域名验证。
 
 - [清理 lint 并继续隔离预览](done/lint-and-worktree-previews.md)：lint 纳入门禁，独立回环实例与版本核验、生命周期和故障恢复；页面验收按用户要求跳过。
