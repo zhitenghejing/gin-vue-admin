@@ -3,6 +3,7 @@ package sitecontrol
 import (
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -18,6 +19,8 @@ import (
 )
 
 type Plugin struct{}
+
+const alertMenuName = "site-control-alerts"
 
 func init() {
 	plugin.Register(Plugin{})
@@ -60,13 +63,10 @@ func (Plugin) Register(engine *gin.Engine) {
 	if err != nil {
 		zap.L().Error("site VPN enrollment is disabled", zap.Error(err))
 	}
-	if vpn != nil {
-		if err := global.GVA_DB.AutoMigrate(&vpnEnrollment{}); err != nil {
-			zap.L().Error("site VPN enrollment migration failed", zap.Error(err))
-			vpn = nil
-		}
-	}
 	api := API{service: service, admins: admins, vpn: vpn}
+	if dir := strings.TrimSpace(os.Getenv("GVA_SITE_VPN_HUB_CONTROL")); filepath.IsAbs(dir) {
+		api.hub = &vpnHub{dir: dir}
+	}
 	base := global.GVA_CONFIG.System.RouterPrefix + "/site-control"
 	company := engine.Group(base, middleware.JWTAuth())
 	company.GET("/my-sites", api.mySites)
@@ -74,9 +74,15 @@ func (Plugin) Register(engine *gin.Engine) {
 	admin := company.Group("", middleware.CasbinHandler())
 	admin.GET("/overview", api.overview)
 	admin.GET("/audit", api.audit)
+	admin.GET("/alerts", api.listAlerts)
+	admin.POST("/alerts/read", api.readAlerts)
+	admin.POST("/alerts/handling", api.saveAlertHandling)
+	admin.POST("/alerts/token", api.rotateAlertToken)
 	admin.GET("/person-status", api.personStatus)
 	admin.GET("/grant-history", api.grantHistory)
 	admin.POST("/tenant", api.tenant)
+	admin.POST("/tenant/delete", api.deleteCustomer)
+	admin.GET("/vpn/customers", api.customerVPN)
 	admin.POST("/site", api.site)
 	admin.POST("/person", api.person)
 	admin.POST("/invite", api.invite)
@@ -87,6 +93,12 @@ func (Plugin) Register(engine *gin.Engine) {
 	admin.POST("/revoke", api.revoke)
 	admin.GET("/vpn/status", api.getVPNStatus)
 	admin.POST("/vpn/code", api.createVPNCode)
+	admin.GET("/vpn/hub", api.getVPNHub)
+	admin.POST("/vpn/hub", api.saveVPNHub)
+	admin.POST("/vpn/hub/disconnect", api.disconnectVPNHub)
+	admin.POST("/vpn/hub/sites", api.createVPNHubSite)
+	admin.POST("/vpn/hub/sites/delete", api.deleteVPNHubSite)
+	engine.POST(base+"/alerts/ingest", api.ingestAlert)
 
 	if vpn != nil {
 		connector := engine.Group(global.GVA_CONFIG.System.RouterPrefix + "/site-vpn")
@@ -119,7 +131,13 @@ var adminEndpoints = []endpoint{
 	{http.MethodPost, "/user/setConsoleAdmission", "设置公司账号中控准入"},
 	{http.MethodGet, "/site-control/overview", "查看站点运营配置"},
 	{http.MethodGet, "/site-control/audit", "查询站点访问审计"},
+	{http.MethodGet, "/site-control/alerts", "查看报警消息"},
+	{http.MethodPost, "/site-control/alerts/read", "标记报警已读"},
+	{http.MethodPost, "/site-control/alerts/handling", "保存报警处理记录"},
+	{http.MethodPost, "/site-control/alerts/token", "生成夜莺报警上报密钥"},
 	{http.MethodPost, "/site-control/tenant", "设置客户"},
+	{http.MethodPost, "/site-control/tenant/delete", "删除离线或未配置 VPN 的客户"},
+	{http.MethodGet, "/site-control/vpn/customers", "查看客户 VPN 配置和状态"},
 	{http.MethodPost, "/site-control/site", "设置站点"},
 	{http.MethodPost, "/site-control/person", "设置业务人员"},
 	{http.MethodGet, "/site-control/person-status", "核对业务人员激活与名册同步"},
@@ -132,6 +150,11 @@ var adminEndpoints = []endpoint{
 	{http.MethodPost, "/site-control/revoke", "撤销站点授权"},
 	{http.MethodGet, "/site-control/vpn/status", "查看站点 VPN 接入状态"},
 	{http.MethodPost, "/site-control/vpn/code", "生成站点 VPN 接入码"},
+	{http.MethodGet, "/site-control/vpn/hub", "查看 OpenVPN 服务和客户端"},
+	{http.MethodPost, "/site-control/vpn/hub", "保存 OpenVPN 服务配置"},
+	{http.MethodPost, "/site-control/vpn/hub/disconnect", "断开 OpenVPN 客户端"},
+	{http.MethodPost, "/site-control/vpn/hub/sites", "登记 VPN 站点及隧道地址"},
+	{http.MethodPost, "/site-control/vpn/hub/sites/delete", "移除站点 VPN 接入"},
 }
 
 func registerAccess(db *gorm.DB, admins, viewers map[uint]bool) ([2]uint, error) {
@@ -160,6 +183,8 @@ func registerAccess(db *gorm.DB, admins, viewers map[uint]bool) ([2]uint, error)
 			Meta: identity.Meta{Title: "客户与站点"}},
 		{MenuLevel: 1, Path: "audit", Name: "site-control-audit", Sort: 3, Component: "plugin/site-control/view/audit.vue",
 			Meta: identity.Meta{Title: "访问审计"}},
+		{MenuLevel: 0, Path: "alerts", Name: alertMenuName, Sort: 21, Component: "plugin/site-control/view/alerts.vue",
+			Meta: identity.Meta{Title: "报警消息", Icon: "bell"}},
 	}
 	managementEndpoints := append([]endpoint{}, adminEndpoints...)
 	wechatEnabled := strings.TrimSpace(os.Getenv("GVA_SITE_WECHAT_CONFIG")) != ""
@@ -170,7 +195,9 @@ func registerAccess(db *gorm.DB, admins, viewers map[uint]bool) ([2]uint, error)
 	}
 	if wechatEnabled {
 		managementEndpoints = append(managementEndpoints,
-			endpoint{http.MethodGet, "/site-control/wechat/bindings", "查看微信绑定"})
+			endpoint{http.MethodGet, "/site-control/wechat/bindings", "查看微信绑定"},
+			endpoint{http.MethodGet, "/site-control/wechat/local-account", "查看本地小程序账号"},
+			endpoint{http.MethodPost, "/site-control/wechat/local-account", "登记本地小程序账号"})
 	}
 	if officialEnabled {
 		managementEndpoints = append(managementEndpoints,
@@ -180,10 +207,14 @@ func registerAccess(db *gorm.DB, admins, viewers map[uint]bool) ([2]uint, error)
 	err := db.Transaction(func(tx *gorm.DB) error {
 		for i := range ownedMenus {
 			menu := &ownedMenus[i]
-			if i > 0 {
+			if menu.MenuLevel > 0 {
 				menu.ParentId = ownedMenus[0].ID
 			}
-			if err := tx.Where("name = ?", menu.Name).FirstOrCreate(menu).Error; err != nil {
+			query := tx.Where("name = ?", menu.Name)
+			if menu.Name == alertMenuName {
+				query = query.Assign(map[string]any{"parent_id": menu.ParentId, "menu_level": menu.MenuLevel, "sort": menu.Sort})
+			}
+			if err := query.FirstOrCreate(menu).Error; err != nil {
 				return err
 			}
 			if i < len(companyMenus) {

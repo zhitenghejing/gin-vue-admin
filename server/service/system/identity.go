@@ -59,7 +59,7 @@ func (*IdentityService) Runtime() (*identityRuntime, error) {
 	defer identityRuntimeCache.Unlock()
 	r := identityRuntimeCache.runtime
 	if r == nil || r.cfg != cfg || r.db != global.GVA_DB || r.jwt != global.GVA_CONFIG.JWT {
-		client, err := identityHTTPClient(os.Getenv("GVA_IDENTITY_HTTP_PROXY"))
+		client, err := IdentityHTTPClient(os.Getenv("GVA_IDENTITY_HTTP_PROXY"))
 		if err != nil {
 			return nil, err
 		}
@@ -70,9 +70,9 @@ func (*IdentityService) Runtime() (*identityRuntime, error) {
 	return r, nil
 }
 
-// The optional developer relay applies only to identity traffic. It keeps TLS
+// IdentityHTTPClient uses the optional developer relay only for identity traffic. It keeps TLS
 // certificate verification enabled and must listen on explicit IPv4 loopback.
-func identityHTTPClient(proxy string) (*http.Client, error) {
+func IdentityHTTPClient(proxy string) (*http.Client, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	if proxy != "" {
 		u, err := url.Parse(proxy)

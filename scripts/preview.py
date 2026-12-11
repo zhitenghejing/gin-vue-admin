@@ -167,7 +167,8 @@ def stop(record):
 
 
 def site_control_environment(identity):
-    if not any(key in identity for key in ('siteControlAdminIds', 'siteControlViewRoleIds', 'siteControlMachineTLS')):
+    if not any(key in identity for key in ('siteControlAdminIds', 'siteControlViewRoleIds', 'siteControlMachineTLS',
+                                           'siteControlVPNHub', 'siteControlWechatConfig')):
         return {}
     admins = identity.get('siteControlAdminIds')
     viewers = identity.get('siteControlViewRoleIds', [])
@@ -190,6 +191,18 @@ def site_control_environment(identity):
             raise RuntimeError('site control machine TLS certificate paths must be absolute')
         env['GVA_SITE_CONTROL_TLS_BIND'] = tls['bind']
         env.update({'GVA_SITE_CONTROL_TLS_' + suffix: tls[key] for key, suffix in files.items()})
+    if 'siteControlVPNHub' in identity:
+        hub = identity['siteControlVPNHub']
+        paths = {'controlDir': 'GVA_SITE_VPN_HUB_CONTROL', 'enrollmentFile': 'GVA_SITE_VPN_CONFIG'}
+        if (not isinstance(hub, dict) or 'controlDir' not in hub or hub.keys() - paths.keys()
+                or any(not isinstance(value, str) or not Path(value).is_absolute() for value in hub.values())):
+            raise RuntimeError('site control VPN preview needs absolute paths for controlDir and optional enrollmentFile')
+        env.update({paths[key]: value for key, value in hub.items()})
+    if 'siteControlWechatConfig' in identity:
+        wechat = identity['siteControlWechatConfig']
+        if not isinstance(wechat, str) or not Path(wechat).is_absolute():
+            raise RuntimeError('site control WeChat preview needs an absolute configuration path')
+        env['GVA_SITE_WECHAT_CONFIG'] = wechat
     return env
 
 

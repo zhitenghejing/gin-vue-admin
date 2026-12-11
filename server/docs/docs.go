@@ -6959,6 +6959,260 @@ const docTemplate = `{
                 }
             }
         },
+        "/site-control/alerts": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "SiteControl"
+                ],
+                "summary": "分页查询报警消息",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "客户、设备、规则或报警内容",
+                        "name": "q",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "1 或 2，省略时查询所有级别",
+                        "name": "severity",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "firing 或 recovered",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "unread 或 read",
+                        "name": "read",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "报警起始时间，Unix 秒，包含",
+                        "name": "from",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "报警结束时间，Unix 秒，不包含",
+                        "name": "to",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 1,
+                        "description": "页码",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 20,
+                        "description": "每页条数，上限 100",
+                        "name": "pageSize",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/sitecontrol.alertPage"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/site-control/alerts/handling": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "SiteControl"
+                ],
+                "summary": "保存报警处理记录",
+                "parameters": [
+                    {
+                        "description": "报警 ID 和处理记录",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/sitecontrol.alertHandling"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/site-control/alerts/ingest": {
+            "post": {
+                "description": "使用客户的上报密钥或私有监听器上已验证的站点代理证书。重复上报和超出级别范围的事件返回 204。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SiteControlMachine"
+                ],
+                "summary": "接收夜莺原生 Webhook 的 1、2 级故障及恢复事件",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003c上报密钥\u003e",
+                        "name": "Authorization",
+                        "in": "header"
+                    },
+                    {
+                        "description": "夜莺 Webhook 事件",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/sitecontrol.nightingaleAlert"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/sitecontrol.alertIngestError"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/sitecontrol.alertIngestError"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/sitecontrol.alertIngestError"
+                        }
+                    }
+                }
+            }
+        },
+        "/site-control/alerts/read": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "SiteControl"
+                ],
+                "summary": "批量标记报警已读",
+                "parameters": [
+                    {
+                        "description": "报警 ID 列表，最多 100 条",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/sitecontrol.alertReadRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/site-control/alerts/token": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "SiteControl"
+                ],
+                "summary": "签发客户 VPN 的报警上报密钥并撤销上一个密钥",
+                "parameters": [
+                    {
+                        "description": "已关联客户的 VPN 配置",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/sitecontrol.vpnCodeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/sitecontrol.alertTokenResult"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
         "/site-control/assignment": {
             "post": {
                 "security": [
@@ -7740,6 +7994,138 @@ const docTemplate = `{
                 }
             }
         },
+        "/site-wechat/bind": {
+            "get": {
+                "tags": [
+                    "SiteWechat"
+                ],
+                "summary": "打开微信绑定或小程序统一登录的浏览器入口",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "mobile 或 notify",
+                        "name": "channel",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "公众号绑定的 AppID",
+                        "name": "appId",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "小程序发起统一登录时返回的 challenge",
+                        "name": "login_challenge",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "302": {
+                        "description": "Found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/site-wechat/bind/callback": {
+            "get": {
+                "tags": [
+                    "SiteWechat"
+                ],
+                "summary": "接收 Keycloak 浏览器回调",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "浏览器会话的状态凭据",
+                        "name": "state",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "OIDC 授权码",
+                        "name": "code",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/site-wechat/bind/confirm": {
+            "post": {
+                "consumes": [
+                    "application/x-www-form-urlencoded"
+                ],
+                "tags": [
+                    "SiteWechat"
+                ],
+                "summary": "在浏览器确认生成一次性登录码或绑定码",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "回调页表单中的确认凭据",
+                        "name": "confirmation",
+                        "in": "formData",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
         "/site-wechat/mini/alert-reference/{reference}": {
             "get": {
                 "tags": [
@@ -7784,22 +8170,50 @@ const docTemplate = `{
                 }
             }
         },
+        "/site-wechat/mini/auth-options": {
+            "get": {
+                "tags": [
+                    "SiteWechat"
+                ],
+                "summary": "获取小程序账号登录方式",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/sitewechat.miniAuthOptions"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
         "/site-wechat/mini/link": {
             "post": {
                 "tags": [
                     "SiteWechat"
                 ],
-                "summary": "确认绑定业务账号",
+                "summary": "将当前微信绑定到刚完成账号登录的用户",
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Bearer 小程序会话",
+                        "description": "Bearer 新签发的账号登录会话",
                         "name": "Authorization",
                         "in": "header",
                         "required": true
                     },
                     {
-                        "description": "通过业务身份绑定页取得的一次性代码",
+                        "description": "新的 wx.login 临时代码",
                         "name": "data",
                         "in": "body",
                         "required": true,
@@ -7814,6 +8228,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/response.Response"
                         }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
                     }
                 }
             }
@@ -7823,7 +8243,7 @@ const docTemplate = `{
                 "tags": [
                     "SiteWechat"
                 ],
-                "summary": "微信小程序登录",
+                "summary": "微信免密登录或提示首次使用账号登录",
                 "parameters": [
                     {
                         "description": "wx.login 临时代码",
@@ -7833,6 +8253,131 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/sitewechat.codeInput"
                         }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/sitewechat.miniLoginResult"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/site-wechat/mini/logout": {
+            "post": {
+                "tags": [
+                    "SiteWechat"
+                ],
+                "summary": "退出当前小程序会话",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer 小程序会话",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/site-wechat/mini/password/login": {
+            "post": {
+                "tags": [
+                    "SiteWechat"
+                ],
+                "summary": "使用获准的 GVA 本地用户账号登录",
+                "parameters": [
+                    {
+                        "description": "GVA 用户名和本地密码",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/sitewechat.miniPasswordInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/sitewechat.miniLoginResult"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/site-wechat/mini/profile": {
+            "get": {
+                "tags": [
+                    "SiteWechat"
+                ],
+                "summary": "获取当前小程序登录账号和名称",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer 小程序会话",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
                     }
                 ],
                 "responses": {
@@ -7880,6 +8425,201 @@ const docTemplate = `{
                                     }
                                 }
                             ]
+                        }
+                    }
+                }
+            }
+        },
+        "/site-wechat/mini/sites/{site}/archives/{category}": {
+            "get": {
+                "tags": [
+                    "SiteWechat"
+                ],
+                "summary": "分页查询已授权站点的巡检、培训和故障报告",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer 小程序会话",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "站点 ID",
+                        "name": "site",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "inspection、training 或 incident",
+                        "name": "category",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "页码",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "每页条数",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/site-wechat/mini/sites/{site}/archives/{category}/{id}": {
+            "get": {
+                "tags": [
+                    "SiteWechat"
+                ],
+                "summary": "读取报告详情和当前附件清单",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer 小程序会话",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "站点 ID",
+                        "name": "site",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "inspection、training 或 incident",
+                        "name": "category",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "报告 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/site-wechat/mini/sites/{site}/archives/{category}/{id}/files/{file}": {
+            "get": {
+                "tags": [
+                    "SiteWechat"
+                ],
+                "summary": "下载报告当前版本的附件",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer 小程序会话",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "站点 ID",
+                        "name": "site",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "inspection、training 或 incident",
+                        "name": "category",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "报告 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "附件 ID",
+                        "name": "file",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    }
+                }
+            }
+        },
+        "/site-wechat/mini/sites/{site}/cmdb/{section}": {
+            "get": {
+                "tags": [
+                    "SiteWechat"
+                ],
+                "summary": "查询站点设备档案、机柜目录和设备告警",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer 小程序会话",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "站点 ID",
+                        "name": "site",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "access、devices、catalog 或 rack-alerts",
+                        "name": "section",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "devices 下一页游标",
+                        "name": "cursor",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -7982,16 +8722,107 @@ const docTemplate = `{
                 }
             }
         },
+        "/site-wechat/mini/sso/exchange": {
+            "post": {
+                "tags": [
+                    "SiteWechat"
+                ],
+                "summary": "用网页自动返回的凭据换取小程序会话",
+                "parameters": [
+                    {
+                        "description": "原请求的 ticket 和小程序网页自动交回的一次性凭据",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/sitewechat.miniSSOExchangeInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/sitewechat.miniLoginResult"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/site-wechat/mini/sso/start": {
+            "post": {
+                "tags": [
+                    "SiteWechat"
+                ],
+                "summary": "启动小程序统一登录并获取浏览器入口",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/sitewechat.miniSSOStartResult"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/site-wechat/mini/unlink": {
             "post": {
                 "tags": [
                     "SiteWechat"
                 ],
-                "summary": "解绑微信并作废小程序会话",
+                "summary": "重新验证账号密码后解绑微信并撤销微信会话",
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Bearer 小程序会话",
+                        "description": "Bearer 新签发的账号登录会话",
                         "name": "Authorization",
                         "in": "header",
                         "required": true
@@ -8098,6 +8929,69 @@ const docTemplate = `{
                     },
                     "401": {
                         "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/site-control/wechat/local-account": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "SiteWechat"
+                ],
+                "summary": "查看可登录小程序的 GVA 用户及站点人员关联",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/sitewechat.localAccountView"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "SiteWechat"
+                ],
+                "summary": "将已有 GVA 用户关联至客户与夜莺人员",
+                "parameters": [
+                    {
+                        "description": "所属客户及已核验的夜莺用户名",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/sitewechat.localAccountInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/response.Response"
                         }
@@ -11518,6 +12412,9 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/sitecontrol.Tenant"
                     }
+                },
+                "wechatEnabled": {
+                    "type": "boolean"
                 }
             }
         },
@@ -11776,6 +12673,138 @@ const docTemplate = `{
                 }
             }
         },
+        "sitecontrol.alertHandling": {
+            "type": "object",
+            "properties": {
+                "followUp": {
+                    "type": "string"
+                },
+                "handling": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "rootCause": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitecontrol.alertIngestError": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitecontrol.alertMessage": {
+            "type": "object",
+            "properties": {
+                "customerName": {
+                    "type": "string"
+                },
+                "details": {
+                    "type": "string"
+                },
+                "deviceIdent": {
+                    "type": "string"
+                },
+                "deviceName": {
+                    "type": "string"
+                },
+                "deviceType": {
+                    "type": "string"
+                },
+                "followUp": {
+                    "type": "string"
+                },
+                "handledAt": {
+                    "type": "string"
+                },
+                "handlerName": {
+                    "type": "string"
+                },
+                "handling": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "incidentId": {
+                    "type": "string"
+                },
+                "readAt": {
+                    "type": "string"
+                },
+                "recoveredAt": {
+                    "type": "integer"
+                },
+                "rootCause": {
+                    "type": "string"
+                },
+                "ruleName": {
+                    "type": "string"
+                },
+                "severity": {
+                    "type": "integer"
+                },
+                "siteId": {
+                    "type": "string"
+                },
+                "summary": {
+                    "type": "string"
+                },
+                "tenantId": {
+                    "type": "string"
+                },
+                "triggerValue": {
+                    "type": "string"
+                },
+                "triggeredAt": {
+                    "type": "integer"
+                }
+            }
+        },
+        "sitecontrol.alertPage": {
+            "type": "object",
+            "properties": {
+                "list": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/sitecontrol.alertMessage"
+                    }
+                },
+                "page": {
+                    "type": "integer"
+                },
+                "pageSize": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "sitecontrol.alertReadRequest": {
+            "type": "object",
+            "properties": {
+                "ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "sitecontrol.alertTokenResult": {
+            "type": "object",
+            "properties": {
+                "token": {
+                    "type": "string"
+                }
+            }
+        },
         "sitecontrol.healthInput": {
             "type": "object",
             "properties": {
@@ -11915,6 +12944,122 @@ const docTemplate = `{
                 }
             }
         },
+        "sitewechat.localAccountInput": {
+            "type": "object",
+            "properties": {
+                "active": {
+                    "type": "boolean"
+                },
+                "localUsername": {
+                    "type": "string"
+                },
+                "personId": {
+                    "type": "string"
+                },
+                "tenantId": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitewechat.localAccountView": {
+            "type": "object",
+            "properties": {
+                "active": {
+                    "type": "boolean"
+                },
+                "localUsername": {
+                    "type": "string"
+                },
+                "personId": {
+                    "type": "string"
+                },
+                "roster": {
+                    "type": "string"
+                },
+                "tenantId": {
+                    "type": "string"
+                },
+                "username": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitewechat.miniAuthOptions": {
+            "type": "object",
+            "properties": {
+                "localPassword": {
+                    "type": "boolean"
+                },
+                "sso": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "sitewechat.miniLoginResult": {
+            "type": "object",
+            "properties": {
+                "authenticated": {
+                    "type": "boolean"
+                },
+                "bound": {
+                    "type": "boolean"
+                },
+                "expiresAt": {
+                    "type": "string"
+                },
+                "method": {
+                    "type": "string"
+                },
+                "token": {
+                    "type": "string"
+                },
+                "username": {
+                    "type": "string"
+                },
+                "wechatBound": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "sitewechat.miniPasswordInput": {
+            "type": "object",
+            "properties": {
+                "password": {
+                    "type": "string"
+                },
+                "username": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitewechat.miniSSOExchangeInput": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "ticket": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitewechat.miniSSOStartResult": {
+            "type": "object",
+            "properties": {
+                "challenge": {
+                    "type": "string"
+                },
+                "expiresAt": {
+                    "type": "string"
+                },
+                "loginUrl": {
+                    "type": "string"
+                },
+                "ticket": {
+                    "type": "string"
+                }
+            }
+        },
         "sitewechat.mobileAlert": {
             "type": "object",
             "properties": {
@@ -11929,6 +13074,74 @@ const docTemplate = `{
                 },
                 "triggerTime": {
                     "type": "integer"
+                }
+            }
+        },
+        "sitecontrol.nightingaleAlert": {
+            "type": "object",
+            "properties": {
+                "annotations": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "cate": {
+                    "type": "string"
+                },
+                "first_trigger_time": {
+                    "type": "integer"
+                },
+                "hash": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "incident_id": {
+                    "type": "string"
+                },
+                "is_recovered": {
+                    "type": "boolean"
+                },
+                "last_eval_time": {
+                    "type": "integer"
+                },
+                "recover_time": {
+                    "type": "integer"
+                },
+                "rule_name": {
+                    "type": "string"
+                },
+                "rule_note": {
+                    "type": "string"
+                },
+                "severity": {
+                    "type": "integer"
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "tags_map": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "target_ident": {
+                    "type": "string"
+                },
+                "target_note": {
+                    "type": "string"
+                },
+                "trigger_time": {
+                    "type": "integer"
+                },
+                "trigger_value": {
+                    "type": "string"
                 }
             }
         },

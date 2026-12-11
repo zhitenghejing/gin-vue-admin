@@ -50,7 +50,10 @@ type ResponseError int
 func (e ResponseError) Error() string { return "站点请求未完成" }
 func (e ResponseError) Status() int   { return int(e) }
 
-var mobilePath = regexp.MustCompile(`^/site/v17/machine/mobile/(alerts|targets)(/[1-9][0-9]{0,18})?$`)
+var mobilePath = regexp.MustCompile(`^/site/v17/machine/mobile/((alerts|targets)(/[1-9][0-9]{0,18})?|cmdb/(access|devices|catalog|rack-alerts)|archives/(inspection|training|incident)(/[1-9][0-9]{0,18})?)$`)
+var mobileArchiveFile = regexp.MustCompile(`^/site/v17/machine/mobile/archives/(inspection|training|incident)/[1-9][0-9]{0,18}/files/[1-9][0-9]{0,18}$`)
+
+const MaxArchiveFileBytes = 50 << 20
 
 func Load(path string) (*Client, error) {
 	file, err := os.Open(path)
@@ -136,52 +139,86 @@ func openPeer(endpoint Endpoint) (peer, error) {
 
 func (c *Client) Call(ctx context.Context, site sitecontrol.Site, grant sitecontrol.Grant, person sitecontrol.Person,
 	method, path string, query url.Values, payload, output any) error {
+	res, err := c.open(ctx, site, grant, person, method, path, query, payload, false)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	result, err := io.ReadAll(io.LimitReader(res.Body, (1<<20)+1))
+	if err != nil || len(result) > 1<<20 || json.Unmarshal(result, output) != nil {
+		return ResponseError(http.StatusBadGateway)
+	}
+	return nil
+}
+
+// OpenArchiveFile opens an authorized, size-bounded mobile attachment response.
+// The caller closes the body.
+func (c *Client) OpenArchiveFile(ctx context.Context, site sitecontrol.Site, grant sitecontrol.Grant, person sitecontrol.Person,
+	path string) (*http.Response, error) {
+	res, err := c.open(ctx, site, grant, person, http.MethodGet, path, nil, nil, true)
+	if err != nil {
+		return nil, err
+	}
+	if res.ContentLength < 0 || res.ContentLength > MaxArchiveFileBytes {
+		res.Body.Close()
+		return nil, ResponseError(http.StatusBadGateway)
+	}
+	return res, nil
+}
+
+func (c *Client) open(ctx context.Context, site sitecontrol.Site, grant sitecontrol.Grant, person sitecontrol.Person,
+	method, path string, query url.Values, payload any, file bool) (*http.Response, error) {
 	if c == nil || site.ID == "" || site.ID != grant.SiteID || site.TenantID != grant.TenantID || person.ID != grant.PersonID ||
 		person.Issuer == "" || person.Subject == "" || grant.ID == "" || grant.Version == 0 {
-		return ResponseError(http.StatusForbidden)
+		return nil, ResponseError(http.StatusForbidden)
 	}
-	if !((grant.Channel == sitecontrol.Mobile && method == http.MethodGet && mobilePath.MatchString(path) && payload == nil) ||
+	mobileGet := grant.Channel == sitecontrol.Mobile && method == http.MethodGet && payload == nil
+	if file {
+		if !mobileGet || !mobileArchiveFile.MatchString(path) {
+			return nil, ResponseError(http.StatusForbidden)
+		}
+	} else if !(mobileGet && mobilePath.MatchString(path) ||
 		(grant.Channel == sitecontrol.Notify && method == http.MethodPost && path == "/site/v17/machine/notify/eligibility" && len(query) == 0)) {
-		return ResponseError(http.StatusForbidden)
+		return nil, ResponseError(http.StatusForbidden)
 	}
 	p, ok := c.peers[site.ID]
 	if !ok || len(p.keys[grant.Channel]) == 0 {
-		return ResponseError(http.StatusServiceUnavailable)
+		return nil, ResponseError(http.StatusServiceUnavailable)
 	}
 	var body []byte
 	var err error
 	if payload != nil {
 		body, err = json.Marshal(payload)
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
 	endpoint := p.origin
 	endpoint.Path, endpoint.RawQuery = path, query.Encode()
 	req, err := http.NewRequestWithContext(ctx, method, endpoint.String(), bytes.NewReader(body))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Accept", "application/json")
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	if err := sign(req, p.keys[grant.Channel], site, grant, person, body); err != nil {
-		return err
+		return nil, err
 	}
-	res, err := p.clients[grant.Channel].Do(req)
+	client := *p.clients[grant.Channel]
+	if file {
+		client.Timeout = 45 * time.Second
+	}
+	res, err := client.Do(req)
 	if err != nil {
-		return ResponseError(http.StatusServiceUnavailable)
+		return nil, ResponseError(http.StatusServiceUnavailable)
 	}
-	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return ResponseError(res.StatusCode)
+		res.Body.Close()
+		return nil, ResponseError(res.StatusCode)
 	}
-	result, err := io.ReadAll(io.LimitReader(res.Body, (1<<20)+1))
-	if err != nil || len(result) > 1<<20 || json.Unmarshal(result, output) != nil {
-		return ResponseError(http.StatusBadGateway)
-	}
-	return nil
+	return res, nil
 }
 
 func sign(req *http.Request, key []byte, site sitecontrol.Site, grant sitecontrol.Grant, person sitecontrol.Person, body []byte) error {

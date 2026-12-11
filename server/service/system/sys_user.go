@@ -68,6 +68,28 @@ func (userService *UserService) Login(u *system.SysUser) (userInter *system.SysU
 	return &user, err
 }
 
+// EnabledLocalUser loads a regular GVA user explicitly selected for local authentication.
+func (userService *UserService) EnabledLocalUser(db *gorm.DB, id uuid.UUID) (system.SysUser, error) {
+	var user system.SysUser
+	if id == uuid.Nil {
+		return user, ErrIdentityDenied
+	}
+	err := db.Select("id", "uuid", "username", "nick_name", "password").First(&user, "uuid = ? AND enable = ?", id, 1).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		err = ErrIdentityDenied
+	}
+	return user, err
+}
+
+// AuthenticateLocalUser validates credentials against the selected user's GVA password.
+func (userService *UserService) AuthenticateLocalUser(db *gorm.DB, id uuid.UUID, username, password string) (system.SysUser, error) {
+	user, err := userService.EnabledLocalUser(db, id)
+	if err == nil && (!utils.BcryptCheck(password, user.Password) || username != user.Username) {
+		err = ErrIdentityDenied
+	}
+	return user, err
+}
+
 //@author: [piexlmax](https://github.com/piexlmax)
 //@function: ChangePassword
 //@description: 修改用户密码

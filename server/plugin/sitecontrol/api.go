@@ -22,6 +22,7 @@ type API struct {
 	service Service
 	admins  map[uint]bool
 	vpn     *vpnConfig
+	hub     *vpnHub
 }
 
 type Overview struct {
@@ -33,6 +34,7 @@ type Overview struct {
 	Grants           []Grant              `json:"grants"`
 	Invites          []Invitation         `json:"invites"`
 	EmployeeOpenings []EmployeeOpening    `json:"employeeOpenings"`
+	WechatEnabled    bool                 `json:"wechatEnabled"`
 }
 
 func readJSON(c *gin.Context, dst any) error {
@@ -45,7 +47,9 @@ func readJSON(c *gin.Context, dst any) error {
 
 func errBrief(err error) string {
 	switch {
-	case errors.Is(err, ErrInvalid), errors.Is(err, ErrDenied), errors.Is(err, ErrConflict), errors.Is(err, ErrUnavailable),
+	case errors.Is(err, ErrInvalid), errors.Is(err, ErrDenied), errors.Is(err, ErrConflict), errors.Is(err, ErrUnavailable), errors.Is(err, errVPNHubUnavailable),
+		errors.Is(err, errVPNTunnelAddress), errors.Is(err, errVPNAddressInUse),
+		errors.Is(err, errCustomerVPNConfigured), errors.Is(err, errCustomerVPNOnline),
 		errors.Is(err, errEmployeePassword), errors.Is(err, errEmployeeSiteUpgrade):
 		return err.Error()
 	case errors.Is(err, system.ErrCustomerIdentityConflict):
@@ -105,6 +109,7 @@ func (a API) overview(c *gin.Context) {
 	data := Overview{
 		Tenants: []Tenant{}, Sites: []Site{}, People: []Person{}, Assignments: []CustomerAssignment{}, Engineers: engineers,
 		Grants: []Grant{}, Invites: []Invitation{}, EmployeeOpenings: []EmployeeOpening{},
+		WechatEnabled: strings.TrimSpace(os.Getenv("GVA_SITE_WECHAT_CONFIG")) != "",
 	}
 	for _, collection := range []any{&data.Tenants, &data.Sites, &data.People, &data.Assignments, &data.Grants, &data.Invites, &data.EmployeeOpenings} {
 		if err := db.Find(collection).Error; err != nil {
@@ -169,25 +174,11 @@ func (a API) personStatus(c *gin.Context) {
 		writeResult(c, nil, ErrUnavailable)
 		return
 	}
-	view := PersonStatus{Activation: state, Roster: "no-site"}
 	if person.PasswordResetPending {
-		view.Activation = "reset-pending"
+		state = "reset-pending"
 	}
-	var site Site
-	err = db.First(&site, "tenant_id = ?", person.TenantID).Error
-	if err == nil {
-		view.Roster = "syncing"
-		if site.ReadyVersion == site.Version && siteFresh(site, time.Now()) {
-			view.Roster = "synced"
-			if slices.Contains(site.FailedPersonIDs, id) {
-				view.Roster = "mapping-error"
-			}
-		}
-	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-		writeResult(c, nil, err)
-		return
-	}
-	writeResult(c, view, nil)
+	roster, err := a.service.EmployeeRosterStatus(ctx, person)
+	writeResult(c, PersonStatus{Activation: state, Roster: roster}, err)
 }
 
 // mySites godoc
@@ -509,7 +500,9 @@ func machineError(c *gin.Context, err error) {
 		status = http.StatusForbidden
 	case errors.Is(err, ErrConflict):
 		status = http.StatusConflict
-	case errors.Is(err, ErrUnavailable):
+	case errors.Is(err, ErrUnavailable), errors.Is(err, errVPNHubUnavailable),
+		errors.Is(err, errVPNTunnelAddress), errors.Is(err, errVPNAddressInUse),
+		errors.Is(err, errCustomerVPNConfigured), errors.Is(err, errCustomerVPNOnline):
 		status = http.StatusServiceUnavailable
 	}
 	c.JSON(status, gin.H{"error": errBrief(err)})

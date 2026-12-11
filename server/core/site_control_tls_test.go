@@ -40,3 +40,37 @@ func TestSiteControlMachineRoutes(t *testing.T) {
 		})
 	}
 }
+
+func TestSiteControlAlertRoutes(t *testing.T) {
+	handler := siteControlAlertRoutes(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/tenant-api/site-control/agent/events" && r.URL.Path != "/tenant-api/site-control/alerts/ingest" {
+			t.Errorf("unexpected native route %s", r.URL.Path)
+		}
+		w.WriteHeader(http.StatusAccepted)
+	}), "/tenant-api")
+	for _, tc := range []struct {
+		method, path string
+		verified     bool
+		want         int
+	}{
+		{"POST", siteControlEventPath, true, http.StatusAccepted},
+		{"POST", siteAlertIngestPath, true, http.StatusAccepted},
+		{"POST", siteAlertIngestPath, false, http.StatusAccepted},
+		{"GET", "/api/site-control/alerts", true, http.StatusNotFound},
+		{"POST", siteControlEventPath, false, http.StatusNotFound},
+		{"GET", siteControlEventPath, true, http.StatusNotFound},
+		{"GET", "/api/site-control/agent/snapshot", true, http.StatusNotFound},
+		{"POST", "/api/site-control/agent/ack", true, http.StatusNotFound},
+		{"POST", "/api/site-control/agent/%65vents", true, http.StatusNotFound},
+	} {
+		req := httptest.NewRequest(tc.method, "https://hub.invalid"+tc.path, nil)
+		if tc.verified {
+			req.TLS = &tls.ConnectionState{VerifiedChains: [][]*x509.Certificate{{{}}}}
+		}
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
+		if res.Code != tc.want {
+			t.Errorf("%s %s (verified=%t): got status %d, want %d", tc.method, tc.path, tc.verified, res.Code, tc.want)
+		}
+	}
+}

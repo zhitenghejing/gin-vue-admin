@@ -3,44 +3,44 @@
     <header class="site-control-page-header">
       <h1>客户与站点</h1>
       <div class="site-control-page-actions">
-        <el-button :loading="loading" @click="load">刷新</el-button>
+        <el-button :loading="loading" @click="load(); loadCustomerVPN()">刷新</el-button>
         <el-button v-if="tab === 'tenants'" type="primary" @click="edit('tenant')">新增客户</el-button>
-        <el-button v-if="tab === 'sites'" type="primary" @click="edit('site')">登记站点</el-button>
         <template v-if="tab === 'people'">
           <el-button @click="edit('person')">登记已有身份</el-button>
           <el-button type="primary" @click="credentialDialog = {}">新增客户员工</el-button>
         </template>
+        <el-button v-if="(tab === 'people' || tab === 'grants') && localMiniAccount && !localMiniAccount.personId" @click="editLocalAccount">关联 GVA 用户 {{ localMiniAccount.username }}</el-button>
         <el-button v-if="tab === 'grants'" type="primary" @click="edit('grant')">开通授权</el-button>
       </div>
     </header>
     <el-tabs v-model="tab" class="site-control-panel">
       <el-tab-pane label="客户" name="tenants">
-        <el-table :data="records.tenants" v-loading="loading" row-key="id" empty-text="暂无客户">
-          <el-table-column prop="name" label="客户" />
-          <el-table-column prop="id" label="客户 ID" show-overflow-tooltip />
-          <el-table-column label="操作" width="105">
-            <template #default="{ row }"><el-button type="primary" link @click="edit('tenant', row)">编辑</el-button></template>
+        <el-table :data="customers" v-loading="loading" row-key="id" empty-text="暂无客户">
+          <el-table-column prop="name" label="客户名称" min-width="160" />
+          <el-table-column prop="id" label="客户 UID" min-width="205" show-overflow-tooltip />
+          <el-table-column label="VPN 配置" min-width="105">
+            <template #default="{ row }">{{ row.vpn ? '已关联' : vpnLoaded ? '未关联' : '—' }}</template>
           </el-table-column>
-        </el-table>
-      </el-tab-pane>
-      <el-tab-pane label="站点" name="sites">
-        <el-table :data="records.sites" v-loading="loading" row-key="id" empty-text="暂无已登记的站点">
-          <el-table-column prop="name" label="站点" min-width="150" />
-          <el-table-column label="客户" min-width="140">
-            <template #default="{ row }">{{ nameOf('tenants', row.tenantId) }}</template>
-          </el-table-column>
-          <el-table-column prop="remoteOrigin" label="远程入口" min-width="190" show-overflow-tooltip />
-          <el-table-column label="健康" min-width="100">
-            <template #default="{ row }"><el-tag :type="row.healthy ? 'success' : 'info'">{{ row.healthy ? '在线' : '待就绪' }}</el-tag></template>
-          </el-table-column>
-          <el-table-column prop="consent" label="院方线下约定" min-width="170" show-overflow-tooltip />
-          <el-table-column label="操作" width="175">
+          <el-table-column label="VPN 状态" min-width="105">
             <template #default="{ row }">
-              <el-button type="primary" link @click="edit('site', row)">编辑</el-button>
-              <el-button type="primary" link @click="vpnSite = row">VPN 接入</el-button>
+              <el-tag v-if="row.vpn" :type="row.vpn.status === 'online' ? 'success' : 'info'">{{ vpnStatusLabels[row.vpn.status] }}</el-tag>
+              <span v-else>—</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="VPN 地址" min-width="130">
+            <template #default="{ row }">{{ row.vpn?.address || '—' }}</template>
+          </el-table-column>
+          <el-table-column label="操作" width="240">
+            <template #default="{ row }">
+              <el-button type="primary" link @click="edit('tenant', row)">编辑</el-button>
+              <el-button type="primary" link @click="openRemoteSettings(row)">远程运维设置</el-button>
+              <el-button type="danger" link :disabled="!vpnLoaded || Boolean(row.vpn && row.vpn.status !== 'offline')" :loading="deletingCustomer === row.id" @click="removeCustomer(row)">删除</el-button>
             </template>
           </el-table-column>
         </el-table>
+      </el-tab-pane>
+      <el-tab-pane label="VPN 配置" name="vpn">
+        <VPNHub v-if="tab === 'vpn'" :sites="records.sites" :tenants="records.tenants" @enroll="vpnSite = $event" />
       </el-tab-pane>
       <el-tab-pane label="客户人员" name="people">
         <el-table :data="employees" v-loading="loading" row-key="id" empty-text="暂无客户员工">
@@ -64,7 +64,7 @@
           </el-table-column>
           <el-table-column label="操作" min-width="250">
             <template #default="{ row }">
-              <el-button type="primary" link @click="edit('person', row)">编辑</el-button>
+              <el-button type="primary" link @click="isLocalPerson(row.id) ? editLocalAccount() : edit('person', row)">编辑</el-button>
               <el-button v-if="row.subject" :loading="checking === row.id" type="primary" link @click="checkPerson(row.id)">核对状态</el-button>
               <el-button v-if="canResetPassword(row)" type="primary" link @click="credentialDialog = { employee: row }">
                 {{ row.passwordResetPending ? '继续重置' : '重置密码' }}
@@ -176,7 +176,7 @@
             <el-input v-model.trim="form.name" maxlength="120" />
           </el-form-item>
         </template>
-        <el-form-item v-if="kind === 'site' || kind === 'person'" label="所属客户" required>
+        <el-form-item v-if="['site', 'person', 'localPerson'].includes(kind)" label="所属客户" required>
           <el-select v-model="form.tenantId" filterable :disabled="Boolean(form.id)">
             <el-option v-for="tenant in records.tenants" :key="tenant.id" :value="tenant.id" :label="tenant.name" />
           </el-select>
@@ -198,6 +198,13 @@
           <el-form-item label="Keycloak 用户 ID" required><el-input v-model.trim="form.subject" :disabled="Boolean(originalSubject)" /></el-form-item>
           <el-form-item label="夜莺旧账号用户名（已核验时填写）"><el-input v-model.trim="form.localUsername" :disabled="Boolean(form.id) && personStatuses[form.id]?.roster !== 'mapping-error'" /></el-form-item>
           <el-form-item label="业务账号"><el-switch v-model="form.active" active-text="启用" /></el-form-item>
+        </template>
+        <template v-if="kind === 'localPerson'">
+          <el-form-item label="GVA 用户名">{{ localMiniAccount?.username }}</el-form-item>
+          <el-form-item label="夜莺账号用户名" required>
+            <el-input v-model.trim="form.localUsername" maxlength="160" :disabled="Boolean(form.id) && localMiniAccount?.roster !== 'mapping-error'" />
+          </el-form-item>
+          <el-form-item v-if="form.id" label="业务人员"><el-switch v-model="form.active" active-text="启用" /></el-form-item>
         </template>
         <template v-if="kind === 'assignment'">
           <el-form-item label="客户">
@@ -267,15 +274,17 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { formatDate } from '@/utils/format'
 import { useAppStore } from '@/pinia'
 import EmployeeCredentialDialog from './employee-credential-dialog.vue'
 import SiteVPNDialog from './site-vpn-dialog.vue'
+import VPNHub from './vpn-hub.vue'
 import './site-control.scss'
 import {
-  getGrantHistory, getPersonStatus, getSiteControl, saveAssignment, saveGrant, savePerson, saveSite, saveTenant, revokeGrant
+  deleteTenant, getCustomerVPN, getGrantHistory, getLocalMiniAccount, getPersonStatus, getSiteControl,
+  saveAssignment, saveGrant, saveLocalMiniAccount, savePerson, saveSite, saveTenant, revokeGrant
 } from '../api/site-control.js'
 
 defineOptions({ name: 'SiteControlManage' })
@@ -298,12 +307,27 @@ const historyRows = ref([])
 const historyPage = ref(1)
 const historyTotal = ref(0)
 const titles = {
-  tenant: '客户', site: '站点', person: '客户员工身份',
+  tenant: '客户', site: '站点', person: '客户员工身份', localPerson: '关联 GVA 用户与夜莺账号',
   assignment: '工程师派工', grant: '站点访问授权'
 }
 const appStore = useAppStore()
 const records = ref({ tenants: [], sites: [], people: [], invites: [], employeeOpenings: [], engineers: [], assignments: [], grants: [] })
 const tab = ref('tenants')
+const localMiniAccount = ref(null)
+const vpnByCustomer = ref([])
+const vpnLoaded = ref(false)
+const deletingCustomer = ref('')
+const vpnStatusLabels = { online: '在线', offline: '离线', unknown: '状态未知' }
+let customerVPNTimer
+let readingCustomerVPN = false
+const customers = computed(() => {
+  const bindings = new Map()
+  for (const vpn of vpnByCustomer.value) {
+    const current = bindings.get(vpn.tenantId)
+    if (!current || current.status === 'offline') bindings.set(vpn.tenantId, vpn)
+  }
+  return records.value.tenants.map((customer) => ({ ...customer, vpn: bindings.get(customer.id) }))
+})
 const vpnSite = ref(null)
 const credentialDialog = ref(null)
 const visible = ref(false)
@@ -322,7 +346,8 @@ const employees = computed(() => {
     const opening = openings.get(person.id)
     if (opening && opening.state !== 'ready') return []
     const profile = opening ?? invitations.get(person.id)
-    return [{ ...person, username: profile?.username, phone: profile?.phone, email: profile?.email }]
+    const username = isLocalPerson(person.id) ? localMiniAccount.value.username : profile?.username
+    return [{ ...person, username, phone: profile?.phone, email: profile?.email }]
   })
 })
 const engineerOptions = computed(() => records.value.engineers.map((engineer) => ({
@@ -369,7 +394,7 @@ const grantGroups = computed(() => {
 })
 const availablePeople = computed(() => records.value.people.filter((person) => {
   const site = selectedSite.value
-  if (!person.active || !site) return false
+  if (!person.active || !site || isLocalPerson(person.id) && form.value.channel !== 'mobile') return false
   if (person.kind === 'employee') return form.value.channel !== 'web' && person.tenantId === site.tenantId
   return records.value.assignments.some((assignment) => assignment.active && assignment.tenantId === site.tenantId &&
     assignment.personId === person.id && eligibleEngineers.value.has(assignment.adminUserId))
@@ -382,15 +407,20 @@ function nameOf(type, id) {
   return records.value[type].find((item) => item.id === id)?.name ?? (id || '—')
 }
 
+function isLocalPerson(id) {
+  return Boolean(id && id === localMiniAccount.value?.personId)
+}
+
 function activationStatus(row) {
   if (!row.subject) return { label: '待绑定', tone: 'info' }
   if (!row.active) return { label: '业务账号已停用', tone: 'info' }
+  if (isLocalPerson(row.id)) return { label: 'GVA 本地用户', tone: 'success' }
   if (row.passwordResetPending) return EMPLOYEE_ACTIVATION['reset-pending']
   return EMPLOYEE_ACTIVATION[personStatuses.value[row.id]?.activation] ?? { label: '已绑定，待核对', tone: 'info' }
 }
 
 function rosterLabel(row) {
-  const checked = rosterLabels[personStatuses.value[row.id]?.roster]
+  const checked = rosterLabels[isLocalPerson(row.id) ? localMiniAccount.value.roster : personStatuses.value[row.id]?.roster]
   if (checked) return checked
   return records.value.sites.some((site) => site.tenantId === row.tenantId) ? '待核对' : rosterLabels['no-site']
 }
@@ -403,6 +433,10 @@ async function checkPerson(id) {
   if (checking.value) return
   checking.value = id
   try {
+    if (isLocalPerson(id)) {
+      await loadLocalMiniAccount(overviewRequest)
+      return
+    }
     const res = await getPersonStatus(id)
     if (res.code === 0) personStatuses.value[id] = res.data
   } finally {
@@ -455,9 +489,70 @@ async function load() {
     if (res.code !== 0 || request !== overviewRequest) return
     records.value = Object.fromEntries(Object.keys(records.value).map((key) => [key, res.data[key] ?? []]))
     personStatuses.value = {}
+    if (res.data.wechatEnabled) await loadLocalMiniAccount(request)
+    else localMiniAccount.value = null
   } finally {
     if (request === overviewRequest) loading.value = false
   }
+}
+
+async function loadLocalMiniAccount(request) {
+  try {
+    const res = await getLocalMiniAccount()
+    if (request === overviewRequest && res.code === 0) localMiniAccount.value = res.data ?? null
+  } catch {
+    if (request === overviewRequest) localMiniAccount.value = null
+  }
+}
+
+async function loadCustomerVPN() {
+  if (readingCustomerVPN) return
+  readingCustomerVPN = true
+  try {
+    const res = await getCustomerVPN()
+    vpnLoaded.value = res.code === 0
+    if (vpnLoaded.value) vpnByCustomer.value = res.data ?? []
+  } catch {
+    vpnLoaded.value = false
+  } finally {
+    readingCustomerVPN = false
+  }
+}
+
+function openRemoteSettings(customer) {
+  const site = records.value.sites.find((item) => item.tenantId === customer.id)
+  edit('site', site ?? { tenantId: customer.id, name: customer.name })
+}
+
+async function removeCustomer(customer) {
+  if (deletingCustomer.value) return
+  try {
+    await ElMessageBox.confirm(
+      `删除「${customer.name}」及其站点、客户人员、派工和访问授权？离线 VPN 配置也会移除。`,
+      '删除客户',
+      { type: 'warning', confirmButtonText: '删除' }
+    )
+  } catch {
+    return
+  }
+  deletingCustomer.value = customer.id
+  try {
+    const res = await deleteTenant(customer.id)
+    if (res.code === 0) {
+      ElMessage.success('客户已删除')
+      await load()
+    }
+  } finally {
+    deletingCustomer.value = ''
+    await loadCustomerVPN()
+  }
+}
+
+function editLocalAccount() {
+  const account = localMiniAccount.value
+  if (!account) return
+  edit('localPerson', { id: account.personId, personId: account.personId, tenantId: account.tenantId,
+    localUsername: account.localUsername, active: account.personId ? account.active : true })
 }
 
 function edit(type, row = {}) {
@@ -477,6 +572,7 @@ const fields = {
   tenant: ['id', 'name'],
   site: ['id', 'tenantId', 'name', 'remoteOrigin', 'consent', 'agentFingerprint', 'gatewayFingerprint', 'approvedGroupIds', 'mobileEnabled', 'notifyEnabled'],
   person: ['id', 'name', 'kind', 'tenantId', 'issuer', 'subject', 'localUsername', 'active'],
+  localPerson: ['personId', 'tenantId', 'localUsername', 'active'],
   assignment: ['tenantId', 'adminUserIds', 'expectedAdminUserIds'],
   grant: ['personId', 'siteId', 'channel', 'startsAt', 'endsAt', 'grantId', 'expectedVersion', 'updateScope']
 }
@@ -485,7 +581,8 @@ async function submit() {
   if (saving.value || saveDisabled.value) return
   const action = kind.value
   const values = { ...form.value }
-  const actions = { tenant: saveTenant, site: saveSite, person: savePerson, assignment: saveAssignment, grant: saveGrant }
+  const actions = { tenant: saveTenant, site: saveSite, person: savePerson, localPerson: saveLocalMiniAccount,
+    assignment: saveAssignment, grant: saveGrant }
   if (action === 'grant') {
     if (!values.period?.length || !values.personId || !values.siteId || values.period[0] >= values.period[1]) {
       ElMessage.warning('请选择站点、人员和有效的授权时间')
@@ -496,8 +593,12 @@ async function submit() {
     if (values.id) Object.assign(values, { grantId: values.id, expectedVersion: values.version })
     delete values.period
   }
-  if (action === 'person' && !values.tenantId) {
+  if (['person', 'localPerson'].includes(action) && !values.tenantId) {
     ElMessage.warning('请选择客户员工的所属客户')
+    return
+  }
+  if (action === 'localPerson' && !values.localUsername) {
+    ElMessage.warning('请填写夜莺账号用户名')
     return
   }
   saving.value = true
@@ -534,5 +635,15 @@ async function revoke(row) {
   }
 }
 
-onMounted(load)
+onMounted(() => {
+  load()
+  loadCustomerVPN()
+  customerVPNTimer = window.setInterval(() => {
+    if (tab.value === 'tenants') loadCustomerVPN()
+  }, 5000)
+})
+watch(tab, (value) => {
+  if (value === 'tenants') loadCustomerVPN()
+})
+onUnmounted(() => window.clearInterval(customerVPNTimer))
 </script>

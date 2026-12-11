@@ -14,6 +14,7 @@ import (
 	"math/big"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -34,14 +35,17 @@ type vpnFileConfig struct {
 	CAKeyFile       string            `json:"caKeyFile"`
 	TLSCryptKeyFile string            `json:"tlsCryptKeyFile"`
 	Sites           map[string]string `json:"sites"`
+	ManagedSubnet   string            `json:"managedSubnet"`
+	ManagedCCDDir   string            `json:"managedCCDDir"`
 }
 
 type vpnConfig struct {
 	vpnFileConfig
-	ca     *x509.Certificate
-	signer crypto.Signer
-	caPEM  string
-	tlsKey string
+	ca      *x509.Certificate
+	signer  crypto.Signer
+	caPEM   string
+	tlsKey  string
+	managed *vpnManagedCCD
 }
 
 var vpnHostPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}$`)
@@ -110,6 +114,24 @@ func loadVPNConfig(path string) (*vpnConfig, error) {
 	}
 
 	result := &vpnConfig{vpnFileConfig: input, ca: ca, signer: signer, caPEM: string(caPEM)}
+	if input.ManagedSubnet != "" || input.ManagedCCDDir != "" {
+		prefix, err := netip.ParsePrefix(input.ManagedSubnet)
+		if err != nil || !prefix.Addr().Is4() || !prefix.Addr().IsPrivate() || prefix != prefix.Masked() ||
+			prefix.Bits() < 16 || prefix.Bits() > 29 || !filepath.IsAbs(input.ManagedCCDDir) {
+			return nil, errors.New("managed VPN sites require a canonical private IPv4 subnet and absolute CCD directory")
+		}
+		info, err := os.Stat(input.ManagedCCDDir)
+		if err != nil || !info.IsDir() {
+			return nil, errors.New("managed VPN CCD directory must exist")
+		}
+		managed := &vpnManagedCCD{dir: input.ManagedCCDDir, subnet: prefix}
+		for ip := range addresses {
+			if !managed.usable(ip) {
+				return nil, errors.New("static VPN site address is outside the managed address range")
+			}
+		}
+		result.managed = managed
+	}
 	if input.TLSCryptKeyFile != "" {
 		key, err := os.ReadFile(input.TLSCryptKeyFile)
 		if err != nil {

@@ -34,7 +34,8 @@ type Service struct {
 
 func (s Service) Migrate() error {
 	if err := s.DB.AutoMigrate(&Tenant{}, &Site{}, &MachineIdentity{}, &Person{}, &CustomerAssignment{}, &Grant{},
-		&GrantRevision{}, &Launch{}, &LaunchReceipt{}, &Audit{}, &Invitation{}, &EmployeeOpening{}); err != nil {
+		&GrantRevision{}, &Launch{}, &LaunchReceipt{}, &Audit{}, &Invitation{}, &EmployeeOpening{}, &vpnEnrollment{}, &vpnManagedSite{},
+		&alertMessage{}, &alertSourceToken{}); err != nil {
 		return err
 	}
 	return migrateCustomerAssignments(s.DB)
@@ -366,6 +367,9 @@ func (s Service) SavePerson(ctx context.Context, actor uint, person Person) (Per
 					return err
 				}
 			}
+			if prior.Active && !person.Active {
+				person.SessionVersion++
+			}
 			if err := tx.Save(&person).Error; err != nil {
 				return err
 			}
@@ -423,6 +427,28 @@ func scopeAllowed(db *gorm.DB, site Site, person Person, onlyEngineer bool) erro
 		return ErrDenied
 	}
 	return err
+}
+
+// EmployeeRosterStatus reports whether the site's current roster accepted this employee.
+func (s Service) EmployeeRosterStatus(ctx context.Context, person Person) (string, error) {
+	if person.Kind != Employee || person.ID == "" || person.TenantID == "" {
+		return "", ErrInvalid
+	}
+	var site Site
+	err := s.DB.WithContext(ctx).First(&site, "tenant_id = ?", person.TenantID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return "no-site", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if site.ReadyVersion != site.Version || !siteFresh(site, time.Now()) {
+		return "syncing", nil
+	}
+	if slices.Contains(site.FailedPersonIDs, person.ID) {
+		return "mapping-error", nil
+	}
+	return "synced", nil
 }
 
 func siteFresh(site Site, now time.Time) bool {

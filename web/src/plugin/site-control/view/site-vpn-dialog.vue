@@ -1,16 +1,17 @@
 <template>
-  <el-dialog :model-value="true" :title="`${site.name} · VPN 接入`" width="min(34rem, 92vw)" @close="$emit('close')">
+  <el-dialog :model-value="true" :title="`${site.name} · VPN 接入`" width="min(37rem, 92vw)" @close="$emit('close')">
     <el-alert v-if="error" class="mb-4" :title="error" type="error" :closable="false" />
     <div v-if="checking || status" v-loading="checking" class="site-control-vpn-status">
       <el-descriptions v-if="status" :column="1" border>
         <el-descriptions-item label="接入服务">{{ status.available ? '可用' : '该站点尚未配置 VPN 接入' }}</el-descriptions-item>
+        <el-descriptions-item v-if="site.tunnelAddress" label="固定隧道 IP">{{ site.tunnelAddress }}</el-descriptions-item>
         <el-descriptions-item v-if="status.available" label="站点证书">
           {{ status.enrolled ? `有效至 ${formatDate(status.expiresAt)}` : '待配对' }}
         </el-descriptions-item>
-        <el-descriptions-item label="夜莺远程端口">
+        <el-descriptions-item v-if="!site.vpnOnly" label="夜莺远程端口">
           <el-tag :type="status.gatewayHealthy ? 'success' : 'warning'">{{ status.gatewayHealthy ? '探测通过' : '探测未通过' }}</el-tag>
         </el-descriptions-item>
-        <el-descriptions-item label="站点同步">
+        <el-descriptions-item v-if="!site.vpnOnly" label="站点同步">
           <el-tag :type="status.healthy ? 'success' : 'info'">{{ status.healthy ? '在线' : '待就绪' }}</el-tag>
         </el-descriptions-item>
       </el-descriptions>
@@ -21,7 +22,7 @@
         <el-input id="site-vpn-code" ref="codeInput" :model-value="activation.code" readonly autocomplete="off" />
         <el-button @click="copyCode">复制</el-button>
       </div>
-      <p class="site-control-note site-control-note--field">请在本站夜莺的「远程运维接入」中使用。有效至 {{ formatDate(activation.expiresAt) }}。</p>
+      <p class="site-control-note site-control-note--field">在本站夜莺的「系统配置 → 站点设置 → OpenVPN 客户端」粘贴接入码，再点「保存并连接」。有效至 {{ formatDate(activation.expiresAt) }}。</p>
     </div>
     <template #footer>
       <el-button :loading="checking" :disabled="issuing" @click="loadStatus">刷新接入状态</el-button>
@@ -102,5 +103,8 @@ async function copyCode() {
   }
 }
 
-onMounted(loadStatus)
+onMounted(async () => {
+  await loadStatus()
+  if (props.site.autoIssue && status.value?.available && !status.value.enrolled) await issueCode()
+})
 </script>

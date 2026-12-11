@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"encoding/pem"
 	"errors"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -44,6 +45,7 @@ type vpnStatus struct {
 
 type vpnProfile struct {
 	SiteID         string    `json:"siteId"`
+	CustomerName   string    `json:"customerName,omitempty"`
 	RemoteHost     string    `json:"remoteHost"`
 	RemotePort     int       `json:"remotePort"`
 	Protocol       string    `json:"protocol"`
@@ -56,16 +58,36 @@ type vpnProfile struct {
 	TLSCryptKey    string    `json:"tlsCryptKey,omitempty"`
 }
 
-func (c *vpnConfig) profile(row vpnEnrollment) vpnProfile {
+func (c *vpnConfig) profile(row vpnEnrollment, address, customerName string) vpnProfile {
 	return vpnProfile{
-		SiteID: row.SiteID, RemoteHost: c.RemoteHost, RemotePort: c.RemotePort, Protocol: c.Protocol,
-		ServerName: c.ServerName, TunnelAddress: c.Sites[row.SiteID], CAPEM: c.caPEM,
+		SiteID: row.SiteID, CustomerName: customerName, RemoteHost: c.RemoteHost, RemotePort: c.RemotePort, Protocol: c.Protocol,
+		ServerName: c.ServerName, TunnelAddress: address, CAPEM: c.caPEM,
 		CertificatePEM: row.Certificate, ExpiresAt: row.ExpiresAt, TLSCryptKey: c.tlsKey,
 	}
 }
 
-func (c *vpnConfig) hasSite(siteID string) bool {
-	return c != nil && c.Sites[siteID] != ""
+func vpnCustomer(db *gorm.DB, siteID string, managed bool) (Tenant, error) {
+	db = db.Session(&gorm.Session{})
+	var tenantID string
+	if managed {
+		var site vpnManagedSite
+		if err := db.Select("tenant_id").First(&site, "id = ?", siteID).Error; err != nil {
+			return Tenant{}, err
+		}
+		tenantID = site.TenantID
+	} else {
+		site, err := siteByID(db, siteID)
+		if err != nil {
+			return Tenant{}, err
+		}
+		tenantID = site.TenantID
+	}
+	if tenantID == "" {
+		return Tenant{}, nil
+	}
+	var tenant Tenant
+	err := db.First(&tenant, "id = ?", tenantID).Error
+	return tenant, err
 }
 
 func (s Service) vpnStatus(ctx context.Context, cfg *vpnConfig, siteID string) (vpnStatus, error) {
@@ -73,13 +95,20 @@ func (s Service) vpnStatus(ctx context.Context, cfg *vpnConfig, siteID string) (
 		return vpnStatus{}, ErrInvalid
 	}
 	db := s.DB.WithContext(ctx)
-	site, err := siteByID(db, siteID)
+	address, managed, err := cfg.address(db, siteID)
 	if err != nil {
 		return vpnStatus{}, err
 	}
 	now := time.Now().UTC()
-	out := vpnStatus{Available: cfg.hasSite(siteID), Healthy: siteFresh(site, now), GatewayHealthy: gatewayFresh(site, now)}
-	if !cfg.hasSite(siteID) {
+	out := vpnStatus{Available: address != ""}
+	if !managed {
+		site, err := siteByID(db, siteID)
+		if err != nil {
+			return vpnStatus{}, err
+		}
+		out.Healthy, out.GatewayHealthy = siteFresh(site, now), gatewayFresh(site, now)
+	}
+	if !out.Available {
 		return out, nil
 	}
 	var row vpnEnrollment
@@ -98,23 +127,39 @@ func (s Service) issueVPNCode(ctx context.Context, cfg *vpnConfig, actor uint, s
 	if !idOK(siteID) {
 		return vpnCode{}, ErrInvalid
 	}
-	if !cfg.hasSite(siteID) {
+	if cfg == nil {
 		return vpnCode{}, ErrUnavailable
 	}
+	defer cfg.lockManagedSites()()
 	code, err := credentialSecret()
 	if err != nil {
 		return vpnCode{}, err
 	}
 	now := time.Now().UTC()
 	expires := now.Add(vpnCodeLifetime)
-	digest := credentialDigest(code)
 	err = s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if _, err := siteByID(lock(tx), siteID); err != nil {
+		address, managed, err := cfg.address(tx, siteID)
+		if err != nil {
 			return err
+		}
+		if address == "" {
+			return ErrUnavailable
+		}
+		customer, err := vpnCustomer(lock(tx), siteID, managed)
+		if err != nil {
+			return err
+		}
+		if customer.Name != "" {
+			code += "." + base64.RawURLEncoding.EncodeToString([]byte(customer.Name))
+		}
+		if managed {
+			if err := cfg.managed.ensure(siteID, address); err != nil {
+				return err
+			}
 		}
 		// A site ID cannot match a credential digest. Using it as the inactive
 		// value keeps each unique key usable on databases with a single NULL.
-		row := vpnEnrollment{SiteID: siteID, CodeDigest: digest, CodeExpiresAt: expires, RenewalDigest: siteID, ExpiresAt: now}
+		row := vpnEnrollment{SiteID: siteID, CodeDigest: credentialDigest(code), CodeExpiresAt: expires, RenewalDigest: siteID, ExpiresAt: now}
 		if err := tx.Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "site_id"}},
 			DoUpdates: clause.AssignmentColumns([]string{"code_digest", "code_expires_at"}),
@@ -160,10 +205,16 @@ func (s Service) enrollVPN(ctx context.Context, cfg *vpnConfig, code, expectedSi
 	if expectedSiteID != "" && !idOK(expectedSiteID) {
 		return vpnProfile{}, ErrInvalid
 	}
-	digest, err := vpnCredential(code)
-	if err != nil {
-		return vpnProfile{}, err
+	secret, _, hasCustomer := strings.Cut(code, ".")
+	digest, err := vpnCredential(secret)
+	if err != nil || len(code) > 2048 {
+		return vpnProfile{}, ErrDenied
 	}
+	// Hash the full code so a stripped or edited customer suffix cannot be redeemed.
+	if hasCustomer {
+		digest = credentialDigest(code)
+	}
+	defer cfg.lockManagedSites()()
 	now := time.Now().UTC()
 	var out vpnProfile
 	err = s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -175,12 +226,25 @@ func (s Service) enrollVPN(ctx context.Context, cfg *vpnConfig, code, expectedSi
 		if err != nil {
 			return err
 		}
-		if !cfg.hasSite(row.SiteID) || !now.Before(row.CodeExpiresAt) || expectedSiteID != "" && expectedSiteID != row.SiteID {
+		address, managed, err := cfg.address(tx, row.SiteID)
+		if err != nil {
+			return err
+		}
+		if address == "" || !now.Before(row.CodeExpiresAt) || expectedSiteID != "" && expectedSiteID != row.SiteID {
 			return ErrDenied
 		}
 		publicKey, hash, err := vpnClientKey(csrPEM)
 		if err != nil {
 			return err
+		}
+		customer, err := vpnCustomer(tx, row.SiteID, managed)
+		if err != nil {
+			return err
+		}
+		if managed {
+			if err := cfg.managed.ensure(row.SiteID, address); err != nil {
+				return err
+			}
 		}
 		cert, err := cfg.sign(row.SiteID, publicKey, now)
 		if err != nil {
@@ -200,7 +264,7 @@ func (s Service) enrollVPN(ctx context.Context, cfg *vpnConfig, code, expectedSi
 			return ErrDenied
 		}
 		row.Certificate, row.ExpiresAt = cert.pem, cert.expiresAt
-		out = cfg.profile(row)
+		out = cfg.profile(row, address, customer.Name)
 		out.RenewalToken = renewal
 		return recordAudit(tx, Audit{SiteID: row.SiteID, Action: "vpn.enroll", RequestID: cert.serial})
 	})
@@ -215,6 +279,7 @@ func (s Service) renewVPN(ctx context.Context, cfg *vpnConfig, token, csrPEM str
 	if err != nil {
 		return vpnProfile{}, err
 	}
+	defer cfg.lockManagedSites()()
 	now := time.Now().UTC()
 	var out vpnProfile
 	err = s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -226,7 +291,11 @@ func (s Service) renewVPN(ctx context.Context, cfg *vpnConfig, token, csrPEM str
 		if err != nil {
 			return err
 		}
-		if !cfg.hasSite(row.SiteID) || !now.Before(row.ExpiresAt) {
+		address, managed, err := cfg.address(tx, row.SiteID)
+		if err != nil {
+			return err
+		}
+		if address == "" || !now.Before(row.ExpiresAt) {
 			return ErrDenied
 		}
 		publicKey, hash, err := vpnClientKey(csrPEM)
@@ -236,8 +305,17 @@ func (s Service) renewVPN(ctx context.Context, cfg *vpnConfig, token, csrPEM str
 		if hash != row.PublicKeyHash {
 			return ErrDenied
 		}
+		customer, err := vpnCustomer(tx, row.SiteID, managed)
+		if err != nil {
+			return err
+		}
+		if managed {
+			if err := cfg.managed.ensure(row.SiteID, address); err != nil {
+				return err
+			}
+		}
 		if row.ExpiresAt.Sub(now) > vpnRenewWindow && cfg.signed(row.Certificate) {
-			out = cfg.profile(row)
+			out = cfg.profile(row, address, customer.Name)
 			return nil
 		}
 		cert, err := cfg.sign(row.SiteID, publicKey, now)
@@ -253,7 +331,7 @@ func (s Service) renewVPN(ctx context.Context, cfg *vpnConfig, token, csrPEM str
 			return ErrConflict
 		}
 		row.Certificate, row.ExpiresAt = cert.pem, cert.expiresAt
-		out = cfg.profile(row)
+		out = cfg.profile(row, address, customer.Name)
 		return recordAudit(tx, Audit{SiteID: row.SiteID, Action: "vpn.renew", RequestID: cert.serial})
 	})
 	if err != nil {

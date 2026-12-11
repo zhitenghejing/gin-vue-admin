@@ -107,6 +107,10 @@ class IdentityPreviewTests(unittest.TestCase):
                         {'siteControlAdminIds': [1], 'siteControlViewRoleIds': '888'}):
             with self.subTest(profile=profile), self.assertRaises(RuntimeError):
                 preview.site_control_environment(profile)
+        env = preview.site_control_environment({'siteControlAdminIds': [1], 'siteControlWechatConfig': '/test/wechat.json'})
+        self.assertEqual(env['GVA_SITE_WECHAT_CONFIG'], '/test/wechat.json')
+        with self.assertRaises(RuntimeError):
+            preview.site_control_environment({'siteControlAdminIds': [1], 'siteControlWechatConfig': 'wechat.json'})
 
     def test_identity_check_replaces_disabled_password_login(self):
         with tempfile.TemporaryDirectory() as temporary:
