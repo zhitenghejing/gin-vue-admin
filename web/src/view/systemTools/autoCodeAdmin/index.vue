@@ -208,7 +208,7 @@
           </el-row>
           <el-form-item label="是否AI填充：">
             <el-switch v-model="autoFunc.isAi" />
-            <span class="text-sm text-red-600 p-2"
+            <span class="text-sm text-[var(--gva-danger)] p-2"
               >当前ai帮写存在不稳定因素，生成代码后请注意手动调整部分内容</span
             >
           </el-form-item>
@@ -234,7 +234,7 @@
               <v-ace-editor
                 v-model:value="autoFunc.apiFunc"
                 lang="golang"
-                theme="github_dark"
+                :theme="appStore.isDark ? 'github_dark' : 'chrome'"
                 class="h-80 w-full"
               />
             </el-form-item>
@@ -242,7 +242,7 @@
               <v-ace-editor
                 v-model:value="autoFunc.serverFunc"
                 lang="golang"
-                theme="github_dark"
+                :theme="appStore.isDark ? 'github_dark' : 'chrome'"
                 class="h-80 w-full"
               />
             </el-form-item>
@@ -250,7 +250,7 @@
               <v-ace-editor
                 v-model:value="autoFunc.jsFunc"
                 lang="javascript"
-                theme="github_dark"
+                :theme="appStore.isDark ? 'github_dark' : 'chrome'"
                 class="h-80 w-full"
               />
             </el-form-item>
@@ -322,17 +322,20 @@
   import { ElMessage, ElMessageBox } from 'element-plus'
   import { ref } from 'vue'
   import { formatDate } from '@/utils/format'
+  import { useAppStore } from '@/pinia'
   import { toUpperCase } from '@/utils/stringFun'
 
   import { VAceEditor } from 'vue3-ace-editor'
   import 'ace-builds/src-noconflict/mode-javascript'
   import 'ace-builds/src-noconflict/mode-golang'
   import 'ace-builds/src-noconflict/theme-github_dark'
+  import 'ace-builds/src-noconflict/theme-chrome'
 
   defineOptions({
     name: 'AutoCodeAdmin'
   })
 
+  const appStore = useAppStore()
   const aiLoading = ref(false)
 
   const formData = ref({

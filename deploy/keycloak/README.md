@@ -113,7 +113,7 @@ pnpm exec vite --mode identity
 
 ## Keycloak 建号与首次登录
 
-推荐在 Keycloak 创建并启用账号。用户首次通过 OIDC 验证后，GVA 自动创建本地业务用户、`issuer + sub` 映射和默认角色关联；不再要求管理员预先建立普通用户映射。
+推荐在 Keycloak 创建并启用账号。用户首次通过 OIDC 验证后，致慧自动创建本地业务用户、`issuer + sub` 映射和默认角色关联；不再要求管理员预先建立普通用户映射。
 
 ```yaml
 identity:
@@ -128,7 +128,7 @@ cd server
 go run ./cmd/identity --config ../deploy/keycloak/.local/backend.yaml --init-login-role
 ```
 
-默认“统一登录用户”角色只关联欢迎页，允许 `GET /user/getUserInfo` 、`POST /menu/getMenu` 和 `POST /user/setUserAuthority`，可查看自己的账号资料，并切换到管理员已分配的角色；切换接口校验角色归属，不能切换未授予的角色。登录态、退出、刷新继续走认证端点。业务权限由已有管理员在 GVA 用户管理中另外分配。既有用户登录不会重置角色；新用户不会继承 888 或其他现有角色的权限。
+默认“统一登录用户”角色只关联欢迎页，允许 `GET /user/getUserInfo` 、`POST /menu/getMenu` 和 `POST /user/setUserAuthority`，可查看自己的账号资料，并切换到管理员已分配的角色；切换接口校验角色归属，不能切换未授予的角色。登录态、退出、刷新继续走认证端点。业务权限由已有管理员在致慧用户管理中另外分配。既有用户登录不会重置角色；新用户不会继承 888 或其他现有角色的权限。
 
 建档在事务中完成，使用唯一身份记录和行锁处理并发；重复登录复用同一用户 ID。同名本地旧账号不会自动合并，新建本地登录名会追加稳定后缀。已删除用户保留的映射不会触发自动重建。
 
@@ -194,4 +194,4 @@ python3 deploy/keycloak/smoke.py --proxy http://127.0.0.1:7897
 python3 deploy/keycloak/jit-smoke.py --proxy http://127.0.0.1:7897
 ```
 
-该脚本仅在 Keycloak 创建临时账号，经真实登录验证 GVA 自动建档、欢迎页权限、管理接口拒绝和重复登录复用，结束后停用临时账号。省略 `--proxy` 可直接运行。
+该脚本仅在 Keycloak 创建临时账号，经真实登录验证致慧自动建档、欢迎页权限、管理接口拒绝和重复登录复用，结束后停用临时账号。省略 `--proxy` 可直接运行。

@@ -14,8 +14,8 @@
               :key="tool.key"
               class="px-3 py-1.5 rounded-md text-sm cursor-pointer transition-all border select-none"
               :class="activeTool === tool.key
-                ? 'bg-[var(--el-color-primary)] text-white border-[var(--el-color-primary)] shadow-sm'
-                : 'bg-white hover:bg-gray-50 text-gray-700 border-gray-200 dark:bg-gray-800 dark:text-gray-300 dark:border-gray-700 dark:hover:bg-gray-700'"
+                ? 'bg-[var(--gva-active-bg)] text-[var(--gva-active-text)] border-[var(--gva-accent)]'
+                : 'bg-[var(--gva-surface)] hover:bg-[var(--gva-fill-hover)] text-[var(--gva-text-secondary)] border-[var(--gva-border)]'"
               @click="handleToolSelect(tool.key)"
             >
               {{ tool.label }}
@@ -28,7 +28,7 @@
             <span class="font-bold">全局约束</span>
             <el-button type="primary" link icon="Edit" @click="openGlobalConstraint">编辑</el-button>
           </div>
-          <div class="text-xs text-gray-500">路径: {{ globalConstraintPath }}</div>
+          <div class="text-xs text-[var(--gva-text-muted)]">路径: {{ globalConstraintPath }}</div>
         </el-card>
 
         <el-card shadow="never" class="!border-none flex-1 mt-2 flex flex-col min-h-0">
@@ -83,7 +83,7 @@
             </div>
           </template>
           <template v-else>
-            <div class="flex justify-between items-center mb-4 pb-4 border-b border-gray-100 dark:border-gray-800">
+            <div class="flex justify-between items-center mb-4 pb-4 border-b border-[var(--gva-border)]">
               <div class="text-lg font-bold flex items-center gap-2">
                 <span>{{ activeSkill }}</span>
                 <el-tag size="small" type="info">Skill</el-tag>
@@ -97,9 +97,9 @@
             <el-tabs v-model="activeTab" class="h-full">
               <el-tab-pane label="技能配置" name="config">
                 <div
-                  class="mt-4 mb-4 rounded-md border border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-900/30 p-3 text-xs text-gray-600 dark:text-gray-300"
+                  class="mt-4 mb-4 rounded-md border border-[var(--gva-border)] bg-[var(--gva-fill-hover)] p-3 text-xs text-[var(--gva-text-secondary)]"
                 >
-                  <div class="font-medium text-gray-700 dark:text-gray-200 mb-2">填写指引</div>
+                  <div class="font-medium text-[var(--gva-text-secondary)] mb-2">填写指引</div>
                   <ul class="list-disc pl-4 space-y-1">
                     <li>Name 用小写+连字符（kebab-case），作为技能目录名与 /slash 命令。</li>
                     <li>Description 写清触发条件与关键词，这是自动匹配的核心。</li>
@@ -118,7 +118,7 @@
                       </div>
                     </template>
                     <el-input v-model="form.name" placeholder="例如: code-comment-expert" />
-                    <div class="text-xs text-gray-400 mt-1">建议 2-4 个单词，避免空格与中文。</div>
+                    <div class="text-xs text-[var(--gva-text-muted)] mt-1">建议 2-4 个单词，避免空格与中文。</div>
                   </el-form-item>
                   <el-form-item>
                     <template #label>
@@ -133,7 +133,7 @@
                       v-model="form.description"
                       placeholder="例如: 为代码添加双语注释，适合代码审查/重构/可读性改进"
                     />
-                    <div class="text-xs text-gray-400 mt-1">建议包含：任务类型、触发场景、关键词。</div>
+                    <div class="text-xs text-[var(--gva-text-muted)] mt-1">建议包含：任务类型、触发场景、关键词。</div>
                   </el-form-item>
                   <el-form-item>
                     <template #label>
@@ -145,7 +145,7 @@
                       </div>
                     </template>
                     <el-input v-model="form.allowedTools" placeholder="可选，例如: Bash(gh *), Read, Write" />
-                    <div class="text-xs text-gray-400 mt-1">可选字段，留空后保存会移除</div>
+                    <div class="text-xs text-[var(--gva-text-muted)] mt-1">可选字段，留空后保存会移除</div>
                   </el-form-item>
                   <el-form-item>
                     <template #label>
@@ -157,7 +157,7 @@
                       </div>
                     </template>
                     <el-input v-model="form.context" placeholder="可选，例如: fork" />
-                    <div class="text-xs text-gray-400 mt-1">可选字段，留空后保存会移除</div>
+                    <div class="text-xs text-[var(--gva-text-muted)] mt-1">可选字段，留空后保存会移除</div>
                   </el-form-item>
                   <el-form-item>
                     <template #label>
@@ -169,7 +169,7 @@
                       </div>
                     </template>
                     <el-input v-model="form.agent" placeholder="可选，例如: Explore / Build" />
-                    <div class="text-xs text-gray-400 mt-1">可选字段，留空后保存会移除</div>
+                    <div class="text-xs text-[var(--gva-text-muted)] mt-1">可选字段，留空后保存会移除</div>
                   </el-form-item>
                   <el-form-item>
                     <template #label>
@@ -197,7 +197,7 @@
                       :rows="20"
                       :placeholder="markdownPlaceholder"
                     />
-                    <div class="text-xs text-gray-400 mt-1">
+                    <div class="text-xs text-[var(--gva-text-muted)] mt-1">
                       建议精简正文，把细节放到 templates/references/scripts，并在正文中通过相对路径引用。
                     </div>
                   </el-form-item>
@@ -206,10 +206,10 @@
 
               <el-tab-pane label="脚本" name="scripts" class="mt-4">
                 <div class="flex justify-between items-center mb-4">
-                  <div class="text-sm text-gray-500 bg-gray-50 dark:bg-gray-800 px-3 py-1 rounded">路径: scripts/</div>
+                  <div class="text-sm text-[var(--gva-text-muted)] bg-[var(--gva-fill-hover)] px-3 py-1 rounded-[var(--gva-radius)]">路径: scripts/</div>
                   <el-button type="primary" icon="Plus" size="small" @click="openScriptDialog">创建脚本</el-button>
                 </div>
-                <div class="text-xs text-gray-500 mb-3">
+                <div class="text-xs text-[var(--gva-text-muted)] mb-3">
                   适合放可执行逻辑或校验流程，在正文中引用 <span class="font-mono">scripts/文件名</span> 使用（运行需启用 code execution）。
                 </div>
                 <el-table :data="scriptRows" style="width: 100%">
@@ -233,10 +233,10 @@
 
               <el-tab-pane label="资源" name="resources">
                 <div class="flex justify-between items-center mb-4 mt-4">
-                  <div class="text-sm text-gray-500 bg-gray-50 dark:bg-gray-800 px-3 py-1 rounded">路径: resources/</div>
+                  <div class="text-sm text-[var(--gva-text-muted)] bg-[var(--gva-fill-hover)] px-3 py-1 rounded-[var(--gva-radius)]">路径: resources/</div>
                   <el-button type="primary" icon="Plus" size="small" @click="openResourceDialog">创建资源</el-button>
                 </div>
-                <div class="text-xs text-gray-500 mb-3">
+                <div class="text-xs text-[var(--gva-text-muted)] mb-3">
                   适合补充背景资料或术语表，在正文中引用 <span class="font-mono">resources/文件名</span> 提示模型按需查阅。
                 </div>
                 <el-table :data="resourceRows" style="width: 100%">
@@ -260,10 +260,10 @@
 
               <el-tab-pane label="References" name="references">
                 <div class="flex justify-between items-center mb-4 mt-4">
-                  <div class="text-sm text-gray-500 bg-gray-50 dark:bg-gray-800 px-3 py-1 rounded">路径: references/</div>
+                  <div class="text-sm text-[var(--gva-text-muted)] bg-[var(--gva-fill-hover)] px-3 py-1 rounded-[var(--gva-radius)]">路径: references/</div>
                   <el-button type="primary" icon="Plus" size="small" @click="openReferenceDialog">创建参考</el-button>
                 </div>
-                <div class="text-xs text-gray-500 mb-3">
+                <div class="text-xs text-[var(--gva-text-muted)] mb-3">
                   适合放规范、规则或权威资料，在正文中引用 <span class="font-mono">references/文件名</span> 指定遵循来源。
                 </div>
                 <el-table :data="referenceRows" style="width: 100%">
@@ -287,10 +287,10 @@
 
               <el-tab-pane label="Templates" name="templates">
                 <div class="flex justify-between items-center mb-4 mt-4">
-                  <div class="text-sm text-gray-500 bg-gray-50 dark:bg-gray-800 px-3 py-1 rounded">路径: templates/</div>
+                  <div class="text-sm text-[var(--gva-text-muted)] bg-[var(--gva-fill-hover)] px-3 py-1 rounded-[var(--gva-radius)]">路径: templates/</div>
                   <el-button type="primary" icon="Plus" size="small" @click="openTemplateDialog">创建模板</el-button>
                 </div>
-                <div class="text-xs text-gray-500 mb-3">
+                <div class="text-xs text-[var(--gva-text-muted)] mb-3">
                   适合放输出结构或代码骨架，在正文中引用 <span class="font-mono">templates/文件名</span> 作为格式约束。
                 </div>
                 <el-table :data="templateRows" style="width: 100%">
@@ -321,11 +321,11 @@
       <el-form :model="newSkill" label-width="100px">
         <el-form-item label="Skill 名称">
           <el-input v-model="newSkill.name" placeholder="例如: code-comment-expert" />
-          <div class="text-xs text-gray-400 mt-1">仅小写字母/数字/连字符（kebab-case）。</div>
+          <div class="text-xs text-[var(--gva-text-muted)] mt-1">仅小写字母/数字/连字符（kebab-case）。</div>
         </el-form-item>
         <el-form-item label="描述">
           <el-input v-model="newSkill.description" placeholder="例如: 代码注释与可读性优化，适合审查/重构" />
-          <div class="text-xs text-gray-400 mt-1">写清触发条件与关键词，越具体越好。</div>
+          <div class="text-xs text-[var(--gva-text-muted)] mt-1">写清触发条件与关键词，越具体越好。</div>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -345,7 +345,7 @@
         </el-form-item>
         <el-form-item label="文件名">
           <el-input v-model="newScript.name" placeholder="例如: lint" />
-          <div class="text-xs text-gray-400 mt-1">无需扩展名，会按类型自动补全。</div>
+          <div class="text-xs text-[var(--gva-text-muted)] mt-1">无需扩展名，会按类型自动补全。</div>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -358,7 +358,7 @@
       <el-form :model="newResource" label-width="100px">
         <el-form-item label="文件名">
           <el-input v-model="newResource.name" placeholder="例如: glossary" />
-          <div class="text-xs text-gray-400 mt-1">自动补全 .md。</div>
+          <div class="text-xs text-[var(--gva-text-muted)] mt-1">自动补全 .md。</div>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -371,7 +371,7 @@
       <el-form :model="newReference" label-width="100px">
         <el-form-item label="文件名">
           <el-input v-model="newReference.name" placeholder="例如: style-guide" />
-          <div class="text-xs text-gray-400 mt-1">自动补全 .md。</div>
+          <div class="text-xs text-[var(--gva-text-muted)] mt-1">自动补全 .md。</div>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -384,7 +384,7 @@
       <el-form :model="newTemplate" label-width="100px">
         <el-form-item label="文件名">
           <el-input v-model="newTemplate.name" placeholder="例如: output-structure" />
-          <div class="text-xs text-gray-400 mt-1">自动补全 .md。</div>
+          <div class="text-xs text-[var(--gva-text-muted)] mt-1">自动补全 .md。</div>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -405,7 +405,7 @@
             />
           </el-select>
         </el-form-item>
-        <div class="text-xs text-gray-500">
+        <div class="text-xs text-[var(--gva-text-muted)]">
           可下载到单个 AI 工具，也可选择“全部工具”。
         </div>
       </el-form>
@@ -427,11 +427,11 @@
             <el-button type="primary" icon="Check" @click="saveEditor">保存内容</el-button>
           </div>
         </div>
-        <div class="flex-1 overflow-hidden border border-gray-200 dark:border-gray-700 rounded-md shadow-inner">
+        <div class="flex-1 overflow-hidden border border-[var(--gva-border)] rounded-md shadow-inner">
           <v-ace-editor
             v-model:value="editorContent"
             :lang="editorLang"
-            theme="github_dark"
+            :theme="appStore.isDark ? 'github_dark' : 'chrome'"
             class="w-full h-full"
             :options="{ showPrintMargin: false, fontSize: 14 }"
           />
@@ -478,7 +478,7 @@
         <el-table-column label="名称" prop="name" min-width="160" show-overflow-tooltip>
           <template #default="{ row }">
             <a
-              class="text-blue-500 hover:text-blue-700 cursor-pointer"
+              class="text-[var(--gva-link)] hover:underline"
               :href="`https://plugin.gin-vue-admin.com/details/${row.ID}`"
               target="_blank"
             >{{ row.name }}</a>
@@ -499,7 +499,7 @@
             >下载</el-button>
             <a
               v-else
-              class="text-blue-500 hover:text-blue-700 text-sm"
+              class="text-[var(--gva-link)] hover:underline text-sm"
               :href="`https://plugin.gin-vue-admin.com/details/${row.ID}`"
               target="_blank"
             >去购买</a>
@@ -526,6 +526,7 @@
   import { ElMessage, ElMessageBox } from 'element-plus'
   import { QuestionFilled, Document, Edit } from '@element-plus/icons-vue'
   import WarningBar from '@/components/warningBar/warningBar.vue'
+  import { useAppStore } from '@/pinia'
   import {
     getSkillTools,
     getSkillList,
@@ -556,11 +557,13 @@
   import 'ace-builds/src-noconflict/mode-sh'
   import 'ace-builds/src-noconflict/mode-markdown'
   import 'ace-builds/src-noconflict/theme-github_dark'
+  import 'ace-builds/src-noconflict/theme-chrome'
 
   defineOptions({
     name: 'Skills'
   })
 
+  const appStore = useAppStore()
   const tools = ref([
     { key: 'copilot', label: 'Copilot' },
     { key: 'claude', label: 'Claude' },

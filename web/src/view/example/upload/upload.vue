@@ -2,7 +2,7 @@
   <div v-loading.fullscreen.lock="fullscreenLoading">
     <div class="flex gap-4 pt-2">
       <div
-        class="flex-none w-64 bg-white text-slate-700 dark:text-slate-400 dark:bg-slate-900 rounded p-4"
+        class="flex-none w-64 gva-surface-panel p-4"
       >
         <el-scrollbar style="height: calc(100vh - 300px)">
           <el-tree
@@ -16,7 +16,7 @@
               <div
                 class="w-36"
                 :class="
-                  search.classId === data.ID ? 'text-blue-500 font-bold' : ''
+                  search.classId === data.ID ? 'text-[var(--gva-link)] font-semibold' : ''
                 "
               >
                 {{ data.name }}
@@ -49,7 +49,7 @@
         </el-scrollbar>
       </div>
       <div
-        class="flex-1 bg-white text-slate-700 dark:text-slate-400 dark:bg-slate-900"
+        class="flex-1 text-[var(--gva-text)]"
       >
         <div class="gva-table-box mt-0 mb-0">
           <warning-bar
@@ -213,6 +213,8 @@
     importURL
   } from '@/api/fileUploadAndDownload'
   import { downloadImage } from '@/utils/downloadImg'
+  import { CONSOLE_MARK } from '@/core/console-brand'
+  import { getUrl } from '@/utils/image'
   import CustomPic from '@/components/customPic/index.vue'
   import UploadImage from '@/components/upload/image.vue'
   import UploadCommon from '@/components/upload/common.vue'
@@ -234,7 +236,6 @@
   })
 
   const fullscreenLoading = ref(false)
-  const path = ref(import.meta.env.VITE_BASE_API)
 
   const imageUrl = ref('')
   const imageCommon = ref('')
@@ -309,11 +310,15 @@
   }
 
   const downloadFile = (row) => {
-    if (row.url.indexOf('http://') > -1 || row.url.indexOf('https://') > -1) {
-      downloadImage(row.url, row.name)
-    } else {
-      downloadImage(path.value + '/' + row.url, row.name)
+    const url = getUrl(row.url, import.meta.env.VITE_BASE_API)
+    if (url === CONSOLE_MARK) {
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'zhiteng-mark.svg'
+      link.click()
+      return
     }
+    downloadImage(url, row.name)
   }
 
   /**

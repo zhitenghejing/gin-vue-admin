@@ -16,7 +16,7 @@
           <div
             class="font-sans text-4xl font-bold text-center mb-4 dark:text-white"
           >
-            GIN-VUE-ADMIN
+            {{ CONSOLE_NAME }}
           </div>
           <p class="text-gray-600 dark:text-gray-300 mb-2">初始化须知</p>
           <p class="text-gray-600 dark:text-gray-300 mb-2">
@@ -126,15 +126,15 @@
       </div>
     </div>
 
-    <div class="hidden md:block w-1/2 h-full float-right bg-[#194bfb]">
-      <img class="h-full" src="@/assets/login_right_banner.jpg" alt="banner" />
-    </div>
+    <SignInBrandPanel />
   </div>
 </template>
 
 <script setup>
   // @ts-ignore
   import { initDB } from '@/api/initdb'
+  import SignInBrandPanel from '@/components/logo/sign-in-panel.vue'
+  import { CONSOLE_NAME } from '@/core/console-brand'
   import { reactive, ref } from 'vue'
   import { ElLoading, ElMessage, ElMessageBox } from 'element-plus'
   import { useRouter } from 'vue-router'

@@ -1,7 +1,12 @@
 
 <div align=center>
-<img src="http://qmplusimg.henrongyi.top/gvalogo.jpg" width="300" height="300" />
+<img src="web/public/brand/zhiteng-mark.svg" width="230" height="301" alt="Zhiteng" />
 </div>
+
+# 致慧云端
+
+致慧云端 (short name 致慧) centrally manages customers, sites, engineer assignments, and access to Zhiteng monitoring sites. It is based on the open-source Gin-Vue-Admin framework.
+
 <div align=center>
 <img src="https://img.shields.io/badge/golang-1.26.10-blue"/>
 <img src="https://img.shields.io/badge/gin-1.9.1-lightBlue"/>
@@ -16,14 +21,14 @@ English | [简体中文](./README.md)
 
 [github](https://github.com/flipped-aurora/gin-vue-admin): https://github.com/flipped-aurora/gin-vue-admin
 
-# Project Guidelines
+## Upstream Framework Documentation
 [Online Documentation](https://www.gin-vue-admin.com/) : https://www.gin-vue-admin.com/
 
 [From the environment to the deployment of teaching videos](https://www.bilibili.com/video/BV1fV411y7dT)
 
 [Development Steps](https://www.gin-vue-admin.com/guide/start-quickly/env.html) (Contributor:  <a href="https://github.com/LLemonGreen">LLemonGreen</a> And <a href="https://github.com/fkk0509">Fann</a>)
 
-## Live Demos
+## Upstream Framework Demos
 
 - **Demo Site**: [http://demo.gin-vue-admin.com](http://demo.gin-vue-admin.com)
 - **Licensed Edition Demo**: [https://vip.gin-vue-admin.com](https://vip.gin-vue-admin.com)

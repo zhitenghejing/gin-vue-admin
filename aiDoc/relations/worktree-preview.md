@@ -75,7 +75,7 @@ make preview-status
 make preview-check
 ```
 
-IP/端口按实际主机选择，配置前检查两处绑定可用性。当前主机旧 GVA 的 30400 和另一服务的 30401 已被占用，本 worktree 使用独立 30410，不接管旧实例。
+IP/端口按实际主机选择，配置前检查两处绑定可用性。当前主机旧 致慧 的 30400 和另一服务的 30401 已被占用，本 worktree 使用独立 30410，不接管旧实例。
 
 网络配置位于私有实例 `network.json`。局域网网关与 cloudflared 使用独立用户级 systemd 服务；preview up 自动启动，refresh 更新网关和隧道，stop/destroy 在停应用前停止两项网络服务。隧道日志位于实例 `network/tunnel.log`，status 返回当前 `lanUrl`、`publicUrl`、`publicMode`、服务状态及实际探测结果。
 
@@ -97,4 +97,4 @@ python3 -B scripts/preview_network.py configure \
 
 管理器将运行凭据复制到私有实例目录，文件权限为 0600，按精确 hostname 转发，其余 hostname 返回 404。命名域名在刷新/重启时保持不变；后续仅配置 LAN 参数会保留命名配置。stop/destroy 停止本地隧道，但不会删除 Cloudflare DNS 和 Tunnel；destroy 删除实例内的凭据副本，原始 `~/.cloudflared/` 凭据继续保留。域名无预设到期时间，可访问性取决于实例、网关和隧道持续运行。
 
-2026-11-27 用户重新授权后，证书绑定的 Zone 已更新，独立 `gva-dev1.zhiteng.win` DNS 路由创建成功，本 worktree 已切换到命名隧道。此前未使用的测试 Tunnel 已删除；没有更改旧 GVA/Nightingale 的服务、域名或凭据。
+2026-11-27 用户重新授权后，证书绑定的 Zone 已更新，独立 `gva-dev1.zhiteng.win` DNS 路由创建成功，本 worktree 已切换到命名隧道。此前未使用的测试 Tunnel 已删除；没有更改旧 致慧/Nightingale 的服务、域名或凭据。

@@ -1,40 +1,24 @@
 <template>
-  <div
-    class="bg-gray-50 text-slate-700 dark:text-slate-500 dark:bg-slate-800 w-screen h-screen"
-  >
-    <el-watermark
-      v-if="config.show_watermark"
-      :font="font"
-      :z-index="9999"
-      :gap="[180, 150]"
-      class="!absolute !inset-0 !pointer-events-none"
-      :content="userStore.userInfo.nickName"
-    />
-    <gva-header />
-    <div class="flex flex-row w-full gva-container pt-16 box-border !h-full">
-      <gva-aside
-        v-if="
-          config.side_mode === 'normal' ||
-          config.side_mode === 'sidebar' ||
-          (device === 'mobile' && config.side_mode == 'head') ||
-          (device === 'mobile' && config.side_mode == 'combination')
-        "
-      />
-      <gva-aside
-        v-if="config.side_mode === 'combination' && device !== 'mobile'"
-        mode="normal"
-      />
-      <div class="flex-1 w-0 h-full">
+  <div class="gva-console-shell">
+    <gva-header :navigation-open="mobileNavigationOpen" @open-navigation="mobileNavigationOpen = true" />
+    <el-drawer
+      v-if="device === 'mobile'"
+      v-model="mobileNavigationOpen"
+      append-to-body
+      direction="ltr"
+      title="控制台导航"
+      size="min(280px, 88vw)"
+      class="gva-mobile-nav"
+    >
+      <gva-aside mode="drawer" @navigate="mobileNavigationOpen = false" />
+    </el-drawer>
+    <div class="gva-console-body">
+      <gva-aside v-if="device !== 'mobile' && config.side_mode !== 'head'" mode="normal" />
+      <div class="gva-console-main">
         <gva-tabs v-if="config.showTabs" />
-        <div
-          class="overflow-auto px-2"
-          :class="config.showTabs ? 'gva-container2' : 'gva-container pt-1'"
-        >
+        <main class="gva-console-scroll">
           <router-view v-if="reloadFlag" v-slot="{ Component, route }">
-            <div
-              id="gva-base-load-dom"
-              class="gva-body-h bg-gray-50 dark:bg-slate-800"
-            >
+            <div id="gva-base-load-dom" class="gva-console-page">
               <transition
                 mode="out-in"
                 :name="route.meta.transitionType || config.transition_type"
@@ -45,8 +29,8 @@
               </transition>
             </div>
           </router-view>
-          <BottomInfo />
-        </div>
+          <BottomInfo class="gva-console-footer" />
+        </main>
       </div>
     </div>
   </div>
@@ -59,32 +43,33 @@
   import GvaTabs from './tabs/index.vue'
   import BottomInfo from '@/components/bottomInfo/bottomInfo.vue'
   import { emitter } from '@/utils/bus.js'
-  import { ref, onMounted, nextTick, reactive, watchEffect } from 'vue'
+  import { ref, onMounted, onUnmounted, nextTick, watch } from 'vue'
   import { useRouter, useRoute } from 'vue-router'
   import { useRouterStore } from '@/pinia/modules/router'
   import { useUserStore } from '@/pinia/modules/user'
   import { useAppStore } from '@/pinia'
   import { storeToRefs } from 'pinia'
   import '@/style/transition.scss'
+  import './shell.scss'
   const appStore = useAppStore()
-  const { config, isDark, device } = storeToRefs(appStore)
+  const { config, device } = storeToRefs(appStore)
 
   defineOptions({
     name: 'GvaLayout'
   })
 
   useResponsive(true)
-  const font = reactive({
-    color: 'rgba(0, 0, 0, .15)'
-  })
-
-  watchEffect(() => {
-    font.color = isDark.value ? 'rgba(255,255,255, .15)' : 'rgba(0, 0, 0, .15)'
-  })
 
   const router = useRouter()
   const route = useRoute()
   const routerStore = useRouterStore()
+  const mobileNavigationOpen = ref(false)
+
+  watch(device, (value) => {
+    if (value !== 'mobile') {
+      mobileNavigationOpen.value = false
+    }
+  })
 
   onMounted(() => {
     // 挂载一些通用的事件
@@ -113,6 +98,9 @@
       }
     }, 400)
   }
-</script>
 
-<style lang="scss"></style>
+  onUnmounted(() => {
+    emitter.off('reload', reload)
+    window.clearTimeout(reloadTimer)
+  })
+</script>

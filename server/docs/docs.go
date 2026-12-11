@@ -9548,7 +9548,7 @@ const docTemplate = `{
                     "example": true
                 },
                 "gvaModel": {
-                    "description": "是否使用gva默认Model",
+                    "description": "是否使用致慧默认模型",
                     "type": "boolean",
                     "example": false
                 },
@@ -12059,7 +12059,7 @@ var SwaggerInfo = &swag.Spec{
 	Host:             "",
 	BasePath:         "",
 	Schemes:          []string{},
-	Title:            "Gin-Vue-Admin Swagger API接口文档",
+	Title:            "致慧云端 API 接口文档",
 	Description:      "使用gin+vue进行极速开发的全栈开发基础平台",
 	InfoInstanceName: "swagger",
 	SwaggerTemplate:  docTemplate,

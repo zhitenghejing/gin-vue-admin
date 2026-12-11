@@ -1,6 +1,10 @@
 <div align="center">
-  <img src="http://qmplusimg.henrongyi.top/gvalogo.jpg" width="300" height="300" />
+  <img src="web/public/brand/zhiteng-mark.svg" width="230" height="301" alt="致腾慧运维" />
 </div>
+
+# 致慧云端
+
+致慧云端（简称「致慧」）是管理致腾慧运维站点的中控平台，用于管理客户、站点、工程师派工和访问授权。项目基于 Gin-Vue-Admin 开源框架。
 
 <div align="center">
   <img src="https://img.shields.io/badge/golang-1.26.10-blue" />
@@ -42,7 +46,7 @@
   </tr>
 </table>
 
-## 项目文档
+## 上游框架文档
 
 - **在线文档**: [https://www.gin-vue-admin.com](https://www.gin-vue-admin.com)
 - **初始化指南**: [点击查看](https://www.gin-vue-admin.com/guide/start-quickly/initialization.html)
@@ -52,7 +56,7 @@
 - **插件市场**: [点击进入](https://plugin.gin-vue-admin.com/)
 - **软件著作权证书**: [查看证书](https://www.gin-vue-admin.com/copyright.pdf)
 
-## 在线演示
+## 上游框架演示
 
 - **演示站**: [http://demo.gin-vue-admin.com](http://demo.gin-vue-admin.com)
 - **授权版演示站**: [https://vip.gin-vue-admin.com](https://vip.gin-vue-admin.com)
@@ -68,11 +72,6 @@
 3. 您完全可以通过我们的教程和文档完成一切操作，因此我们不再提供免费的技术服务，如需服务请进行[付费支持](https://www.gin-vue-admin.com/coffee/payment.html)。
 4. 本项目采用 Apache License 2.0 开源许可。使用、修改和分发本项目时，请遵循仓库中的 `LICENSE`，并保留许可证要求的适用声明；如需授权版功能或官方商业支持，请[购买授权](https://plugin.gin-vue-admin.com/license)。
 <br>
-
-<div align="center">
-  <img src="https://qmplusimg.henrongyi.top/openSource/login.jpg" width="49%" alt="登录界面" style="border-radius: 8px;" />
-  <img src="https://qmplusimg.henrongyi.top/openSource/dashboard.jpg" width="49%" alt="仪表盘" style="border-radius: 8px;" />
-</div>
 
 ## 1. 基本介绍
 

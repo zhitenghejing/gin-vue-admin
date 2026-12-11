@@ -1,13 +1,21 @@
 <template>
-  <section class="gva-table-box">
-    <div class="gva-btn-list">
-      <h2>客户与站点</h2>
-      <el-button :loading="loading" @click="load">刷新</el-button>
-    </div>
-    <el-tabs v-model="tab">
+  <section class="site-control-page">
+    <header class="site-control-page-header">
+      <h1>客户与站点</h1>
+      <div class="site-control-page-actions">
+        <el-button :loading="loading" @click="load">刷新</el-button>
+        <el-button v-if="tab === 'tenants'" type="primary" @click="edit('tenant')">新增客户</el-button>
+        <el-button v-if="tab === 'sites'" type="primary" @click="edit('site')">登记站点</el-button>
+        <template v-if="tab === 'people'">
+          <el-button @click="edit('person')">登记已有身份</el-button>
+          <el-button type="primary" @click="credentialDialog = {}">新增客户员工</el-button>
+        </template>
+        <el-button v-if="tab === 'grants'" type="primary" @click="edit('grant')">开通授权</el-button>
+      </div>
+    </header>
+    <el-tabs v-model="tab" class="site-control-panel">
       <el-tab-pane label="客户" name="tenants">
-        <el-button type="primary" class="mb-3" @click="edit('tenant')">新增客户</el-button>
-        <el-table :data="records.tenants" v-loading="loading" row-key="id">
+        <el-table :data="records.tenants" v-loading="loading" row-key="id" empty-text="暂无客户">
           <el-table-column prop="name" label="客户" />
           <el-table-column prop="id" label="客户 ID" show-overflow-tooltip />
           <el-table-column label="操作" width="105">
@@ -16,8 +24,7 @@
         </el-table>
       </el-tab-pane>
       <el-tab-pane label="站点" name="sites">
-        <el-button type="primary" class="mb-3" @click="edit('site')">登记站点</el-button>
-        <el-table :data="records.sites" v-loading="loading" row-key="id">
+        <el-table :data="records.sites" v-loading="loading" row-key="id" empty-text="暂无已登记的站点">
           <el-table-column prop="name" label="站点" min-width="150" />
           <el-table-column label="客户" min-width="140">
             <template #default="{ row }">{{ nameOf('tenants', row.tenantId) }}</template>
@@ -36,10 +43,6 @@
         </el-table>
       </el-tab-pane>
       <el-tab-pane label="客户人员" name="people">
-        <div class="mb-3">
-          <el-button type="primary" @click="credentialDialog = {}">新增客户员工</el-button>
-          <el-button @click="edit('person')">登记已有身份</el-button>
-        </div>
         <el-table :data="employees" v-loading="loading" row-key="id" empty-text="暂无客户员工">
           <el-table-column prop="name" label="人员" min-width="140" />
           <el-table-column label="登录账号" min-width="150" show-overflow-tooltip>
@@ -70,7 +73,7 @@
           </el-table-column>
         </el-table>
         <template v-if="incompleteOpenings.length">
-          <h3 class="mt-4">未完成开户</h3>
+          <h2 class="site-control-subsection-heading">未完成开户</h2>
           <el-table :data="incompleteOpenings" row-key="id">
             <el-table-column prop="username" label="登录账号" />
             <el-table-column label="客户" min-width="125">
@@ -86,7 +89,7 @@
             </el-table-column>
           </el-table>
         </template>
-        <el-collapse class="mt-4">
+        <el-collapse class="site-control-history">
           <el-collapse-item title="历史邮件邀请" name="invitations">
             <el-table :data="records.invites" row-key="id" empty-text="暂无历史邮件邀请">
               <el-table-column prop="username" label="用户名" />
@@ -125,8 +128,7 @@
         </el-table>
       </el-tab-pane>
       <el-tab-pane label="站点访问授权" name="grants">
-        <el-button type="primary" class="mb-3" @click="edit('grant')">开通授权</el-button>
-        <el-table :data="records.grants" v-loading="loading" row-key="id">
+        <el-table :data="records.grants" v-loading="loading" row-key="id" empty-text="暂无站点访问授权">
           <el-table-column label="人员" min-width="140">
             <template #default="{ row }">{{ nameOf('people', row.personId) }}</template>
           </el-table-column>
@@ -168,7 +170,7 @@
     />
 
     <el-drawer v-model="visible" :title="titles[kind]" :size="appStore.drawerSize" destroy-on-close>
-      <el-form :model="form" label-position="top" @submit.prevent="submit">
+      <el-form :model="form" class="site-control-form" label-position="top" @submit.prevent="submit">
         <template v-if="kind === 'tenant' || kind === 'site' || kind === 'person'">
           <el-form-item :label="kind === 'tenant' ? '客户名称' : kind === 'site' ? '站点名称' : '姓名'" required>
             <el-input v-model.trim="form.name" maxlength="120" />
@@ -186,7 +188,7 @@
             <el-select v-model="form.approvedGroupIds" multiple filterable placeholder="留空表示允许本站点当前同步的全部业务组">
               <el-option v-for="id in form.groupIds ?? []" :key="id" :value="id" :label="'业务组 #' + id" />
             </el-select>
-            <div v-if="!form.groupIds?.length">等待站点同步业务组后可配置细分范围。</div>
+            <div v-if="!form.groupIds?.length" class="site-control-note site-control-note--field">等待站点同步业务组后可配置细分范围。</div>
           </el-form-item>
           <el-form-item label="站点同步证书 SHA-256 指纹" required><el-input v-model.trim="form.agentFingerprint" maxlength="64" /></el-form-item>
           <el-form-item label="远程入口证书 SHA-256 指纹" required><el-input v-model.trim="form.gatewayFingerprint" maxlength="64" /></el-form-item>
@@ -202,10 +204,10 @@
             {{ nameOf('tenants', form.tenantId) }}
           </el-form-item>
           <el-form-item label="负责工程师">
-            <el-select v-model="form.adminUserIds" multiple filterable placeholder="按姓名或 GVA 用户名搜索" no-data-text="暂无符合派工条件的 GVA 账号" class="w-full">
+            <el-select v-model="form.adminUserIds" multiple filterable placeholder="按姓名或致慧用户名搜索" no-data-text="暂无符合派工条件的致慧账号" class="w-full">
               <el-option v-for="engineer in assignmentOptions" :key="engineer.id" :value="engineer.id" :label="engineer.label" />
             </el-select>
-            <div class="mt-2 text-sm">
+            <div class="site-control-note site-control-note--field">
               可选账号须已启用、绑定统一身份并开通中控准入。派工后可在站点登记并同步后开通访问授权。
             </div>
           </el-form-item>
@@ -221,7 +223,7 @@
               <el-option v-if="form.id && !grantPersonAvailable" :value="form.personId" :label="nameOf('people', form.personId)" disabled />
               <el-option v-for="person in availablePeople" :key="person.id" :value="person.id" :label="person.name" />
             </el-select>
-            <div v-if="form.id && !grantPersonAvailable" class="mt-2 text-sm">当前人员不符合本站点的授权条件。</div>
+            <div v-if="form.id && !grantPersonAvailable" class="site-control-note site-control-note--field">当前人员不符合本站点的授权条件。</div>
           </el-form-item>
           <el-form-item label="渠道" required>
             <el-select v-model="form.channel" :disabled="Boolean(form.id)" @change="form.personId = ''">
@@ -250,7 +252,7 @@
       </template>
     </el-drawer>
     <el-drawer v-model="historyVisible" title="授权历史" :size="appStore.drawerSize">
-      <el-table :data="historyRows" v-loading="historyLoading" row-key="version">
+      <el-table :data="historyRows" v-loading="historyLoading" row-key="version" empty-text="暂无授权历史">
         <el-table-column prop="version" label="版本" width="66" />
         <el-table-column label="时间" min-width="145"><template #default="{ row }">{{ formatDate(row.at) }}</template></el-table-column>
         <el-table-column label="状态" width="80"><template #default="{ row }">{{ row.active ? '已开通' : '已撤销' }}</template></el-table-column>
@@ -259,7 +261,7 @@
         <el-table-column prop="consent" label="院方约定" min-width="150" show-overflow-tooltip />
         <el-table-column label="有效至" min-width="145"><template #default="{ row }">{{ formatDate(row.endsAt) }}</template></el-table-column>
       </el-table>
-      <el-pagination v-model:current-page="historyPage" :page-size="30" :total="historyTotal" layout="prev, pager, next" @current-change="loadHistory" />
+      <el-pagination v-model:current-page="historyPage" class="site-control-pagination" :page-size="30" :pager-count="5" :total="historyTotal" layout="prev, pager, next" @current-change="loadHistory" />
     </el-drawer>
   </section>
 </template>
@@ -271,6 +273,7 @@ import { formatDate } from '@/utils/format'
 import { useAppStore } from '@/pinia'
 import EmployeeCredentialDialog from './employee-credential-dialog.vue'
 import SiteVPNDialog from './site-vpn-dialog.vue'
+import './site-control.scss'
 import {
   getGrantHistory, getPersonStatus, getSiteControl, saveAssignment, saveGrant, savePerson, saveSite, saveTenant, revokeGrant
 } from '../api/site-control.js'
@@ -336,7 +339,7 @@ const customerAssignments = computed(() => {
     if (!assignment.active) continue
     const id = assignment.adminUserId
     const engineer = eligibleEngineers.value.get(id)
-    const name = people.get(assignment.personId) || `GVA 用户 #${id}`
+    const name = people.get(assignment.personId) || `致慧用户 #${id}`
     const engineers = assignments.get(assignment.tenantId) ?? []
     engineers.push(engineer ?? { id, label: `${name}（当前不可派工）`, eligible: false })
     assignments.set(assignment.tenantId, engineers)

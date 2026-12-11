@@ -2,11 +2,12 @@
  * 网站配置文件
  */
 import packageInfo from '../../package.json'
+import { CONSOLE_NAME } from './console-brand.js'
 
 const greenText = (text) => `\x1b[32m${text}\x1b[0m`
 
 export const config = {
-  appName: 'Gin-Vue-Admin',
+  appName: CONSOLE_NAME,
   showViteLogo: true,
   keepAliveTabs: false,
   logs: []
@@ -16,7 +17,7 @@ export const viteLogo = (env) => {
   if (config.showViteLogo) {
     console.log(
       greenText(
-        `> 欢迎使用Gin-Vue-Admin，开源地址：https://github.com/flipped-aurora/gin-vue-admin`
+        `> 欢迎使用 ${CONSOLE_NAME}，上游框架开源地址：https://github.com/flipped-aurora/gin-vue-admin`
       )
     )
     console.log(greenText(`> 当前版本:v${packageInfo.version}`))
@@ -26,7 +27,7 @@ export const viteLogo = (env) => {
     )
     console.log(greenText(`> 插件市场:https://plugin.gin-vue-admin.com`))
     console.log(
-      greenText(`> GVA讨论社区:https://support.qq.com/products/371961`)
+      greenText(`> 上游框架讨论社区:https://support.qq.com/products/371961`)
     )
     console.log(
       greenText(

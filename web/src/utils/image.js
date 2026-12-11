@@ -1,3 +1,5 @@
+import { CONSOLE_MARK, CONSOLE_MARK_PATH } from '@/core/console-brand'
+
 export default class ImageCompress {
   constructor(file, fileSize, maxWH = 1920) {
     this.file = file
@@ -91,16 +93,22 @@ export default class ImageCompress {
   }
 }
 
-const path = import.meta.env.VITE_FILE_API
-export const getUrl = (url) => {
+const fileApi = import.meta.env.VITE_FILE_API
+const legacyExampleMark = 'https://qmplusimg.henrongyi.top/gvalogo.png'
+
+export const getUrl = (url, apiPath = fileApi) => {
+  // Keep existing example records pointed at the bundled product mark.
+  if (url === CONSOLE_MARK_PATH || url === CONSOLE_MARK || url === legacyExampleMark) {
+    return CONSOLE_MARK
+  }
   if (url && url.slice(0, 4) !== 'http') {
-    if (path === '/') {
+    if (apiPath === '/') {
       return url
     }
     if (url.slice(0, 1) === '/') {
-      return path + url
+      return apiPath + url
     }
-    return path + '/' + url
+    return apiPath + '/' + url
   } else {
     return url
   }

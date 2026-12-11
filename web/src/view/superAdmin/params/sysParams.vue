@@ -226,30 +226,30 @@
       </el-form>
 
       <div
-        class="usage-instructions bg-gray-100 border border-gray-300 rounded-lg p-4 mt-5"
+        class="usage-instructions bg-[var(--gva-fill-hover)] border border-[var(--gva-border)] rounded-lg p-4 mt-5"
       >
-        <h3 class="mb-3 text-lg text-gray-800">使用说明</h3>
-        <p class="mb-2 text-sm text-gray-600">
+        <h3 class="mb-3 text-lg text-[var(--gva-text)]">使用说明</h3>
+        <p class="mb-2 text-sm text-[var(--gva-text-secondary)]">
           前端可以通过引入
-          <code class="bg-blue-100 px-1 py-0.5 rounded"
+          <code class="bg-[var(--gva-active-bg)] px-1 py-0.5 rounded"
             >import { getParams } from '@/utils/params'</code
           >
           然后通过
-          <code class="bg-blue-100 px-1 py-0.5 rounded"
+          <code class="bg-[var(--gva-active-bg)] px-1 py-0.5 rounded"
             >await getParams("{{ formData.key }}")</code
           >
           来获取对应的参数。
         </p>
-        <p class="text-sm text-gray-600">
+        <p class="text-sm text-[var(--gva-text-secondary)]">
           后端需要提前
-          <code class="bg-blue-100 px-1 py-0.5 rounded"
+          <code class="bg-[var(--gva-active-bg)] px-1 py-0.5 rounded"
             >import
             "github.com/flipped-aurora/gin-vue-admin/server/service/system"</code
           >
         </p>
-        <p class="mb-2 text-sm text-gray-600">
+        <p class="mb-2 text-sm text-[var(--gva-text-secondary)]">
           然后调用
-          <code class="bg-blue-100 px-1 py-0.5 rounded"
+          <code class="bg-[var(--gva-active-bg)] px-1 py-0.5 rounded"
             >new(system.SysParamsService).GetSysParam("{{
               formData.key
             }}")</code

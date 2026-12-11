@@ -2,17 +2,18 @@
   <div class="flex h-full">
     <!-- 一级菜单常驻侧边栏 -->
     <div
-      class="relative !h-full bg-white text-slate-700 dark:text-slate-300 dark:bg-slate-900 shadow dark:shadow-gray-700"
+      class="gva-shell-side"
       :style="{
         width: config.layout_side_collapsed_width + 'px'
       }"
     >
-      <el-scrollbar>
+      <el-scrollbar class="gva-shell-menu-scroll">
         <el-menu
           :collapse="true"
           :collapse-transition="false"
           :default-active="topActive"
-          class="!border-r-0 w-full"
+          class="gva-shell-menu"
+          popper-class="gva-shell-menu-popup"
           unique-opened
           @select="selectTopMenuItem"
         >
@@ -21,7 +22,6 @@
               v-if="!item.hidden && (!item.children || item.children.length === 0)"
               :key="item.name"
               :index="item.name"
-              class="dark:text-slate-300 overflow-hidden"
               :style="{
                 height: config.layout_side_item_height + 'px'
               }"
@@ -41,7 +41,6 @@
               :key="item.name"
               :index="item.name"
               :class="{'is-active': topActive === item.name}"
-              class="dark:text-slate-300 overflow-hidden"
               :style="{
                 height: config.layout_side_item_height + 'px'
               }"
@@ -64,17 +63,18 @@
 
     <!-- 二级菜单并列显示 -->
     <div
-      class="relative h-full bg-white text-slate-700 dark:text-slate-300 dark:bg-slate-900 shadow dark:shadow-gray-700 px-2"
+      class="gva-shell-side"
       :style="{
         width: layoutSideWidth + 'px'
       }"
     >
-      <el-scrollbar>
+      <el-scrollbar class="gva-shell-menu-scroll">
         <el-menu
           :collapse="isCollapse"
           :collapse-transition="false"
           :default-active="active"
-          class="!border-r-0 w-full"
+          class="gva-shell-menu"
+          popper-class="gva-shell-menu-popup"
           unique-opened
           @select="selectMenuItem"
         >
@@ -87,9 +87,11 @@
           </template>
         </el-menu>
       </el-scrollbar>
-      <div
-        class="absolute bottom-8 right-2 w-8 h-8 bg-gray-50 dark:bg-slate-800 flex items-center justify-center rounded cursor-pointer"
-        :class="isCollapse ? 'right-0 left-0 mx-auto' : 'right-2'"
+      <button
+        type="button"
+        class="gva-shell-control gva-shell-collapse"
+        :aria-label="isCollapse ? '展开导航' : '折叠导航'"
+        :aria-expanded="!isCollapse"
         @click="toggleCollapse"
       >
         <el-icon v-if="!isCollapse">
@@ -98,7 +100,7 @@
         <el-icon v-else>
           <DArrowRight />
         </el-icon>
-      </div>
+      </button>
     </div>
   </div>
 </template>

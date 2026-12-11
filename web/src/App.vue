@@ -13,9 +13,26 @@
 <script setup>
   import zhCn from 'element-plus/dist/locale/zh-cn.mjs'
   import Application from '@/components/application/index.vue'
-  import { useAppStore } from '@/pinia'
+  import { computed, watch } from 'vue'
+  import { useRoute } from 'vue-router'
+  import { useAppStore, useUserStore } from '@/pinia'
+  import { CONSOLE_NAME } from '@/core/console-brand'
+  import getPageTitle from '@/utils/page'
 
   const appStore = useAppStore()
+  const userStore = useUserStore()
+  const route = useRoute()
+  const isConsoleRoute = computed(() => Boolean(userStore.token && route.matched.length &&
+    !route.meta.client && route.meta.consoleTheme !== false))
+  watch([isConsoleRoute, () => route.fullPath], ([enabled], [wasEnabled] = []) => {
+    appStore.setConsoleTheme(enabled)
+    if (enabled) {
+      document.title = getPageTitle(route.meta.title, route, CONSOLE_NAME)
+    } else if (wasEnabled) {
+      document.title = getPageTitle(route.meta.title, route)
+    }
+  }, { immediate: true })
+
   defineOptions({
     name: 'App'
   })

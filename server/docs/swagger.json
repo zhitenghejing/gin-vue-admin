@@ -2,7 +2,7 @@
     "swagger": "2.0",
     "info": {
         "description": "使用gin+vue进行极速开发的全栈开发基础平台",
-        "title": "Gin-Vue-Admin Swagger API接口文档",
+        "title": "致慧云端 API 接口文档",
         "contact": {},
         "version": "v2.7.9-beta"
     },
@@ -9544,7 +9544,7 @@
                     "example": true
                 },
                 "gvaModel": {
-                    "description": "是否使用gva默认Model",
+                    "description": "是否使用致慧默认模型",
                     "type": "boolean",
                     "example": false
                 },

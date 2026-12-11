@@ -57,7 +57,7 @@ type session struct {
 }
 
 // Gateway owns the independent browser OIDC session and the site transport.
-// GVA remains the authority for every remote Web grant.
+// The console remains the authority for every remote Web grant.
 type Gateway struct {
 	origin      *url.URL
 	issuer      *url.URL
@@ -262,7 +262,7 @@ func (g *Gateway) verifiedMFA(claim *oidc.IDToken, nonce string) (time.Time, boo
 	auth := time.Unix(extra.AuthTime, 0)
 	deadline := auth.Add(g.maxAge)
 	// The signed ID token is the proof used to open this session. Every
-	// proxied request still checks the original GVA session and site grant.
+	// proxied request still checks the original console session and site grant.
 	return deadline, now.Before(claim.Expiry) && !auth.After(now.Add(30*time.Second)) && now.Before(deadline)
 }
 

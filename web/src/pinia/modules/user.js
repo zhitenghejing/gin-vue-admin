@@ -30,15 +30,10 @@ export const useUserStore = defineStore('user', () => {
   const xToken = useCookies()
   const currentToken = computed(() => identityMode.value ? token.value : legacyToken.value || xToken.get('x-token') || '')
 
-  const setUserInfo = (val) => {
+  const setUserInfo = (val, { sessionRefresh = false } = {}) => {
+    const sameUser = Boolean(val.uuid && val.uuid === userInfo.value.uuid)
     userInfo.value = val
-    if (val.originSetting) {
-      Object.keys(appStore.config).forEach((key) => {
-        if (val.originSetting[key] !== undefined) {
-          appStore.config[key] = val.originSetting[key]
-        }
-      })
-    }
+    if (!sessionRefresh || !sameUser) appStore.applyAppearance(val.originSetting)
   }
 
   const setToken = (val) => {
@@ -75,7 +70,7 @@ export const useUserStore = defineStore('user', () => {
         }
         if (res.code !== 0) throw new Error('统一登录刷新失败')
         setToken(res.data.token)
-        setUserInfo(res.data.user)
+        setUserInfo(res.data.user, { sessionRefresh: true })
         return res
       }
       // Serialize cookie rotation across tabs where Web Locks is available.

@@ -56,6 +56,14 @@ python3 -B deploy/keycloak/customer_policy.py --issuer "$KEYCLOAK_ISSUER" --toke
 
 命令返回 `ready: true` 表示配置已符合要求。带 `--apply` 的命令关闭 `Verify email` 及默认邮箱必做操作，将用户资料中的邮箱改为选填，并配置开户申请标识的管理员权限。MFA 及其他认证流程沿用 Realm 当前配置。历史账号已显式挂载邮箱必做操作时，在管理台核对后按人处理。正式启用前，用未填邮箱的测试账号通过对应夜莺站点完成首次改密。
 
+<a id="gva-预览登录主题"></a>
+
+## 致慧预览登录主题
+
+将仓库内的 `deploy/keycloak/themes/gva-console` 安装到 Keycloak 的 `/opt/keycloak/themes/gva-console`。运行中的预览容器可复制主题目录。重新创建容器时应从受控的主机目录只读挂载主题，或在启用该预览前重新安装。
+
+在 Keycloak 中打开致慧预览专属客户端的「登录设置」，将 Login theme 设为 `gva-console`。管理 API 对应的客户端属性为 `login_theme`，清空后恢复 Realm 默认主题。共享 Realm 和客户夜莺客户端沿用各自已配置的主题。
+
 ## 新 preview 接入
 
 先按最新工作流安装依赖、初始化隔离 preview，配置它自己的固定域名和隧道；不能复用另一个 preview 的 Client 或回调域名：

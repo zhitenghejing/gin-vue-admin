@@ -11,6 +11,19 @@ const notLayoutRouterArr = []
 const keepAliveRoutersArr = []
 const nameMap = {}
 
+const UPSTREAM_PROMO_MENUS = new Set([
+  'https://www.gin-vue-admin.com',
+  'https://plugin.gin-vue-admin.com/'
+])
+
+function withoutUpstreamPromos(menus) {
+  return menus
+    .filter((item) => !(item.name === item.path && UPSTREAM_PROMO_MENUS.has(item.path)))
+    .map((item) => item.children?.length
+      ? { ...item, children: withoutUpstreamPromos(item.children) }
+      : item)
+}
+
 const formatRouter = (routes, routeMap, parent) => {
   routes &&
     routes.forEach((item) => {
@@ -169,7 +182,7 @@ export const useRouterStore = defineStore('router', () => {
       }
     ]
     const asyncRouterRes = await asyncMenu()
-    const asyncRouter = asyncRouterRes.data.menus
+    const asyncRouter = withoutUpstreamPromos(asyncRouterRes.data.menus || [])
     asyncRouter &&
       asyncRouter.push({
         path: 'reload',

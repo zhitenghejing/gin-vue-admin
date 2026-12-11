@@ -1,17 +1,16 @@
 <template>
   <div
-    class="relative h-full bg-white text-slate-700 dark:text-slate-300 dark:bg-slate-900 shadow dark:shadow-gray-700"
-    :class="isCollapse ? '' : '  px-2'"
-    :style="{
-      width: layoutSideWidth + 'px'
-    }"
+    class="gva-shell-side"
+    :class="{ 'gva-shell-side-drawer': drawer }"
+    :style="{ width: drawer ? undefined : layoutSideWidth + 'px' }"
   >
-    <el-scrollbar>
+    <el-scrollbar class="gva-shell-menu-scroll">
       <el-menu
         :collapse="isCollapse"
         :collapse-transition="false"
         :default-active="active"
-        class="!border-r-0 w-full"
+        class="gva-shell-menu"
+        popper-class="gva-shell-menu-popup"
         unique-opened
         @select="selectMenuItem"
       >
@@ -24,9 +23,12 @@
         </template>
       </el-menu>
     </el-scrollbar>
-    <div
-      class="absolute bottom-8 right-2 w-8 h-8 bg-gray-50 dark:bg-slate-800 flex items-center justify-center rounded cursor-pointer"
-      :class="isCollapse ? 'right-0 left-0 mx-auto' : 'right-2'"
+    <button
+      v-if="!drawer"
+      type="button"
+      class="gva-shell-control gva-shell-collapse"
+      :aria-label="isCollapse ? '展开导航' : '折叠导航'"
+      :aria-expanded="!isCollapse"
       @click="toggleCollapse"
     >
       <el-icon v-if="!isCollapse">
@@ -35,7 +37,7 @@
       <el-icon v-else>
         <DArrowRight />
       </el-icon>
-    </div>
+    </button>
   </div>
 </template>
 
@@ -47,7 +49,9 @@
   import { useAppStore } from '@/pinia'
   import { storeToRefs } from 'pinia'
   const appStore = useAppStore()
-  const { device, config } = storeToRefs(appStore)
+  const { config } = storeToRefs(appStore)
+  defineProps({ drawer: Boolean })
+  const emit = defineEmits(['navigate'])
 
   defineOptions({
     name: 'GvaAside'
@@ -72,14 +76,6 @@
     active.value = route.meta.activeName || route.name
   })
 
-  watchEffect(() => {
-    if (device.value === 'mobile') {
-      isCollapse.value = true
-    } else {
-      isCollapse.value = false
-    }
-  })
-
   provide('isCollapse', isCollapse)
 
   const selectMenuItem = (index) => {
@@ -93,6 +89,7 @@
           params[item.key] = item.value
         }
       })
+    emit('navigate')
     if (index === route.name) return
     if (index.indexOf('http://') > -1 || index.indexOf('https://') > -1) {
         window.open(index, '_blank')
@@ -106,5 +103,3 @@
     isCollapse.value = !isCollapse.value
   }
 </script>
-
-<style lang="scss"></style>

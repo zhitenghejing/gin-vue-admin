@@ -13,7 +13,13 @@
       <template v-if="employee">
         <el-form-item label="所属客户">{{ customerName }}</el-form-item>
         <el-form-item label="客户员工">{{ employee.name }}{{ employee.username ? `（${employee.username}）` : '' }}</el-form-item>
-        <p v-if="employee.passwordResetPending" class="mb-3 text-sm">上次重置尚未完成。请设置临时密码以恢复该员工的登录。</p>
+        <el-alert
+          v-if="employee.passwordResetPending"
+          class="mb-4"
+          type="warning"
+          :closable="false"
+          title="上次重置尚未完成。请设置临时密码以恢复该员工的登录。"
+        />
       </template>
       <template v-else>
         <el-form-item label="所属客户" required>
@@ -40,14 +46,14 @@
         </el-form-item>
       </template>
       <el-form-item v-if="needsPassword" label="临时密码" required>
-        <div class="flex w-full flex-wrap items-center gap-2">
-          <el-input v-model="password" class="flex-1" type="password" show-password autocomplete="new-password" maxlength="256" />
+        <div class="site-control-inline-controls">
+          <el-input v-model="password" type="password" show-password autocomplete="new-password" maxlength="256" />
           <el-button @click="generatePassword">生成</el-button>
           <el-button :disabled="!password" @click="copyPassword">复制</el-button>
         </div>
-        <p class="mt-2 text-sm">可在提交前复制。成功后请私下交付，员工下次登录时需修改临时密码。</p>
+        <p class="site-control-note site-control-note--field">可在提交前复制。成功后请私下交付，员工下次登录时需修改临时密码。</p>
       </el-form-item>
-      <p v-else class="text-sm">继续开户将沿用该账号已设置的临时密码。</p>
+      <p v-else class="site-control-note">继续开户将沿用该账号已设置的临时密码。</p>
     </el-form>
     <template #footer>
       <el-button :disabled="saving" @click="close">取消</el-button>
@@ -59,6 +65,7 @@
 </template>
 
 <script setup>
+import './site-control.scss'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { openCustomerEmployee, resetCustomerEmployeePassword } from '../api/site-control.js'
