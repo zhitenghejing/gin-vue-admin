@@ -293,7 +293,7 @@ func (r *identityRuntime) checkIdentity(ctx context.Context, session *model.Auth
 	if err := remoteErr; err != nil {
 		if errors.Is(err, ErrIdentityDenied) {
 			if remote.ID == account.Subject {
-				_ = r.syncIdentityProfile(ctx, account.AdminUserID, remote)
+				_ = r.syncIdentityProfile(ctx, account, remote)
 			}
 			now := time.Now()
 			r.db.WithContext(ctx).Model(&model.AuthSession{}).Where("identity_account_id = ?", account.ID).Update("revoked_at", now)
@@ -303,7 +303,7 @@ func (r *identityRuntime) checkIdentity(ctx context.Context, session *model.Auth
 	if account.AdminUserID != session.UserID {
 		return ErrIdentityDenied
 	}
-	if err := r.syncIdentityProfile(ctx, account.AdminUserID, remote); err != nil {
+	if err := r.syncIdentityProfile(ctx, account, remote); err != nil {
 		return err
 	}
 	session.IdentityCheckedAt = time.Now()

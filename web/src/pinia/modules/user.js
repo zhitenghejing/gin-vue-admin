@@ -168,14 +168,13 @@ export const useUserStore = defineStore('user', () => {
   /* 登出*/
   const LoginOut = async () => {
     if (identityMode.value) {
-      let logoutUrl
-      try {
-        const res = await logoutIdentity()
-        if (res.code === 0) logoutUrl = res.data.logoutUrl
-      } finally {
-        await ClearStorage()
-        if (logoutUrl) window.location.assign(logoutUrl)
-        else await router.replace({ name: 'Login' })
+      const res = await logoutIdentity().catch(() => null)
+      const logoutUrl = res?.code === 0 && res.data?.logoutUrl
+      await ClearStorage()
+      if (logoutUrl) {
+        window.location.replace(logoutUrl)
+      } else {
+        await router.replace({ name: 'IdentityCallback', query: { failed: '1', reason: 'logout' } })
       }
       return
     }

@@ -126,7 +126,7 @@ func (r *identityRuntime) CompleteLogin(ctx context.Context, state, browser, cod
 		return result.IdentityLogin{}, err
 	}
 
-	if err = r.syncIdentityProfile(ctx, account.AdminUserID, remote); err != nil {
+	if err = r.syncIdentityProfile(ctx, account, remote); err != nil {
 		return result.IdentityLogin{}, err
 	}
 	var user model.SysUser

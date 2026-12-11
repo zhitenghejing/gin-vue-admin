@@ -23,6 +23,7 @@ type Identity struct {
 	ClientSecret            string `mapstructure:"client-secret" json:"-" yaml:"client-secret"`
 	ServiceClientID         string `mapstructure:"service-client-id" json:"service-client-id" yaml:"service-client-id"`
 	ServiceClientSecret     string `mapstructure:"service-client-secret" json:"-" yaml:"service-client-secret"`
+	DirectoryBaseURL        string `mapstructure:"directory-base-url" json:"-" yaml:"directory-base-url"`
 	RedirectURL             string `mapstructure:"redirect-url" json:"redirect-url" yaml:"redirect-url"`
 	LogoutRedirectURL       string `mapstructure:"logout-redirect-url" json:"logout-redirect-url" yaml:"logout-redirect-url"`
 	FrontendURL             string `mapstructure:"frontend-url" json:"frontend-url" yaml:"frontend-url"`
@@ -35,6 +36,7 @@ func (c Identity) WithEnvironment() Identity {
 		"GVA_IDENTITY_CLIENT_SECRET":         &c.ClientSecret,
 		"GVA_IDENTITY_SERVICE_CLIENT_SECRET": &c.ServiceClientSecret,
 		"GVA_IDENTITY_ENCRYPTION_KEY":        &c.EncryptionKey,
+		"GVA_IDENTITY_DIRECTORY_BASE_URL":    &c.DirectoryBaseURL,
 	} {
 		if v, ok := os.LookupEnv(name); ok {
 			*target = v
@@ -68,6 +70,16 @@ func (c Identity) Validate(adminSigningKey string) error {
 	issuer, _ := url.Parse(c.Issuer)
 	if issuer.Fragment != "" || !strings.Contains(issuer.Path, "/realms/") || strings.HasSuffix(c.Issuer, "/") {
 		return errors.New("Keycloak issuer 必须指向 realm，且不以斜杠结尾")
+	}
+	if c.DirectoryBaseURL != "" {
+		admin, err := url.Parse(c.DirectoryBaseURL)
+		realm := issuer.Path[strings.LastIndex(issuer.Path, "/realms/"):]
+		if err != nil || admin.Hostname() == "" || admin.User != nil ||
+			(admin.Scheme != "https" && admin.Scheme != "http") ||
+			admin.RawQuery != "" || admin.ForceQuery || admin.Fragment != "" || admin.RawPath != "" ||
+			!strings.HasSuffix(admin.Path, "/admin"+realm) {
+			return errors.New("Keycloak 目录管理地址必须指向同一 realm 的管理 API")
+		}
 	}
 	callback, _ := url.Parse(c.RedirectURL)
 	frontend, _ := url.Parse(c.FrontendURL)
