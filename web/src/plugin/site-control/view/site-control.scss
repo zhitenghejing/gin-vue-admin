@@ -1,0 +1,154 @@
+.site-control-page {
+  min-width: 0;
+  display: grid;
+  gap: var(--gva-content-gap, 16px);
+  color: var(--gva-text, var(--el-text-color-primary));
+}
+
+.site-control-page-header,
+.site-control-page-actions,
+.site-control-filters,
+.site-control-inline-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.site-control-page-header {
+  justify-content: space-between;
+  min-height: 32px;
+
+  h1 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 1.45;
+  }
+}
+
+.site-control-page-actions .el-button + .el-button,
+.site-control-inline-controls .el-button + .el-button {
+  margin-inline-start: 0;
+}
+
+.site-control-panel {
+  min-width: 0;
+  border: 1px solid var(--gva-border, var(--el-border-color));
+  border-radius: var(--gva-radius, 8px);
+  background: var(--gva-surface, var(--el-bg-color));
+  overflow: clip;
+
+  .el-tabs__header {
+    margin: 0;
+    padding-inline: 16px;
+  }
+
+  .el-tabs__nav-wrap::after {
+    height: 1px;
+    background-color: var(--gva-border, var(--el-border-color));
+  }
+
+  .el-tabs__item {
+    padding-inline: 12px;
+  }
+
+  .el-table {
+    max-width: 100%;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .el-table th.el-table__cell {
+    background: var(--gva-fill-hover, var(--el-fill-color-light));
+  }
+}
+
+.site-control-filters,
+.site-control-pagination {
+  padding: 12px 16px;
+}
+
+.site-control-filters {
+  .el-select {
+    width: min(144px, 100%);
+  }
+
+  .el-range-editor {
+    max-width: 100%;
+  }
+}
+
+.site-control-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.site-control-subsection-heading {
+  margin: 0;
+  padding: 16px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.site-control-history {
+  margin: 16px;
+}
+
+.site-control-note {
+  color: var(--gva-text-secondary, var(--el-text-color-secondary));
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.site-control-note--field {
+  margin: 8px 0 0;
+}
+
+.site-control-form .el-form-item .el-range-editor {
+  max-width: 100%;
+}
+
+.site-control-inline-controls {
+  width: 100%;
+
+  .el-input {
+    flex: 1 1 12rem;
+    min-width: 0;
+  }
+}
+
+.site-control-vpn-code {
+  margin-top: 16px;
+
+  label {
+    display: block;
+    margin-bottom: 8px;
+    font-weight: 500;
+  }
+
+  input {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.site-control-vpn-status {
+  min-height: 40px;
+}
+
+@media (max-width: 600px) {
+  .site-control-page-actions {
+    max-width: 100%;
+  }
+
+  .site-control-panel .el-tabs__header,
+  .site-control-filters,
+  .site-control-pagination {
+    padding-inline: 12px;
+  }
+
+  .site-control-filters .el-select {
+    flex: 1 1 112px;
+  }
+}

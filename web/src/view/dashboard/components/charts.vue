@@ -1,26 +1,17 @@
 <template>
-  <div class="">
-    <div class="flex items-center justify-between mb-2">
-      <div v-if="title" class="text-sm font-semibold tracking-tight text-black dark:text-white">
-        {{ title }}
-      </div>
-      <slot v-else name="title" />
-    </div>
-    <div class="w-full relative">
-      <div v-if="type !== 4">
-        <div class="mt-4 text-3xl font-mono text-black dark:text-white">
-          <el-statistic :value="268500" />
-        </div>
-        <div class="mt-2 text-xs font-mono text-black/60 dark:text-white/60">
+  <div>
+    <h2 v-if="title" class="chart-title">{{ title }}</h2>
+    <slot v-else name="title" />
+
+    <charts-content-number v-if="type === 4" height="14rem" />
+    <div v-else class="chart-stat">
+      <div>
+        <el-statistic class="chart-stat-value" :value="268500" />
+        <div class="chart-stat-change">
           +80% <el-icon class="align-middle"><TopRight /></el-icon>
         </div>
       </div>
-      <div class="absolute top-0 right-2 w-[50%] h-20">
-        <charts-people-number v-if="type === 1" :data="data[0]" height="100%" />
-        <charts-people-number v-if="type === 2" :data="data[1]" height="100%" />
-        <charts-people-number v-if="type === 3" :data="data[2]" height="100%" />
-      </div>
-      <charts-content-number v-if="type === 4" height="14rem" />
+      <charts-people-number v-if="data[type - 1]" :data="data[type - 1]" height="56px" />
     </div>
   </div>
 </template>
@@ -46,4 +37,30 @@
   ]
 </script>
 
-<style scoped lang="scss"></style>
+<style scoped>
+.chart-title {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.chart-stat {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+
+.chart-stat-value {
+  --el-statistic-content-font-size: 24px;
+  --el-statistic-content-font-weight: 600;
+  --el-statistic-content-color: var(--gva-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-stat-change {
+  color: var(--gva-text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+</style>

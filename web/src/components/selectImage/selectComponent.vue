@@ -29,7 +29,7 @@
       />
       <template v-else>
       <div
-          class="text-gray-600 group-hover:bg-gray-200 group-hover:opacity-60 w-full h-full flex justify-center items-center"
+          class="text-[var(--gva-text-secondary)] group-hover:bg-[var(--gva-fill-hover)] group-hover:opacity-60 w-full h-full flex justify-center items-center"
           @click="chooseItem"
       >
         <el-icon>
@@ -48,7 +48,7 @@
     <!-- 删除按钮在外层容器中 -->
     <div
         v-if="model"
-        class="right-0 top-0 hidden text-gray-400 group-hover:flex justify-center items-center absolute z-10"
+        class="right-0 top-0 hidden text-[var(--gva-text-muted)] group-hover:flex justify-center items-center absolute z-10"
         @click="deleteItem"
     >
       <el-icon :size="24">

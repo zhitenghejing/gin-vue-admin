@@ -5,9 +5,9 @@
       title="此功能为开发环境使用，不建议发布到生产，具体使用效果请点我观看。"
     />
     <div class="gva-search-box" v-if="!isAdd">
-      <div class="text-lg mb-2 text-gray-600">
+      <div class="text-lg mb-2 text-[var(--gva-text-secondary)]">
         使用AI创建<a
-          class="text-blue-600 text-sm ml-4"
+          class="text-[var(--gva-link)] text-sm ml-4"
           href="https://plugin.gin-vue-admin.com/#/layout/userInfo/center"
           target="_blank"
           >获取AiPath</a
@@ -30,7 +30,7 @@
             <template #content>
               <div>
                 【完全免费】前往<a
-                  class="text-blue-600"
+                  class="text-[var(--gva-link)]"
                   href="https://plugin.gin-vue-admin.com/#/layout/userInfo/center"
                   target="_blank"
               >插件市场个人中心</a
@@ -55,7 +55,7 @@
             <template #content>
               <div>
                 【完全免费】前往<a
-                  class="text-blue-600"
+                  class="text-[var(--gva-link)]"
                   href="https://plugin.gin-vue-admin.com/#/layout/userInfo/center"
                   target="_blank"
                   >插件市场个人中心</a
@@ -78,7 +78,7 @@
     </div>
     <!-- 从数据库直接获取字段 -->
     <div class="gva-search-box" v-if="!isAdd">
-      <div class="text-lg mb-2 text-gray-600">从数据库创建</div>
+      <div class="text-lg mb-2 text-[var(--gva-text-secondary)]">从数据库创建</div>
       <el-form
         ref="getTableForm"
         :inline="true"
@@ -116,7 +116,7 @@
                   <div>
                     <span>{{ item.aliasName }}</span>
                     <span
-                      style="float: right; color: #8492a6; font-size: 13px"
+                      class="float-right text-[13px] text-[var(--gva-text-muted)]"
                       >{{ item.dbName }}</span
                     >
                   </div>
@@ -175,7 +175,7 @@
     </div>
     <div class="gva-search-box">
       <!-- 初始版本自动化代码工具 -->
-      <div class="text-lg mb-2 text-gray-600">自动化结构</div>
+      <div class="text-lg mb-2 text-[var(--gva-text-secondary)]">自动化结构</div>
       <el-form
         :disabled="isAdd"
         ref="autoCodeForm"
@@ -278,13 +278,13 @@
               </el-select>
               <span class="absolute right-0">
                 <el-icon
-                  class="cursor-pointer ml-2 text-gray-600"
+                  class="cursor-pointer ml-2 text-[var(--gva-text-secondary)]"
                   @click="getPkgs"
                 >
                   <refresh />
                 </el-icon>
                 <el-icon
-                  class="cursor-pointer ml-2 text-gray-600"
+                  class="cursor-pointer ml-2 text-[var(--gva-text-secondary)]"
                   @click="goPkgs"
                 >
                   <document-add />
@@ -296,7 +296,7 @@
             <el-form-item label="业务库" prop="businessDB" class="w-full">
               <template #label>
                 <el-tooltip
-                  content="注：需要提前到db-list自行配置多数据库，此项为空则会使用gva本库创建自动化代码(global.GVA_DB),填写后则会创建指定库的代码(global.MustGetGlobalDBByDBName(dbname))"
+                  content="注：需要提前到db-list自行配置多数据库，此项为空则会使用致慧本库创建自动化代码(global.GVA_DB),填写后则会创建指定库的代码(global.MustGetGlobalDBByDBName(dbname))"
                   placement="bottom"
                   effect="light"
                 >
@@ -321,7 +321,7 @@
                   <div>
                     <span>{{ item.aliasName }}</span>
                     <span
-                      style="float: right; color: #8492a6; font-size: 13px"
+                      class="float-right text-[13px] text-[var(--gva-text-muted)]"
                       >{{ item.dbName }}</span
                     >
                   </div>
@@ -336,7 +336,7 @@
       <el-collapse class="no-border-collapse">
         <el-collapse-item>
           <template #title>
-            <div class="text-lg text-gray-600 font-normal">
+            <div class="text-lg text-[var(--gva-text-secondary)] font-normal">
               专家模式
             </div>
           </template>
@@ -347,8 +347,8 @@
           </template>
           <div class="p-4">
             <!-- 基础设置组 -->
-            <div class="border-b border-gray-200 last:border-0">
-              <h3 class="text-lg font-medium mb-4 text-gray-700">基础设置</h3>
+            <div class="border-b border-[var(--gva-border)] last:border-0">
+              <h3 class="text-lg font-medium mb-4 text-[var(--gva-text-secondary)]">基础设置</h3>
               <el-row :gutter="20">
                 <el-col :span="3">
                   <el-tooltip
@@ -356,7 +356,7 @@
                       placement="top"
                       effect="light"
                   >
-                    <el-form-item label="使用GVA结构">
+                    <el-form-item label="使用致慧结构">
                       <el-checkbox v-model="form.gvaModel" @change="useGva" />
                     </el-form-item>
                   </el-tooltip>
@@ -386,8 +386,8 @@
             </div>
 
             <!-- 自动化设置组 -->
-            <div class="border-b border-gray-200 last:border-0">
-              <h3 class="text-lg font-medium mb-4 text-gray-700">自动化设置</h3>
+            <div class="border-b border-[var(--gva-border)] last:border-0">
+              <h3 class="text-lg font-medium mb-4 text-[var(--gva-text-secondary)]">自动化设置</h3>
               <el-row :gutter="20">
                 <el-col :span="3">
                   <el-tooltip
@@ -426,8 +426,8 @@
             </div>
 
             <!-- 高级设置组 -->
-            <div class="border-b border-gray-200 last:border-0">
-              <h3 class="text-lg font-medium mb-4 text-gray-700">高级设置</h3>
+            <div class="border-b border-[var(--gva-border)] last:border-0">
+              <h3 class="text-lg font-medium mb-4 text-[var(--gva-text-secondary)]">高级设置</h3>
               <el-row :gutter="20">
                 <el-col :span="3">
                   <el-tooltip
@@ -456,7 +456,7 @@
 
             <!-- 树形结构设置 -->
             <div class="last:pb-0">
-              <h3 class="text-lg font-medium mb-4 text-gray-700">树形结构设置</h3>
+              <h3 class="text-lg font-medium mb-4 text-[var(--gva-text-secondary)]">树形结构设置</h3>
               <el-row :gutter="20" align="middle">
                 <el-col :span="24">
                     <el-form-item label="树型结构">
@@ -1171,7 +1171,7 @@
   const useGva = (e) => {
     if (e && form.value.fields.length) {
       ElMessageBox.confirm(
-        '如果您开启GVA默认结构，会自动添加ID,CreatedAt,UpdatedAt,DeletedAt字段，此行为将自动清除您目前在下方创建的重名字段，是否继续？',
+        '如果您开启致慧默认结构，会自动添加ID,CreatedAt,UpdatedAt,DeletedAt字段，此行为将自动清除您目前在下方创建的重名字段，是否继续？',
         '注意',
         {
           confirmButtonText: '继续',

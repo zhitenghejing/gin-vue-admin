@@ -1,0 +1,334 @@
+.gva-console-shell {
+  position: relative;
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  background: var(--gva-canvas);
+  color: var(--gva-text);
+}
+
+.gva-shell-header {
+  z-index: 10;
+  display: flex;
+  min-height: var(--gva-header-height, 50px);
+  flex: 0 0 var(--gva-header-height, 50px);
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-inline: var(--gva-content-gap, 16px);
+  border-bottom: 1px solid var(--gva-border);
+  background: var(--gva-surface);
+}
+
+.gva-shell-header-start,
+.gva-shell-tools,
+.gva-shell-actions {
+  display: flex;
+  align-items: center;
+}
+
+.gva-shell-header-start {
+  min-width: 0;
+  flex: 1 1 auto;
+  gap: 12px;
+}
+
+.gva-shell-tools,
+.gva-shell-actions {
+  flex: 0 0 auto;
+  gap: 4px;
+}
+
+.gva-shell-control,
+.gva-shell-brand {
+  display: inline-flex;
+  min-width: 32px;
+  min-height: 32px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--gva-radius, 8px);
+  background: transparent;
+  color: var(--gva-text-secondary);
+  font: inherit;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--gva-fill-hover);
+    color: var(--gva-text);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--gva-accent);
+    outline-offset: 2px;
+  }
+}
+
+.gva-shell-control > .el-icon {
+  flex-shrink: 0;
+  font-size: 16px;
+}
+
+.gva-shell-brand {
+  flex: 0 0 auto;
+  justify-content: flex-start;
+  gap: 8px;
+  color: var(--gva-text);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.gva-shell-user {
+  .headerAvatar {
+    margin: 0;
+  }
+
+  .el-avatar {
+    width: 24px;
+    height: 24px;
+  }
+}
+
+.gva-shell-user-name {
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gva-shell-breadcrumb {
+  min-width: 0;
+  overflow: hidden;
+  padding-inline-start: 16px;
+  border-inline-start: 1px solid var(--gva-border);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.gva-console-body {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.gva-console-main {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+}
+
+.gva-console-scroll {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  overflow: auto;
+  padding: var(--gva-content-gap, 16px);
+}
+
+.gva-console-page {
+  min-width: 0;
+  flex: 1 0 auto;
+}
+
+.gva-console-scroll .gva-console-footer {
+  flex: 0 0 auto;
+  color: var(--gva-text-secondary);
+}
+
+.gva-console-navigation {
+  min-width: 0;
+  flex: 0 0 auto;
+}
+
+.gva-shell-header-menu {
+  height: 100%;
+  flex: 1 1 auto;
+}
+
+.gva-shell-horizontal {
+  display: flex;
+  min-width: 0;
+  height: 100%;
+  align-items: center;
+}
+
+.gva-shell-side {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex: 0 0 auto;
+  flex-direction: column;
+  padding: 8px 5px;
+  border-inline-end: 1px solid var(--gva-border);
+  background: var(--gva-sidebar);
+}
+
+.gva-shell-menu-scroll {
+  min-height: 0;
+  height: auto;
+  flex: 1 1 auto;
+}
+
+.gva-shell-collapse {
+  align-self: center;
+  margin-top: 6px;
+}
+
+.gva-shell-side-drawer {
+  width: 100%;
+  border-inline-end: 0;
+}
+
+.gva-shell-menu.el-menu,
+.gva-shell-menu-popup .el-menu {
+  --el-menu-bg-color: transparent;
+  --el-menu-hover-bg-color: var(--gva-fill-hover);
+  --el-menu-active-color: var(--gva-active-text);
+  --el-menu-text-color: var(--gva-text-secondary);
+  --el-menu-base-level-padding: 10px;
+  --el-menu-level-padding: 10px;
+  --el-menu-item-font-size: 13px;
+  --el-menu-horizontal-height: var(--gva-header-height, 50px);
+
+  width: 100%;
+  min-width: 0;
+  border: 0;
+
+  .el-menu-item,
+  .el-sub-menu__title {
+    min-width: 0;
+    border-radius: var(--gva-radius, 8px);
+    color: var(--gva-text-secondary);
+
+    &:hover {
+      background: var(--gva-fill-hover);
+      color: var(--gva-text);
+    }
+
+    .el-icon {
+      flex-shrink: 0;
+      font-size: 16px;
+    }
+  }
+
+  .el-menu-item.is-active,
+  .el-sub-menu.is-active:not(.is-opened) > .el-sub-menu__title {
+    background: var(--gva-active-bg);
+    color: var(--gva-active-text);
+    font-weight: 600;
+  }
+
+  .gva-shell-menu-label {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    overflow: hidden;
+
+    > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+
+  .gva-shell-menu-item-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.gva-shell-side .gva-shell-menu {
+  .el-menu-item,
+  .el-sub-menu__title {
+    margin-block: 2px;
+  }
+
+  .el-sub-menu__title {
+    padding-inline-end: 24px;
+  }
+
+  &.el-menu--collapse {
+    > .el-menu-item,
+    > .el-sub-menu > .el-sub-menu__title {
+      padding-inline: 0;
+      justify-content: center;
+    }
+  }
+}
+
+.gva-shell-horizontal .gva-shell-menu {
+  align-items: center;
+  gap: 4px;
+
+  > .el-menu-item,
+  > .el-sub-menu,
+  > .el-sub-menu > .el-sub-menu__title {
+    height: 36px !important;
+    border-bottom: 0;
+    line-height: 36px;
+  }
+}
+
+.gva-shell-menu-popup .el-menu.el-menu--popup {
+  min-width: 160px;
+  padding: 4px;
+  border-radius: var(--gva-radius, 8px);
+  background: var(--gva-surface-raised) !important;
+}
+
+.gva-mobile-nav {
+  --el-drawer-bg-color: var(--gva-sidebar);
+  --el-drawer-padding-primary: 14px;
+
+  .el-drawer__header {
+    margin-bottom: 0;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--gva-border);
+    color: var(--gva-text);
+  }
+
+  .el-drawer__body {
+    padding: 0;
+  }
+
+  .gva-console-navigation,
+  .gva-shell-menu-scroll {
+    height: 100%;
+  }
+
+  .gva-shell-menu .el-menu-item,
+  .gva-shell-menu .el-sub-menu__title {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 992px) {
+  .gva-shell-header {
+    gap: 4px;
+    padding-inline: 8px;
+  }
+
+  .gva-shell-header-start,
+  .gva-shell-tools,
+  .gva-shell-actions {
+    gap: 2px;
+  }
+
+  .gva-shell-control,
+  .gva-shell-brand {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+  }
+
+  .gva-console-scroll {
+    padding: 12px;
+  }
+}

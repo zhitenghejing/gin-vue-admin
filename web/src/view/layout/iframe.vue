@@ -1,45 +1,31 @@
 <template>
-  <div
-    class="bg-gray-50 text-slate-700 dark:text-slate-500 dark:bg-slate-800 w-screen h-screen"
-  >
+  <div class="gva-console-embedded">
     <iframe
-        v-if="reloadFlag"
+        v-if="reloadFlag && url"
         id="gva-base-load-dom"
-        class="gva-body-h bg-gray-50 dark:bg-slate-800 w-full border-t border-gray-200 dark:border-slate-700"
+        :title="route.meta.title || '嵌入页面'"
         :src="url"
     ></iframe>
+    <el-empty v-else-if="!url" description="未指定嵌入页面" />
   </div>
 </template>
 
 <script setup>
   import useResponsive from '@/hooks/responsive'
   import { emitter } from '@/utils/bus.js'
-  import { ref, onMounted, nextTick, reactive, watchEffect } from 'vue'
+  import { computed, ref, onMounted, onUnmounted, nextTick } from 'vue'
   import { useRouter, useRoute } from 'vue-router'
   import { useUserStore } from '@/pinia/modules/user'
-  import { useAppStore } from '@/pinia'
-  import { storeToRefs } from 'pinia'
-  const appStore = useAppStore()
-  const { isDark } = storeToRefs(appStore)
-
 
   defineOptions({
     name: 'GvaLayoutIframe'
   })
 
   useResponsive(true)
-  const font = reactive({
-    color: 'rgba(0, 0, 0, .15)'
-  })
-
-  watchEffect(() => {
-    font.color = isDark.value ? 'rgba(255,255,255, .15)' : 'rgba(0, 0, 0, .15)'
-  })
-
   const router = useRouter()
   const route = useRoute()
 
-  const url = route.query.url || 'https://www.gin-vue-admin.com'
+  const url = computed(() => typeof route.query.url === 'string' ? route.query.url : '')
 
   onMounted(() => {
     // 挂载一些通用的事件
@@ -68,6 +54,26 @@
       }
     }, 400)
   }
+
+  onUnmounted(() => {
+    emitter.off('reload', reload)
+    window.clearTimeout(reloadTimer)
+  })
 </script>
 
-<style lang="scss"></style>
+<style scoped>
+  .gva-console-embedded {
+    height: 100%;
+    min-height: 320px;
+    background: var(--gva-surface);
+  }
+
+  iframe {
+    display: block;
+    width: 100%;
+    height: 100%;
+    min-height: inherit;
+    border: 1px solid var(--gva-border);
+    border-radius: var(--gva-radius, 8px);
+  }
+</style>

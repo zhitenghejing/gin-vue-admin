@@ -15,5 +15,5 @@ else
     /usr/sbin/nginx &
     cd /usr/share/nginx/html/ && ./server &
 fi
-echo "gva ALL start!!!"
+echo "致慧服务已启动"
 tail -f /dev/null

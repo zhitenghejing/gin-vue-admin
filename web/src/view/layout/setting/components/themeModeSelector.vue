@@ -1,32 +1,25 @@
 <template>
   <div class="flex justify-center">
     <div class="gva-theme-mode-selector">
-      <div
+      <button
         v-for="mode in themeModes"
         :key="mode.value"
+        type="button"
         class="gva-theme-mode-item"
-        :class="[
-          modelValue === mode.value
-            ? 'text-white shadow-sm transform -translate-y-0.5'
-            : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700'
-        ]"
-        :style="modelValue === mode.value ? { backgroundColor: primaryColor } : {}"
+        :aria-pressed="modelValue === mode.value"
         @click="handleModeChange(mode.value)"
       >
-        <el-icon class="text-lg mb-1">
+        <el-icon>
           <component :is="mode.icon" />
         </el-icon>
-        <span class="text-xs font-medium">{{ mode.label }}</span>
-      </div>
+        {{ mode.label }}
+      </button>
     </div>
   </div>
 </template>
 
 <script setup>
-import { computed } from 'vue'
-import { storeToRefs } from 'pinia'
 import { Sunny, Moon, Monitor } from '@element-plus/icons-vue'
-import { useAppStore } from '@/pinia'
 
 defineOptions({
   name: 'ThemeModeSelector'
@@ -40,11 +33,6 @@ defineProps({
 })
 
 const emit = defineEmits(['update:modelValue'])
-
-const appStore = useAppStore()
-const { config } = storeToRefs(appStore)
-
-const primaryColor = computed(() => config.value.primaryColor)
 
 const themeModes = [
   {

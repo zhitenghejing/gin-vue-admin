@@ -98,13 +98,7 @@
           </div>
         </div>
       </div>
-      <div class="hidden md:block w-1/2 h-full float-right bg-[#194bfb]">
-        <img
-          class="h-full"
-          src="@/assets/login_right_banner.jpg"
-          alt="banner"
-        />
-      </div>
+      <SignInBrandPanel />
     </div>
 
     <BottomInfo class="left-0 right-0 absolute bottom-3 mx-auto w-full z-20">
@@ -139,6 +133,7 @@
   import { useRouter } from 'vue-router'
   import { useUserStore } from '@/pinia/modules/user'
   import Logo from '@/components/logo/index.vue'
+  import SignInBrandPanel from '@/components/logo/sign-in-panel.vue'
   import { isDev } from '@/utils/env.js'
 
   defineOptions({

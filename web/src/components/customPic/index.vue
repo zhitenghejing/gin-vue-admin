@@ -22,6 +22,7 @@
 <script setup>
   import noAvatarPng from '@/assets/noBody.png'
   import { useUserStore } from '@/pinia/modules/user'
+  import { getUrl } from '@/utils/image'
   import { computed, ref } from 'vue'
 
   defineOptions({
@@ -66,12 +67,7 @@
       return path.value + props.picSrc
     }
   })
-  const file = computed(() => {
-    if (props.picSrc && props.picSrc.slice(0, 4) !== 'http') {
-      return path.value + props.picSrc
-    }
-    return props.picSrc
-  })
+  const file = computed(() => getUrl(props.picSrc, import.meta.env.VITE_BASE_API))
   const previewSrcList = computed(() => (props.preview ? [file.value] : []))
 </script>
 

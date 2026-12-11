@@ -1127,9 +1127,17 @@
 
 <style lang="scss" scoped>
   .system {
-    @apply bg-white p-9 rounded dark:bg-slate-900;
+    padding: var(--gva-content-gap);
+    border: 1px solid var(--gva-border);
+    border-radius: var(--gva-radius);
+    background: var(--gva-surface);
+
     h2 {
-      @apply p-2.5 my-2.5 text-lg shadow;
+      padding: 8px 0;
+      margin: 8px 0 12px;
+      border-bottom: 1px solid var(--gva-border);
+      font-size: 16px;
+      font-weight: 600;
     }
   }
 </style>

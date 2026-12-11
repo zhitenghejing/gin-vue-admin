@@ -159,7 +159,7 @@
                       <span>{{ data.description }}</span>
                       <el-tooltip :content="data.path">
                         <span
-                          class="max-w-[240px] break-all overflow-ellipsis overflow-hidden text-gray-500 dark:text-gray-400">
+                          class="max-w-[240px] break-all overflow-ellipsis overflow-hidden text-[var(--gva-text-muted)]">
                           {{ data.path }}
                         </span>
                       </el-tooltip>
@@ -185,7 +185,7 @@
                     <div class="flex items-center justify-between w-full pr-1">
                       <span>{{ data.name || data.label }}</span>
                       <el-tooltip :content="data.desc || (data.value ? `值: ${data.value}` : '')">
-                        <span class="text-gray-500 dark:text-gray-400 text-xs ml-2">
+                        <span class="text-[var(--gva-text-muted)] text-xs ml-2">
                           {{ data.type || (data.value ? `值: ${data.value}` : '') }}
                         </span>
                       </el-tooltip>
@@ -246,7 +246,7 @@
                       <template #default="{ data }">
                         <div class="flex-1 flex items-center justify-between text-sm pr-2">
                           <span>{{ data.meta?.title || data.title }}</span>
-                          <span class="text-gray-500 dark:text-gray-400 text-xs ml-2">{{ data.path }}</span>
+                          <span class="text-[var(--gva-text-muted)] text-xs ml-2">{{ data.path }}</span>
                         </div>
                       </template>
                     </el-tree>
@@ -265,7 +265,7 @@
                       <template #default="{ data }">
                         <div class="flex-1 flex items-center justify-between text-sm pr-2">
                           <span>{{ data.description }}</span>
-                          <span class="text-gray-500 dark:text-gray-400 text-xs ml-2">{{ data.path }} [{{ data.method
+                          <span class="text-[var(--gva-text-muted)] text-xs ml-2">{{ data.path }} [{{ data.method
                             }}]</span>
                         </div>
                       </template>
@@ -285,7 +285,7 @@
                       <template #default="{ data }">
                         <div class="flex-1 flex items-center justify-between text-sm pr-2">
                           <span>{{ data.name || data.label }}</span>
-                          <span class="text-gray-500 dark:text-gray-400 text-xs ml-2">
+                          <span class="text-[var(--gva-text-muted)] text-xs ml-2">
                             {{ data.type || (data.value ? `值: ${data.value}` : '') }}
                           </span>
                         </div>
@@ -956,9 +956,11 @@ const downloadJson = async (row) => {
   width: 100%;
 }
 
-/* 复用卡片样式（支持暗色） */
 .card-col {
-  @apply border border-gray-300 dark:border-gray-600 rounded overflow-hidden min-w-0 bg-white dark:bg-gray-900;
+  @apply overflow-hidden min-w-0;
+  border: 1px solid var(--gva-border);
+  border-radius: var(--gva-radius);
+  background: var(--gva-surface);
 }
 
 .card-vertical {
@@ -966,15 +968,20 @@ const downloadJson = async (row) => {
 }
 
 .card-header {
-  @apply flex justify-between items-center px-4 py-3 bg-gray-50 dark:bg-gray-800 border-b border-gray-300 dark:border-gray-600;
+  @apply flex justify-between items-center px-4 py-3;
+  border-bottom: 1px solid var(--gva-border);
+  background: var(--gva-fill-hover);
 }
 
 .card-title {
-  @apply m-0 text-gray-800 dark:text-gray-200 text-base font-medium;
+  @apply m-0 text-base font-medium;
+  color: var(--gva-text);
 }
 
 .card-filter {
-  @apply px-4 py-3 border-b border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-800;
+  @apply px-4 py-3;
+  border-bottom: 1px solid var(--gva-border);
+  background: var(--gva-fill-hover);
 }
 
 .card-body {
@@ -982,7 +989,10 @@ const downloadJson = async (row) => {
 }
 
 .preview-wrap {
-  @apply w-full min-w-0 border border-gray-300 dark:border-gray-600 rounded p-4 bg-gray-50 dark:bg-gray-900;
+  @apply w-full min-w-0 p-4;
+  border: 1px solid var(--gva-border);
+  border-radius: var(--gva-radius);
+  background: var(--gva-canvas);
 }
 
 /* Element Plus 树形组件样式优化 */

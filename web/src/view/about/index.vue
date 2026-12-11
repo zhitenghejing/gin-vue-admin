@@ -1,166 +1,75 @@
 <template>
-  <div class="mt-2">
-    <div class="flex flex-col md:flex-row gap-4">
-      <div class="w-full md:w-1/2">
-        <el-card class="min-w-96">
-          <template #header>
-            <el-divider>gin-vue-admin</el-divider>
-          </template>
-          <div>
-            <div class="w-full flex items-center justify-center">
-              <a href="https://github.com/flipped-aurora/gin-vue-admin">
-                  <img
-                    class="org-img dom-center"
-                    src="@/assets/logo.png"
-                    alt="gin-vue-admin"
-                  />
-                </a>
-            </div>
-            <div class="w-full flex items-center justify-around">
-              <a href="https://github.com/flipped-aurora/gin-vue-admin">
-                  <img
-                    class="dom-center"
-                    src="https://img.shields.io/github/watchers/flipped-aurora/gin-vue-admin.svg?label=Watch"
-                    alt=""
-                  />
-                </a>
-                <a href="https://github.com/flipped-aurora/gin-vue-admin">
-                  <img
-                    class="dom-center"
-                    src="https://img.shields.io/github/stars/flipped-aurora/gin-vue-admin.svg?style=social"
-                    alt=""
-                  />
-                </a>
-                <a href="https://github.com/flipped-aurora/gin-vue-admin">
-                  <img
-                    class="dom-center"
-                    src="https://img.shields.io/github/forks/flipped-aurora/gin-vue-admin.svg?label=Fork"
-                    alt=""
-                  />
-                </a>
-            </div>
-          </div>
-        </el-card>
-        <el-card class="min-w-96 mt-5">
-          <template #header>
-            <div>flipped-aurora团队</div>
-          </template>
-          <div>
-            <div class="w-full flex items-center justify-center">
-                <a href="https://github.com/flipped-aurora">
-                  <img
-                    class="org-img dom-center"
-                    src="@/assets/flipped-aurora.png"
-                    alt="flipped-aurora"
-                  />
-                </a>
-              </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4 mt-4">
-              <div v-for="(item, index) in members" :key="index" class="min-h-10 flex items-center">
-                <a :href="item.html_url" class="flex items-center group">
-                  <img class="w-8 h-8 rounded-full" :src="item.avatar_url" />
-                  <el-link
-                    class="text-blue-700 ml-2 text-lg font-bold font-sans break-all"
-                    >{{ item.login }}</el-link
-                  >
-                </a>
-              </div>
-            </div>
-          </div>
-        </el-card>
+  <section class="gva-about">
+    <header class="gva-about-heading">
+      <Logo :size="1.75" />
+      <div>
+        <h1>{{ CONSOLE_NAME }}</h1>
+        <p>管理客户、站点、工程师派工和夜莺访问授权。</p>
       </div>
-      <div class="w-full md:w-1/2">
-        <el-card>
-          <template #header>
-            <div>提交记录</div>
-          </template>
-          <div class="h-[calc(100vh-300px)] overflow-y-auto">
-            <el-timeline>
-              <el-timeline-item
-                v-for="(item, index) in dataTimeline"
-                :key="index"
-                :timestamp="item.from"
-                placement="top"
-              >
-                <el-card>
-                  <h4>{{ item.title }}</h4>
-                  <p>{{ item.message }}</p>
-                </el-card>
-              </el-timeline-item>
-            </el-timeline>
-          </div>
-         <div class="w-full flex items-center justify-center">
-          <el-button class="load-more" type="primary" link @click="loadMore">
-            Load more
-          </el-button>
-         </div>
-        </el-card>
+    </header>
+
+    <el-card shadow="never">
+      <template #header>
+        <h2>开源组件与授权</h2>
+      </template>
+      <p>
+        基础框架使用
+        <el-link href="https://github.com/flipped-aurora/gin-vue-admin" type="primary" target="_blank" rel="noopener noreferrer">Gin-Vue-Admin</el-link>。
+        框架版权归北京翻转极光科技有限责任公司，开源项目署名为 flipped-aurora 团队。
+      </p>
+      <div class="gva-about-links">
+        <el-link href="https://github.com/flipped-aurora/gin-vue-admin/blob/main/LICENSE" type="primary" target="_blank" rel="noopener noreferrer">Apache License 2.0</el-link>
+        <el-link :href="COMMERCIAL_LINKS.purchase" type="primary" target="_blank" rel="noopener noreferrer">商用授权说明</el-link>
       </div>
-    </div>
-  </div>
+    </el-card>
+  </section>
 </template>
 
 <script setup>
-  import { ref } from 'vue'
-  import { Commits, Members } from '@/api/github'
-  import { formatTimeToStr } from '@/utils/date'
-  const page = ref(0)
+import Logo from '@/components/logo/index.vue'
+import { COMMERCIAL_LINKS } from '@/config/external-links'
+import { CONSOLE_NAME } from '@/core/console-brand'
 
-  defineOptions({
-    name: 'About'
-  })
-
-  const loadMore = () => {
-    page.value++
-    loadCommits()
-  }
-
-  const dataTimeline = ref([])
-  const loadCommits = () => {
-    Commits(page.value).then(({ data }) => {
-      data.forEach((element) => {
-        if (element.commit.message) {
-          dataTimeline.value.push({
-            from: formatTimeToStr(element.commit.author.date, 'yyyy-MM-dd'),
-            title: element.commit.author.name,
-            showDayAndMonth: true,
-            message: element.commit.message
-          })
-        }
-      })
-    })
-  }
-
-  const members = ref([])
-  const loadMembers = () => {
-    Members().then(({ data }) => {
-      members.value = data
-      members.value.sort()
-    })
-  }
-
-  loadCommits()
-  loadMembers()
+defineOptions({ name: 'About' })
 </script>
 
 <style scoped>
-  .avatar-img {
-    float: left;
-    height: 40px;
-    width: 40px;
-    border-radius: 50%;
-    -webkit-border-radius: 50%;
-    -moz-border-radius: 50%;
-    margin-top: 15px;
-  }
+.gva-about {
+  display: grid;
+  gap: var(--gva-content-gap);
+  max-width: 760px;
+}
 
-  .org-img {
-    height: 150px;
-    width: 150px;
-  }
+.gva-about-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
 
-  .dom-center {
-    margin-left: 50%;
-    transform: translateX(-50%);
-  }
+.gva-about h1,
+.gva-about h2 {
+  margin: 0;
+  color: var(--gva-text);
+  font-weight: 600;
+}
+
+.gva-about h1 {
+  font-size: 18px;
+}
+
+.gva-about h2 {
+  font-size: 16px;
+}
+
+.gva-about p {
+  margin: 4px 0 0;
+  color: var(--gva-text-secondary);
+}
+
+.gva-about-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 12px;
+}
 </style>

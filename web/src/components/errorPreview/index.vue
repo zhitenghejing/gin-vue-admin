@@ -9,25 +9,25 @@
     @closed="closeModal"
   >
     <div class="mb-4">
-      <div class="text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">错误类型</div>
+      <div class="gva-error-caption text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">错误类型</div>
       <div class="flex items-center gap-2">
         <lock v-if="displayData.icon === 'lock'" :class="['w-5 h-5', displayData.color]" />
         <warn v-if="displayData.icon === 'warn'" :class="['w-5 h-5', displayData.color]" />
         <server v-if="displayData.icon === 'server'" :class="['w-5 h-5', displayData.color]" />
-        <span class="font-medium text-gray-800 dark:text-gray-100">{{ displayData.type }}</span>
+        <span class="gva-error-type font-medium text-gray-800 dark:text-gray-100">{{ displayData.type }}</span>
       </div>
     </div>
     <div>
-      <div class="text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">具体错误</div>
-      <div class="bg-gray-100 dark:bg-gray-900/40 rounded-lg p-3 text-sm text-gray-700 dark:text-gray-200 leading-relaxed break-words">
+      <div class="gva-error-caption text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">具体错误</div>
+      <div class="gva-error-detail bg-gray-100 dark:bg-gray-900/40 rounded-lg p-3 text-sm text-gray-700 dark:text-gray-200 leading-relaxed break-words">
         {{ displayData.message }}
       </div>
     </div>
     <div v-if="displayData.tips" class="mt-6">
-      <div class="text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">提示</div>
+      <div class="gva-error-caption text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">提示</div>
       <div class="flex items-center gap-2">
-        <idea class="text-blue-500 dark:text-blue-400 w-5 h-5" />
-        <p class="text-sm text-gray-600 dark:text-gray-300">{{ displayData.tips }}</p>
+        <idea class="gva-error-idea text-blue-500 dark:text-blue-400 w-5 h-5" />
+        <p class="gva-error-tips text-sm text-gray-600 dark:text-gray-300">{{ displayData.tips }}</p>
       </div>
     </div>
     <template #footer>
@@ -114,5 +114,29 @@ const handleConfirm = () => {
 
 .gva-error-dialog :deep(.el-dialog__title) {
   font-weight: 600;
+}
+
+.gva-console-theme .gva-error-dialog {
+  --el-dialog-border-radius: var(--gva-radius);
+}
+
+.gva-console-theme .gva-error-caption {
+  color: var(--gva-text-muted);
+}
+
+.gva-console-theme .gva-error-type {
+  color: var(--gva-text);
+}
+
+.gva-console-theme :is(.gva-error-detail, .gva-error-tips) {
+  color: var(--gva-text-secondary);
+}
+
+.gva-console-theme .gva-error-detail {
+  background: var(--gva-fill-hover);
+}
+
+.gva-console-theme .gva-error-idea {
+  color: var(--gva-link);
 }
 </style>

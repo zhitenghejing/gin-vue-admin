@@ -1,259 +1,166 @@
 <template>
   <div class="profile-container">
-    <el-alert v-if="userStore.identityMode" type="info" :closable="false" class="mb-4">
+    <el-alert v-if="userStore.identityMode" type="info" :closable="false">
       身份资料和密码由统一身份中心管理。
       <el-link :href="userStore.identityAccountURL" target="_blank" rel="noopener noreferrer" type="primary">前往身份中心</el-link>
     </el-alert>
-    <!-- 顶部个人信息卡片 -->
-    <div class="bg-white dark:bg-slate-800 rounded-2xl shadow-sm mb-8">
-      <!-- 顶部背景图 -->
-      <div class="h-48 bg-blue-50 dark:bg-slate-600 relative">
-        <div class="absolute inset-0 bg-pattern opacity-7"></div>
+
+    <section class="profile-card profile-summary">
+      <SelectImage v-model="userStore.userInfo.headerImg" file-type="image" rounded />
+      <div class="profile-identity">
+        <div v-if="!editFlag" class="flex items-center gap-2">
+          <h1>{{ userStore.userInfo.nickName }}</h1>
+          <el-button
+            v-if="!userStore.identityMode"
+            text
+            icon="edit"
+            aria-label="编辑昵称"
+            @click="openEdit"
+          />
+        </div>
+        <div v-else class="profile-edit">
+          <el-input v-model="nickName" aria-label="昵称" />
+          <div class="flex gap-2">
+            <el-button type="primary" class="!ml-0" @click="enterEdit">确认</el-button>
+            <el-button class="!ml-0" @click="closeEdit">取消</el-button>
+          </div>
+        </div>
+
       </div>
 
-      <!-- 个人信息区 -->
-      <div class="px-8 -mt-20 pb-8">
-        <div class="flex flex-col lg:flex-row items-start gap-8">
-          <!-- 左侧头像 -->
-          <div class="profile-avatar-wrapper flex-shrink-0 mx-auto lg:mx-0">
-            <SelectImage
-                v-model="userStore.userInfo.headerImg"
-                file-type="image"
-                rounded
-            />
-          </div>
+      <div class="profile-actions">
+        <el-button type="primary" plain icon="message" class="!ml-0">发送消息</el-button>
+        <el-button icon="share" class="!ml-0">分享主页</el-button>
+      </div>
+    </section>
 
-          <!-- 右侧信息 -->
-          <div class="flex-1 pt-12 lg:pt-20 w-full">
-            <div
-              class="flex flex-col lg:flex-row items-start lg:items-start justify-between gap-4"
-            >
-              <div class="lg:mt-4">
-                <div class="flex items-center gap-4 mb-4">
-                  <div
-                    v-if="!editFlag"
-                    class="text-2xl font-bold flex items-center gap-3 text-gray-800 dark:text-gray-100"
-                  >
-                    {{ userStore.userInfo.nickName }}
-                    <el-icon
-                      v-if="!userStore.identityMode"
-                      class="cursor-pointer text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors duration-200"
-                      @click="openEdit"
-                    >
-                      <edit />
-                    </el-icon>
-                  </div>
-                  <div v-else class="flex items-center">
-                    <el-input v-model="nickName" class="w-48 mr-4" />
-                    <el-button type="primary" plain @click="enterEdit">
-                      确认
-                    </el-button>
-                    <el-button type="danger" plain @click="closeEdit">
-                      取消
-                    </el-button>
-                  </div>
-                </div>
-
-                <div
-                  class="flex flex-col lg:flex-row items-start lg:items-center gap-4 lg:gap-8 text-gray-500 dark:text-gray-400"
-                >
-                  <div class="flex items-center gap-2">
-                    <el-icon><location /></el-icon>
-                    <span>中国·北京市·朝阳区</span>
-                  </div>
-                  <div class="flex items-center gap-2">
-                    <el-icon><office-building /></el-icon>
-                    <span>北京翻转极光科技有限公司</span>
-                  </div>
-                  <div class="flex items-center gap-2">
-                    <el-icon><user /></el-icon>
-                    <span>技术部·前端事业群</span>
-                  </div>
-                </div>
-              </div>
-
-              <div class="flex gap-4 mt-4">
-                <el-button type="primary" plain icon="message">
-                  发送消息
+    <div class="profile-grid">
+      <div class="profile-sidebar">
+        <section class="profile-card">
+          <h2><el-icon><info-filled /></el-icon>基本信息</h2>
+          <dl class="profile-details">
+            <div>
+              <dt><el-icon><phone /></el-icon>手机号码</dt>
+              <dd>
+                <span>{{ userStore.userInfo.phone || '未设置' }}</span>
+                <el-button link type="primary" aria-label="修改手机号码" @click="changePhoneFlag = true">
+                  修改
                 </el-button>
-                <el-button icon="share"> 分享主页 </el-button>
-              </div>
+              </dd>
             </div>
-          </div>
-        </div>
-      </div>
-    </div>
+            <div>
+              <dt><el-icon><message /></el-icon>邮箱地址</dt>
+              <dd>
+                <span>{{ userStore.userInfo.email || '未设置' }}</span>
+                <el-button
+                  v-if="!userStore.identityMode"
+                  link
+                  type="primary"
+                  aria-label="修改邮箱地址"
+                  @click="changeEmailFlag = true"
+                >
+                  修改
+                </el-button>
+              </dd>
+            </div>
+            <div>
+              <dt><el-icon><lock /></el-icon>账号密码</dt>
+              <dd>
+                <span>已设置</span>
+                <el-button
+                  v-if="!userStore.identityMode"
+                  link
+                  type="primary"
+                  aria-label="修改账号密码"
+                  @click="showPassword = true"
+                >
+                  修改
+                </el-button>
+              </dd>
+            </div>
+          </dl>
+        </section>
 
-    <!-- 主要内容区 -->
-    <div class="grid lg:grid-cols-12 md:grid-cols-1 gap-8">
-      <!-- 左侧信息栏 -->
-      <div class="lg:col-span-4">
-        <div
-          class="bg-white dark:bg-slate-800 rounded-xl p-6 mb-6 profile-card"
-        >
-          <h2 class="text-lg font-semibold mb-4 flex items-center gap-2">
-            <el-icon class="text-blue-500"><info-filled /></el-icon>
-            基本信息
-          </h2>
-          <div class="space-y-4">
-            <div
-              class="flex items-center gap-1 lg:gap-3 text-gray-600 dark:text-gray-300"
-            >
-              <el-icon class="text-blue-500"><phone /></el-icon>
-              <span class="font-medium">手机号码：</span>
-              <span>{{ userStore.userInfo.phone || '未设置' }}</span>
-              <el-button
-                link
-                type="primary"
-                class="ml-auto"
-                @click="changePhoneFlag = true"
-              >
-                修改
-              </el-button>
-            </div>
-            <div
-              class="flex items-center gap-1 lg:gap-3 text-gray-600 dark:text-gray-300"
-            >
-              <el-icon class="text-green-500"><message /></el-icon>
-              <span class="font-medium flex-shrink-0">邮箱地址：</span>
-              <span>{{ userStore.userInfo.email || '未设置' }}</span>
-              <el-button
-                link
-                type="primary"
-                class="ml-auto"
-                v-if="!userStore.identityMode"
-                @click="changeEmailFlag = true"
-              >
-                修改
-              </el-button>
-            </div>
-            <div
-              class="flex items-center gap-1 lg:gap-3 text-gray-600 dark:text-gray-300"
-            >
-              <el-icon class="text-purple-500"><lock /></el-icon>
-              <span class="font-medium">账号密码：</span>
-              <span>已设置</span>
-              <el-button
-                link
-                type="primary"
-                class="ml-auto"
-                v-if="!userStore.identityMode"
-                @click="showPassword = true"
-              >
-                修改
-              </el-button>
-            </div>
-          </div>
-        </div>
-
-        <div class="bg-white dark:bg-slate-800 rounded-xl p-6 profile-card">
-          <h2 class="text-lg font-semibold mb-4 flex items-center gap-2">
-            <el-icon class="text-blue-500"><medal /></el-icon>
-            技能特长
-          </h2>
-          <div class="flex flex-wrap gap-2">
+        <section class="profile-card">
+          <h2><el-icon><medal /></el-icon>技能特长</h2>
+          <div class="flex flex-wrap items-center gap-2">
             <el-tag effect="plain" type="success">GoLang</el-tag>
             <el-tag effect="plain" type="warning">JavaScript</el-tag>
             <el-tag effect="plain" type="danger">Vue</el-tag>
             <el-tag effect="plain" type="info">Gorm</el-tag>
-            <el-button link class="text-sm">
+            <el-button link type="primary" class="!ml-0">
               <el-icon><plus /></el-icon>
               添加技能
             </el-button>
           </div>
-        </div>
+        </section>
       </div>
 
-      <!-- 右侧内容区 -->
-      <div class="lg:col-span-8">
-        <div class="bg-white dark:bg-slate-800 rounded-xl p-6 profile-card">
-          <el-tabs class="custom-tabs">
-            <el-tab-pane>
-              <template #label>
-                <div class="flex items-center gap-2">
-                  <el-icon><data-line /></el-icon>
-                  数据统计
-                </div>
-              </template>
-              <div class="grid grid-cols-2 md:grid-cols-4 gap-4 lg:gap-6 py-6">
-                <div class="stat-card">
-                  <div
-                    class="text-2xl lg:text-4xl font-bold text-blue-500 mb-2"
-                  >
-                    138
-                  </div>
-                  <div class="text-gray-500 text-sm">项目参与</div>
-                </div>
-                <div class="stat-card">
-                  <div
-                    class="text-2xl lg:text-4xl font-bold text-green-500 mb-2"
-                  >
-                    2.3k
-                  </div>
-                  <div class="text-gray-500 text-sm">代码提交</div>
-                </div>
-                <div class="stat-card">
-                  <div
-                    class="text-2xl lg:text-4xl font-bold text-purple-500 mb-2"
-                  >
-                    95%
-                  </div>
-                  <div class="text-gray-500 text-sm">任务完成</div>
-                </div>
-                <div class="stat-card">
-                  <div
-                    class="text-2xl lg:text-4xl font-bold text-yellow-500 mb-2"
-                  >
-                    12
-                  </div>
-                  <div class="text-gray-500 text-sm">获得勋章</div>
-                </div>
+      <section class="profile-card">
+        <el-tabs>
+          <el-tab-pane>
+            <template #label>
+              <div class="flex items-center gap-2">
+                <el-icon><data-line /></el-icon>
+                数据统计
               </div>
-            </el-tab-pane>
-            <el-tab-pane>
-              <template #label>
-                <div class="flex items-center gap-2">
-                  <el-icon><calendar /></el-icon>
-                  近期动态
-                </div>
-              </template>
-              <div class="py-6">
-                <el-timeline>
-                  <el-timeline-item
-                    v-for="(activity, index) in activities"
-                    :key="index"
-                    :type="activity.type"
-                    :timestamp="activity.timestamp"
-                    :hollow="true"
-                    class="pb-6"
-                  >
-                    <h3 class="text-base font-medium mb-1">
-                      {{ activity.title }}
-                    </h3>
-                    <p class="text-gray-500 text-sm">{{ activity.content }}</p>
-                  </el-timeline-item>
-                </el-timeline>
+            </template>
+            <div class="profile-stats">
+              <div class="stat-card">
+                <strong>138</strong>
+                <span>项目参与</span>
               </div>
-            </el-tab-pane>
-          </el-tabs>
-        </div>
-      </div>
+              <div class="stat-card">
+                <strong>2.3k</strong>
+                <span>代码提交</span>
+              </div>
+              <div class="stat-card">
+                <strong>95%</strong>
+                <span>任务完成</span>
+              </div>
+              <div class="stat-card">
+                <strong>12</strong>
+                <span>获得勋章</span>
+              </div>
+            </div>
+          </el-tab-pane>
+
+          <el-tab-pane>
+            <template #label>
+              <div class="flex items-center gap-2">
+                <el-icon><calendar /></el-icon>
+                近期动态
+              </div>
+            </template>
+            <el-timeline class="profile-timeline">
+              <el-timeline-item
+                v-for="(activity, index) in activities"
+                :key="index"
+                :type="activity.type"
+                :timestamp="activity.timestamp"
+                :hollow="true"
+              >
+                <h3>{{ activity.title }}</h3>
+                <p>{{ activity.content }}</p>
+              </el-timeline-item>
+            </el-timeline>
+          </el-tab-pane>
+        </el-tabs>
+      </section>
     </div>
 
     <!-- 弹窗 -->
     <el-dialog
       v-model="showPassword"
       title="修改密码"
-      width="400px"
-      class="custom-dialog"
+      width="min(400px, calc(100vw - 24px))"
       @close="clearPassword"
     >
       <el-form
         ref="modifyPwdForm"
         :model="pwdModify"
         :rules="rules"
-        label-width="90px"
-        class="py-4"
+        label-position="top"
       >
         <el-form-item :minlength="6" label="原密码" prop="password">
           <el-input v-model="pwdModify.password" show-password />
@@ -276,10 +183,9 @@
     <el-dialog
       v-model="changePhoneFlag"
       title="修改手机号"
-      width="400px"
-      class="custom-dialog"
+      width="min(400px, calc(100vw - 24px))"
     >
-      <el-form :model="phoneForm" label-width="80px" class="py-4">
+      <el-form :model="phoneForm" label-position="top">
         <el-form-item label="手机号">
           <el-input v-model="phoneForm.phone" placeholder="请输入新的手机号码">
             <template #prefix>
@@ -288,11 +194,10 @@
           </el-input>
         </el-form-item>
         <el-form-item label="验证码">
-          <div class="flex gap-4">
+          <div class="profile-verification">
             <el-input
               v-model="phoneForm.code"
               placeholder="请输入验证码[模拟]"
-              class="flex-1"
             >
               <template #prefix>
                 <el-icon><key /></el-icon>
@@ -301,7 +206,6 @@
             <el-button
               type="primary"
               :disabled="time > 0"
-              class="w-32"
               @click="getCode"
             >
               {{ time > 0 ? `${time}s` : '获取验证码' }}
@@ -320,10 +224,9 @@
     <el-dialog
       v-model="changeEmailFlag"
       title="修改邮箱"
-      width="400px"
-      class="custom-dialog"
+      width="min(400px, calc(100vw - 24px))"
     >
-      <el-form :model="emailForm" label-width="80px" class="py-4">
+      <el-form :model="emailForm" label-position="top">
         <el-form-item label="邮箱">
           <el-input v-model="emailForm.email" placeholder="请输入新的邮箱地址">
             <template #prefix>
@@ -332,11 +235,10 @@
           </el-input>
         </el-form-item>
         <el-form-item label="验证码">
-          <div class="flex gap-4">
+          <div class="profile-verification">
             <el-input
               v-model="emailForm.code"
               placeholder="请输入验证码[模拟]"
-              class="flex-1"
             >
               <template #prefix>
                 <el-icon><key /></el-icon>
@@ -345,7 +247,6 @@
             <el-button
               type="primary"
               :disabled="emailTime > 0"
-              class="w-32"
               @click="getEmailCode"
             >
               {{ emailTime > 0 ? `${emailTime}s` : '获取验证码' }}
@@ -558,81 +459,176 @@
   ]
 </script>
 
-<style scoped lang="scss">
-  .profile-container {
-    @apply p-4 lg:p-6 min-h-screen bg-gray-50 dark:bg-slate-900;
+<style scoped>
+.profile-container {
+  display: grid;
+  gap: var(--gva-content-gap);
+  color: var(--gva-text);
+}
 
-    .bg-pattern {
-      background-image: url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%23000000' fill-opacity='0.1'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
-    }
+.profile-card {
+  min-width: 0;
+  padding: var(--gva-content-gap);
+  border: 1px solid var(--gva-border);
+  border-radius: var(--gva-radius);
+  background: var(--gva-surface);
+}
 
-    .profile-card {
-      @apply shadow-sm hover:shadow-md transition-shadow duration-300;
-    }
+.profile-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gva-content-gap);
+}
 
-    .profile-action-btn {
-      @apply bg-white/10 hover:bg-white/20 border-white/20;
-      .el-icon {
-        @apply mr-1;
-      }
-    }
+.profile-identity {
+  flex: 1 1 300px;
+  min-width: 0;
+}
 
-    .stat-card {
-      @apply p-4 lg:p-6 rounded-lg bg-gray-50 dark:bg-slate-700/50 text-center hover:shadow-md transition-all duration-300;
-    }
+.profile-identity h1 {
+  overflow-wrap: anywhere;
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
 
-    .custom-tabs {
-      :deep(.el-tabs__nav-wrap::after) {
-        @apply h-0.5 bg-gray-100 dark:bg-gray-700;
-      }
-      :deep(.el-tabs__active-bar) {
-        @apply h-0.5 bg-blue-500;
-      }
-      :deep(.el-tabs__item) {
-        @apply text-base font-medium px-6;
-        .el-icon {
-          @apply mr-1 text-lg;
-        }
-        &.is-active {
-          @apply text-blue-500;
-        }
-      }
-      :deep(.el-timeline-item__node--normal) {
-        @apply left-[-2px];
-      }
-      :deep(.el-timeline-item__wrapper) {
-        @apply pl-8;
-      }
-      :deep(.el-timeline-item__timestamp) {
-        @apply text-gray-400 text-sm;
-      }
-    }
+.profile-card h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: 16px;
+  font-weight: 600;
+}
 
-    .custom-dialog {
-      :deep(.el-dialog__header) {
-        @apply mb-0 pb-4 border-b border-gray-100 dark:border-gray-700;
-      }
-      :deep(.el-dialog__footer) {
-        @apply mt-0 pt-4 border-t border-gray-100 dark:border-gray-700;
-      }
-      :deep(.el-input__wrapper) {
-        @apply shadow-none;
-      }
-      :deep(.el-input__prefix) {
-        @apply mr-2;
-      }
-    }
+.profile-card h2 .el-icon {
+  color: var(--gva-text-secondary);
+}
 
-    .edit-input {
-      :deep(.el-input__wrapper) {
-        @apply bg-white/10 border-white/20 shadow-none;
-        input {
-          @apply text-white;
-          &::placeholder {
-            @apply text-white/60;
-          }
-        }
-      }
-    }
+.profile-edit,
+.profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.profile-edit > .el-input {
+  width: min(100%, 220px);
+}
+
+.profile-details dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.profile-grid {
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) minmax(0, 2fr);
+  align-items: start;
+  gap: var(--gva-content-gap);
+}
+
+.profile-sidebar {
+  display: grid;
+  gap: var(--gva-content-gap);
+}
+
+.profile-details {
+  margin: 0;
+}
+
+.profile-details > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding-block: 4px;
+}
+
+.profile-details > div + div {
+  border-top: 1px solid var(--gva-border);
+}
+
+.profile-details dt,
+.profile-timeline p {
+  color: var(--gva-text-secondary);
+}
+
+.profile-details dd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.profile-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.stat-card {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid var(--gva-border);
+  border-radius: var(--gva-radius);
+  background: var(--gva-canvas);
+  color: var(--gva-text-secondary);
+}
+
+.stat-card strong {
+  color: var(--gva-text);
+  font-size: 22px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.profile-timeline {
+  padding-inline-start: 4px;
+}
+
+.profile-timeline h3 {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.profile-timeline p {
+  margin: 0;
+}
+
+.profile-verification {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 8px;
+}
+
+.profile-verification .el-input {
+  min-width: 0;
+  flex: 1;
+}
+
+@media (max-width: 992px) {
+  .profile-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
+}
+
+@media (max-width: 520px) {
+  .profile-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .profile-summary .profile-identity {
+    flex-basis: 100%;
+  }
+}
 </style>

@@ -1,6 +1,6 @@
 > 工具链由 `.node-version` 和 `package.json` 固定。仓库统一验证、安装与发行命令见 [开发工作流](../aiDoc/relations/development-workflow.md)。
 
-# gin-vue-admin web
+# 致慧云端 Web
 
 ## Project setup
 
@@ -47,7 +47,7 @@ web
  │   ├── App.vue                -- 主页面
  │   ├── assets                 -- 静态资源
  │   ├── components             -- 全局组件
- │   ├── core                   -- gva 组件包
+ │   ├── core                   -- 应用初始化与全局配置
  │   │   ├── config.js          -- gva网站配置文件
  │   │   ├── gin-vue-admin.js   -- 注册欢迎文件
  │   │   └── global.js          -- 统一导入文件

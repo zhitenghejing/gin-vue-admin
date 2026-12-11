@@ -1,15 +1,17 @@
 <template>
-  <section class="gva-table-box">
-    <div class="gva-btn-list">
-      <h2>微信渠道</h2>
+  <section class="site-control-page">
+    <header class="site-control-page-header">
+      <h1>微信渠道</h1>
       <el-button :loading="loading" @click="load">刷新</el-button>
-    </div>
-    <el-tabs v-model="tab">
+    </header>
+    <el-tabs v-model="tab" class="site-control-panel">
       <el-tab-pane label="站点渠道" name="sites">
-        <el-table :data="sites" row-key="id">
+        <el-table v-loading="loading" :data="sites" row-key="id" empty-text="暂无站点渠道">
           <el-table-column prop="name" label="站点" min-width="150" />
           <el-table-column label="小程序" width="100">
-            <template #default="{ row }">{{ row.mobileEnabled ? '已开通' : '已关闭' }}</template>
+            <template #default="{ row }">
+              <el-tag :type="row.mobileEnabled ? 'success' : 'info'">{{ row.mobileEnabled ? '已开通' : '已关闭' }}</el-tag>
+            </template>
           </el-table-column>
           <el-table-column label="公众号" min-width="180">
             <template #default="{ row }">
@@ -22,7 +24,7 @@
         </el-table>
       </el-tab-pane>
       <el-tab-pane label="绑定状态" name="bindings">
-        <el-table :data="bindings" empty-text="暂无绑定">
+        <el-table v-loading="loading" :data="bindings" empty-text="暂无绑定">
           <el-table-column label="人员" min-width="130">
             <template #default="{ row }">{{ people[row.personId] ?? row.personId }}</template>
           </el-table-column>
@@ -36,7 +38,7 @@
         </el-table>
       </el-tab-pane>
       <el-tab-pane label="告警投递" name="deliveries">
-        <el-table :data="deliveries" empty-text="暂无公众号投递记录">
+        <el-table v-loading="loading" :data="deliveries" empty-text="暂无公众号投递记录">
           <el-table-column label="站点" min-width="130">
             <template #default="{ row }">{{ siteLabel(row.siteId) }}</template>
           </el-table-column>
@@ -84,6 +86,7 @@
 </template>
 
 <script setup>
+import './site-control.scss'
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useAppStore } from '@/pinia'

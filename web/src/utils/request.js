@@ -192,6 +192,8 @@ service.interceptors.response.use(
       closeLoading(error.config?.loadingOption)
     }
 
+    if (error.config?.quietError) return Promise.reject(error)
+
     if (!error.response) {
       resetLoading()
       emitter.emit('show-error', {

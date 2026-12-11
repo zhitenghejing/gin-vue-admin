@@ -47,7 +47,7 @@ class HubConfigurationTest(unittest.TestCase):
 
     def test_rejects_unsafe_site_id_and_duplicate_json_key(self):
         self.registry['sites'] = {'../server.conf': '10.253.17.12'}
-        with self.assertRaisesRegex(ValueError, 'canonical GVA UUID'):
+        with self.assertRaisesRegex(ValueError, 'canonical 致慧 UUID'):
             self.render()
         self.assertFalse(self.output.exists())
         with self.assertRaisesRegex(ValueError, 'duplicate JSON field'):

@@ -25,8 +25,8 @@ func main() {
 	previousIssuer := flag.String("previous-issuer", "", "rebind the same realm after an explicit hostname change; revoke old sessions")
 	initRole := flag.Bool("init-login-role", false, "install the minimal welcome/self-profile role configured for first-login provisioning")
 	cleanup := flag.Bool("cleanup", false, "remove expired identity transactions, grants and sessions")
-	admit := flag.Bool("console-admit", false, "admit an explicitly bound company account to the GVA console")
-	deny := flag.Bool("console-deny", false, "remove only the GVA console admission")
+	admit := flag.Bool("console-admit", false, "允许已完成显式绑定的公司账号登录致慧控制台")
+	deny := flag.Bool("console-deny", false, "仅撤销致慧控制台准入")
 	flag.Parse()
 	if (*admit && *deny) || !*migrate && !*initRole && !*cleanup && *previousIssuer == "" && (*userID == 0 || !*provision && !*admit && !*deny && *subject == "") {
 		fmt.Fprintln(os.Stderr, "使用 --migrate、--cleanup，或 --user-id 配合 --subject/--provision")

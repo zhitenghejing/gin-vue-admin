@@ -40,7 +40,7 @@
                 default-expand-all
             >
               <template #default="{ data }">
-                <div class="flex-1 min-w-0 truncate" :class="search.classId === data.ID ? 'text-blue-500 font-bold' : ''">{{ data.name }}
+                <div class="flex-1 min-w-0 truncate" :class="search.classId === data.ID ? 'text-[var(--gva-link)] font-semibold' : ''">{{ data.name }}
                 </div>
                 <el-dropdown class="shrink-0">
                   <el-icon class="ml-3 text-right" v-if="data.ID > 0"><MoreFilled /></el-icon>

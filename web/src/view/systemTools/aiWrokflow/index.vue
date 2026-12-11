@@ -7,10 +7,10 @@
     <el-card shadow="never">
       <div class="flex flex-wrap items-start justify-between gap-4">
         <div class="max-w-3xl">
-          <h1 class="mt-2 text-2xl font-semibold text-slate-900">
+          <h1 class="mt-2 text-[18px] font-semibold text-[var(--gva-text)]">
             AI 需求分析与 Prompt 工作流
           </h1>
-<p class="mt-3 text-sm leading-6 text-slate-500 dark:text-slate-400">
+            <p class="mt-3 text-sm leading-6 text-[var(--gva-text-muted)]">
               会话会自动保存到后端。刷新页面后可以继续查看历史需求、按节点回看结果，并支持回滚到任意
               Assistant 节点后重新续聊。
             </p>
@@ -28,8 +28,8 @@
         <template #header>
           <div class="flex items-center justify-between gap-3">
             <div>
-              <p class="text-base font-semibold text-slate-800 dark:text-slate-200">输入与历史</p>
-              <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              <p class="text-base font-semibold text-[var(--gva-text)]">输入与历史</p>
+              <p class="mt-1 text-xs text-[var(--gva-text-muted)]">
                 {{
                   currentSession.id
                     ? `会话 #${currentSession.id}`
@@ -39,7 +39,7 @@
             </div>
             <el-tag
               effect="plain"
-              :type="activeTab === 'analysis' ? 'primary' : 'success'"
+              type="primary"
             >
               {{ activeTab === 'analysis' ? '当前：需求分析' : '当前：工作流' }}
             </el-tag>
@@ -48,21 +48,21 @@
 
         <div class="space-y-4">
           <div
-            class="space-y-3 rounded border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-700 dark:bg-slate-800"
+            class="space-y-3 rounded-[var(--gva-radius)] border border-[var(--gva-border)] bg-[var(--gva-surface)] p-3 shadow-sm"
           >
             <div
               class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
             >
               <div>
-                <p class="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                <p class="text-sm font-semibold text-[var(--gva-text)]">
                   先选择当前工作模式
                 </p>
-                <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                <p class="mt-1 text-xs text-[var(--gva-text-muted)]">
                   很多用户会忽略这里，现在可以直接点下面的大卡片切换。
                 </p>
               </div>
               <span
-                class="w-fit shrink-0 whitespace-nowrap rounded-full bg-slate-100 px-3 py-1 text-[11px] font-semibold text-slate-500 dark:bg-slate-700 dark:text-slate-400"
+                class="w-fit shrink-0 whitespace-nowrap rounded-full bg-[var(--gva-fill-hover)] px-3 py-1 text-[11px] font-semibold text-[var(--gva-text-muted)]"
                 >可随时切换</span
               >
             </div>
@@ -72,8 +72,8 @@
                 class="rounded border px-4 py-4 text-left transition"
 :class="
                   activeTab === 'analysis'
-                    ? 'border-sky-400 bg-sky-50 shadow-sm shadow-sky-100 dark:border-sky-500 dark:bg-sky-900/30'
-                    : 'border-slate-200 bg-slate-50 hover:border-slate-300 hover:bg-white dark:border-slate-700 dark:bg-slate-800 dark:hover:border-slate-600 dark:hover:bg-slate-700'
+                    ? 'border-[var(--gva-accent)] bg-[var(--gva-active-bg)] shadow-sm'
+                    : 'border-[var(--gva-border)] bg-[var(--gva-fill-hover)] hover:border-[var(--gva-border-strong)] hover:bg-[var(--gva-surface)]'
                 "
               >
                 <div class="flex items-center justify-between gap-3">
@@ -82,8 +82,8 @@
                       class="text-base font-semibold"
                       :class="
                         activeTab === 'analysis'
-                          ? 'text-sky-700 dark:text-sky-400'
-                          : 'text-slate-800 dark:text-slate-200'
+                          ? 'text-[var(--gva-link)]'
+                          : 'text-[var(--gva-text)]'
                       "
                     >
                       需求分析
@@ -92,8 +92,8 @@
                       class="mt-2 text-xs leading-5"
                       :class="
                         activeTab === 'analysis'
-                          ? 'text-sky-700/80 dark:text-sky-400/80'
-                          : 'text-slate-500 dark:text-slate-400'
+                          ? 'text-[var(--gva-link)]'
+                          : 'text-[var(--gva-text-muted)]'
                       "
                     >
                       先把你的需求拆成模块、字段、待确认问题，再决定怎么落地。
@@ -103,8 +103,8 @@
                     class="shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-semibold leading-none"
                     :class="
                       activeTab === 'analysis'
-                        ? 'bg-sky-600 text-white'
-                        : 'bg-white text-slate-500 border border-slate-200 dark:bg-slate-700 dark:text-slate-400 dark:border-slate-600'
+                        ? 'bg-[var(--gva-accent)] text-[var(--gva-on-accent)]'
+                        : 'bg-[var(--gva-surface)] text-[var(--gva-text-muted)] border border-[var(--gva-border)]'
                     "
                   >
                     {{ activeTab === 'analysis' ? '当前模式' : '切换到这里' }}
@@ -117,8 +117,8 @@
                 class="rounded border px-4 py-4 text-left transition"
 :class="
                       activeTab === 'workflow'
-                        ? 'border-emerald-400 bg-emerald-50 shadow-sm shadow-emerald-100 dark:border-emerald-500 dark:bg-emerald-900/30'
-                        : 'border-slate-200 bg-slate-50 hover:border-slate-300 hover:bg-white dark:border-slate-700 dark:bg-slate-800 dark:hover:border-slate-600 dark:hover:bg-slate-700'
+                        ? 'border-[var(--gva-accent)] bg-[var(--gva-active-bg)] shadow-sm'
+                        : 'border-[var(--gva-border)] bg-[var(--gva-fill-hover)] hover:border-[var(--gva-border-strong)] hover:bg-[var(--gva-surface)]'
                     "
                   >
                 <div class="flex items-center justify-between gap-3">
@@ -127,8 +127,8 @@
                       class="text-base font-semibold"
                       :class="
                         activeTab === 'workflow'
-                          ? 'text-emerald-700 dark:text-emerald-400'
-                          : 'text-slate-800 dark:text-slate-200'
+                          ? 'text-[var(--gva-link)]'
+                          : 'text-[var(--gva-text)]'
                       "
                     >
                       工作流
@@ -137,8 +137,8 @@
                       class="mt-2 text-xs leading-5"
                       :class="
                         activeTab === 'workflow'
-                          ? 'text-emerald-700/80 dark:text-emerald-400/80'
-                          : 'text-slate-500 dark:text-slate-400'
+                          ? 'text-[var(--gva-link)]'
+                          : 'text-[var(--gva-text-muted)]'
                       "
                     >
                       基于需求或分析结果，直接生成分步骤 Prompt 和执行路线。
@@ -148,8 +148,8 @@
                     class="shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-semibold leading-none"
                     :class="
                       activeTab === 'workflow'
-                        ? 'bg-emerald-600 text-white'
-                        : 'bg-white text-slate-500 border border-slate-200 dark:bg-slate-700 dark:text-slate-400 dark:border-slate-600'
+                        ? 'bg-[var(--gva-accent)] text-[var(--gva-on-accent)]'
+                        : 'bg-[var(--gva-surface)] text-[var(--gva-text-muted)] border border-[var(--gva-border)]'
                     "
                   >
                     {{ activeTab === 'workflow' ? '当前模式' : '切换到这里' }}
@@ -160,7 +160,7 @@
           </div>
 
           <div
-            class="space-y-3 rounded border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-900"
+            class="space-y-3 rounded-[var(--gva-radius)] border border-[var(--gva-border)] bg-[var(--gva-fill-hover)] p-3"
           >
             <div class="flex items-center">
               <el-input
@@ -196,25 +196,25 @@
                 class="cursor-pointer rounded border p-3"
                 :class="
                   isSessionActive(item)
-                    ? 'border-sky-300 bg-sky-50 dark:border-sky-600 dark:bg-sky-900/30'
-                    : 'border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800'
+                    ? 'border-[var(--gva-accent)] bg-[var(--gva-active-bg)]'
+                    : 'border-[var(--gva-border)] bg-[var(--gva-surface)]'
                 "
                 @click="openSession(item)"
               >
                 <div class="flex items-start justify-between gap-3">
                   <div class="min-w-0 flex-1">
                     <div class="flex flex-wrap items-center gap-2">
-                      <p class="truncate text-sm font-semibold text-slate-800 dark:text-slate-200">
+                      <p class="truncate text-sm font-semibold text-[var(--gva-text)]">
                         {{ item.title || '未命名需求' }}
                       </p>
                       <el-tag size="small" effect="plain">{{
                         item.tab === 'analysis' ? '分析' : '工作流'
                       }}</el-tag>
                     </div>
-                    <p class="mt-2 text-xs leading-5 text-slate-500 dark:text-slate-400">
+                    <p class="mt-2 text-xs leading-5 text-[var(--gva-text-muted)]">
                       {{ item.summary || '暂无摘要' }}
                     </p>
-                    <p class="mt-2 text-[11px] text-slate-400 dark:text-slate-500">
+                    <p class="mt-2 text-[11px] text-[var(--gva-text-muted)]">
                       更新时间：{{
                         formatTime(item.UpdatedAt || item.updatedAt)
                       }}
@@ -322,8 +322,8 @@
               </el-form-item>
               <el-form-item label="工作流目标">
                 <el-select v-model="workflowForm.flowType" class="w-full">
-                  <el-option label="GVA 代码生成" value="gva_codegen" />
-                  <el-option label="GVA 功能完善" value="gva_polish" />
+                  <el-option label="致慧代码生成" value="gva_codegen" />
+                  <el-option label="致慧功能完善" value="gva_polish" />
                   <el-option label="MCP 使用指导" value="mcp_assist" />
                 </el-select>
               </el-form-item>
@@ -357,8 +357,8 @@
 
             <el-divider />
 
-            <div class="space-y-3 rounded bg-slate-50 p-3 dark:bg-slate-900">
-              <div class="text-xs leading-6 text-slate-500 dark:text-slate-400">
+            <div class="space-y-3 rounded-[var(--gva-radius)] bg-[var(--gva-fill-hover)] p-3">
+              <div class="text-xs leading-6 text-[var(--gva-text-muted)]">
                 当前会话会持久化到后端。点击历史需求即可恢复内容，刷新页面后也会自动加载最近一次会话。
               </div>
               <div class="flex flex-wrap">
@@ -378,19 +378,19 @@
                 >
               </div>
               <div
-                class="rounded-xl border border-dashed border-slate-300 bg-white px-3 py-2 text-xs text-slate-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-400"
+                class="rounded-xl border border-dashed border-[var(--gva-border-strong)] bg-[var(--gva-surface)] px-3 py-2 text-xs text-[var(--gva-text-muted)]"
               >
                 conversation_id:
-                <span class="break-all font-mono text-slate-700 dark:text-slate-300">{{
+                <span class="break-all font-mono text-[var(--gva-text-secondary)]">{{
                   currentSession.conversationId ||
                   '当前会话还没有 conversation_id'
                 }}</span>
               </div>
               <div
-                class="rounded-xl border border-dashed border-slate-300 bg-white px-3 py-2 text-xs text-slate-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-400"
+                class="rounded-xl border border-dashed border-[var(--gva-border-strong)] bg-[var(--gva-surface)] px-3 py-2 text-xs text-[var(--gva-text-muted)]"
               >
                 当前节点:
-                <span class="break-all font-mono text-slate-700 dark:text-slate-300">{{
+                <span class="break-all font-mono text-[var(--gva-text-secondary)]">{{
                   currentSession.currentNodeId || '默认显示最新 Assistant 节点'
                 }}</span>
               </div>
@@ -418,10 +418,10 @@
         <template #header>
           <div class="flex items-center justify-between gap-3">
             <div>
-              <p class="text-base font-semibold text-slate-800 dark:text-slate-200">
+              <p class="text-base font-semibold text-[var(--gva-text)]">
                 {{ activeTab === 'analysis' ? '需求分析结果' : '工作流结果' }}
               </p>
-              <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              <p class="mt-1 text-xs text-[var(--gva-text-muted)]">
                 {{
                   activeTab === 'analysis'
                     ? '支持从会话节点回看任意版本的分析结果。'
@@ -464,7 +464,7 @@
         <div class="space-y-4">
           <div
             v-if="currentLoading"
-            class="rounded border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-700"
+            class="rounded-[var(--gva-radius)] border border-[var(--gva-accent)] bg-[var(--gva-active-bg)] px-4 py-3 text-sm text-[var(--gva-link)]"
           >
             <div class="mb-2 flex items-center gap-2">
               <el-icon class="animate-spin"><RefreshRight /></el-icon>
@@ -473,13 +473,13 @@
             <pre
               v-if="streamingPreviewText"
               ref="streamingPreviewRef"
-              class="mt-2 max-h-[200px] overflow-auto whitespace-pre-wrap rounded bg-slate-950 p-3 text-xs leading-5 text-slate-100"
+              class="mt-2 max-h-[200px] overflow-auto whitespace-pre-wrap rounded-[var(--gva-radius)] bg-[var(--gva-canvas)] p-3 text-xs leading-5 text-[var(--gva-text-muted)]"
             >{{ streamingPreviewText }}</pre>
-            <div v-else class="text-xs text-sky-500">等待模型响应...</div>
+            <div v-else class="text-xs text-[var(--gva-link)]">等待模型响应...</div>
           </div>
-          <div class="rounded border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-900">
+          <div class="rounded-[var(--gva-radius)] border border-[var(--gva-border)] bg-[var(--gva-fill-hover)] p-4">
             <div class="mb-3 flex items-center justify-between">
-              <h3 class="text-sm font-semibold text-slate-800 dark:text-slate-200">会话记录</h3>
+              <h3 class="text-sm font-semibold text-[var(--gva-text)]">会话记录</h3>
               <el-tag effect="plain"
                 >{{ currentSession.messages.length }} 条</el-tag
               >
@@ -495,10 +495,10 @@
                 class="rounded px-4 py-3"
                 :class="
                   item.role === 'user'
-                    ? 'bg-sky-600 text-white dark:bg-sky-700'
+                    ? 'bg-[var(--gva-accent)] text-[var(--gva-on-accent)]'
                     : item.isSelected
-                    ? 'border border-sky-300 bg-sky-50 text-slate-700 dark:border-sky-600 dark:bg-sky-900/30 dark:text-slate-300'
-                    : 'border border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                    ? 'border border-[var(--gva-accent)] bg-[var(--gva-active-bg)] text-[var(--gva-text-secondary)]'
+                    : 'border border-[var(--gva-border)] bg-[var(--gva-surface)] text-[var(--gva-text-secondary)]'
                 "
               >
                 <div class="mb-2 flex items-start justify-between gap-3">
@@ -506,7 +506,7 @@
                     <div
                       class="text-xs font-semibold uppercase tracking-[0.2em]"
                       :class="
-                        item.role === 'user' ? 'text-sky-100 dark:text-sky-300' : 'text-slate-400 dark:text-slate-500'
+                        item.role === 'user' ? 'text-[var(--gva-on-accent)]' : 'text-[var(--gva-text-muted)]'
                       "
                     >
                       {{ item.role === 'user' ? 'User' : 'Assistant' }}
@@ -516,8 +516,8 @@
                       class="mt-1 text-[11px]"
                       :class="
                         item.role === 'user'
-                          ? 'text-sky-100/80 dark:text-sky-300/80'
-                          : 'text-slate-400 dark:text-slate-500'
+                          ? 'text-[var(--gva-on-accent)]'
+                          : 'text-[var(--gva-text-muted)]'
                       "
                     >
                       {{ formatTime(item.createdAt) }}
@@ -547,18 +547,18 @@
                 <div v-else class="space-y-3">
                   <template v-if="item.isStreaming">
                     <div
-                      class="rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs leading-5 text-sky-700 dark:border-sky-600 dark:bg-sky-900/30 dark:text-sky-400"
+                      class="rounded-xl border border-[var(--gva-accent)] bg-[var(--gva-active-bg)] px-3 py-2 text-xs leading-5 text-[var(--gva-link)]"
                     >
                       正在流式返回，当前内容实时展开中...
                     </div>
                     <pre
-                      class="overflow-auto whitespace-pre-wrap rounded bg-slate-950 p-4 text-xs leading-6 text-slate-100"
+                      class="overflow-auto whitespace-pre-wrap rounded-[var(--gva-radius)] bg-[var(--gva-canvas)] p-4 text-xs leading-6 text-[var(--gva-text-muted)]"
                       >{{ item.content || '...' }}</pre
                     >
                   </template>
                   <template v-else>
                   <div
-                    class="rounded-xl border border-dashed border-slate-200 bg-white px-3 py-2 text-xs leading-5 text-slate-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-400"
+                    class="rounded-xl border border-dashed border-[var(--gva-border)] bg-[var(--gva-surface)] px-3 py-2 text-xs leading-5 text-[var(--gva-text-muted)]"
                   >
                     {{
                       item.display.preview ||
@@ -587,10 +587,10 @@
             <el-empty v-else description="当前会话还没有消息。" />
           </div>
 
-          <div class="rounded border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-800">
+          <div class="rounded-[var(--gva-radius)] border border-[var(--gva-border)] bg-[var(--gva-surface)] p-4">
             <div class="mb-3 flex items-center justify-between">
-              <h3 class="text-sm font-semibold text-slate-800 dark:text-slate-200">继续追问</h3>
-              <span class="text-xs text-slate-400 dark:text-slate-500">{{
+              <h3 class="text-sm font-semibold text-[var(--gva-text)]">继续追问</h3>
+              <span class="text-xs text-[var(--gva-text-muted)]">{{
                 currentSession.conversationId
                   ? '会自动续用当前 conversation_id'
                   : '若已回滚，将基于当前节点结果重新开启会话'
@@ -622,14 +622,14 @@
 
           <template v-if="activeTab === 'analysis'">
             <template v-if="hasAnalysisResult">
-              <div class="rounded bg-slate-50 p-4 dark:bg-slate-900">
+              <div class="rounded-[var(--gva-radius)] bg-[var(--gva-fill-hover)] p-4">
                 <p
-                  class="text-xs font-semibold uppercase tracking-[0.2em] text-sky-600 dark:text-sky-400"
+                  class="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--gva-link)]"
                 >
                   Summary
                 </p>
                 <p
-                  class="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700 dark:text-slate-300"
+                  class="mt-2 whitespace-pre-wrap text-sm leading-6 text-[var(--gva-text-secondary)]"
                 >
                   {{
                     analysisResult.summary || '未解析到摘要，将保留原始结果。'
@@ -685,7 +685,7 @@
                         :title="`${index + 1}. ${module.label || module.name || `模块 ${index + 1}`}`"
                       >
                         <div class="space-y-4">
-                          <p class="text-sm leading-6 text-slate-600 dark:text-slate-400">
+                          <p class="text-sm leading-6 text-[var(--gva-text-secondary)]">
                             {{ module.description || '暂无模块说明。' }}
                           </p>
                           <div
@@ -695,16 +695,16 @@
                             <div
                               v-for="field in module.fields"
                               :key="`${module.name}-${field.name}`"
-                              class="rounded-2xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-800"
+                              class="rounded-2xl border border-[var(--gva-border)] bg-[var(--gva-fill-hover)] p-3"
                             >
                               <div
                                 class="flex flex-wrap items-center justify-between gap-2"
                               >
                                 <div>
-                                  <p class="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                                  <p class="text-sm font-semibold text-[var(--gva-text)]">
                                     {{ field.label || field.name }}
                                   </p>
-                                  <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                                  <p class="mt-1 text-xs text-[var(--gva-text-muted)]">
                                     {{ field.name }}
                                   </p>
                                 </div>
@@ -712,7 +712,7 @@
                                   {{ field.type || 'string' }}
                                 </el-tag>
                               </div>
-                              <p class="mt-3 text-sm leading-6 text-slate-600 dark:text-slate-400">
+                              <p class="mt-3 text-sm leading-6 text-[var(--gva-text-secondary)]">
                                 {{ field.description || '暂无字段说明。' }}
                               </p>
                               <div class="mt-3 flex flex-wrap gap-2">
@@ -775,7 +775,7 @@
                               {{ moduleName }}
                             </el-tag>
                           </div>
-                          <p class="text-sm leading-6 text-slate-600 dark:text-slate-400">
+                          <p class="text-sm leading-6 text-[var(--gva-text-secondary)]">
                             {{ page.description || '暂无页面说明。' }}
                           </p>
                           <div
@@ -785,14 +785,14 @@
                             <div
                               v-for="field in page.fields"
                               :key="`${page.name}-${field.name}`"
-                              class="rounded-2xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-800"
+                              class="rounded-2xl border border-[var(--gva-border)] bg-[var(--gva-fill-hover)] p-3"
                             >
                               <div class="flex flex-wrap items-center justify-between gap-2">
                                 <div>
-                                  <p class="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                                  <p class="text-sm font-semibold text-[var(--gva-text)]">
                                     {{ field.label || field.name }}
                                   </p>
-                                  <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                                  <p class="mt-1 text-xs text-[var(--gva-text-muted)]">
                                     {{ field.name }}
                                   </p>
                                 </div>
@@ -800,7 +800,7 @@
                                   {{ field.displayType || 'text' }}
                                 </el-tag>
                               </div>
-                              <p class="mt-3 text-sm leading-6 text-slate-600 dark:text-slate-400">
+                              <p class="mt-3 text-sm leading-6 text-[var(--gva-text-secondary)]">
                                 {{ field.description || '暂无页面字段说明。' }}
                               </p>
                               <div class="mt-3 flex flex-wrap gap-2">
@@ -826,21 +826,21 @@
                             </div>
                           </div>
                           <div v-if="page.interactions.length" class="space-y-2">
-                            <h4 class="text-sm font-semibold text-slate-800 dark:text-slate-200">页面交互</h4>
+                            <h4 class="text-sm font-semibold text-[var(--gva-text)]">页面交互</h4>
                             <div
                               v-for="item in page.interactions"
                               :key="`${page.name}-${item}`"
-                              class="rounded border border-slate-200 bg-white px-4 py-3 text-sm leading-6 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400"
+                              class="rounded-[var(--gva-radius)] border border-[var(--gva-border)] bg-[var(--gva-surface)] px-4 py-3 text-sm leading-6 text-[var(--gva-text-secondary)]"
                             >
                               {{ item }}
                             </div>
                           </div>
                           <div v-if="page.relations.length" class="space-y-2">
-                            <h4 class="text-sm font-semibold text-slate-800 dark:text-slate-200">字段映射关系</h4>
+                            <h4 class="text-sm font-semibold text-[var(--gva-text)]">字段映射关系</h4>
                             <div
                               v-for="item in page.relations"
                               :key="`${page.name}-${item}`"
-                              class="rounded border border-slate-200 bg-white px-4 py-3 text-sm leading-6 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400"
+                              class="rounded-[var(--gva-radius)] border border-[var(--gva-border)] bg-[var(--gva-surface)] px-4 py-3 text-sm leading-6 text-[var(--gva-text-secondary)]"
                             >
                               {{ item }}
                             </div>
@@ -858,7 +858,7 @@
                     <div
                       v-for="item in analysisResult.suggestions"
                       :key="item"
-                      class="rounded border border-slate-200 bg-white px-4 py-3 text-sm leading-6 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400"
+                      class="rounded-[var(--gva-radius)] border border-[var(--gva-border)] bg-[var(--gva-surface)] px-4 py-3 text-sm leading-6 text-[var(--gva-text-secondary)]"
                     >
                       {{ item }}
                     </div>
@@ -876,14 +876,14 @@
             <template
               v-if="workflowResult.steps.length || workflowResult.rawText"
             >
-              <div class="rounded bg-slate-50 p-4 dark:bg-slate-900">
+              <div class="rounded-[var(--gva-radius)] bg-[var(--gva-fill-hover)] p-4">
                 <p
-                  class="text-xs font-semibold uppercase tracking-[0.2em] text-sky-600 dark:text-sky-400"
+                  class="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--gva-link)]"
                 >
                   Workflow Summary
                 </p>
                 <p
-                  class="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700 dark:text-slate-300"
+                  class="mt-2 whitespace-pre-wrap text-sm leading-6 text-[var(--gva-text-secondary)]"
                 >
                   {{ workflowResult.summary || '已生成 Prompt 工作流。' }}
                 </p>
@@ -897,20 +897,20 @@
                 <div
                   v-for="(step, index) in workflowResult.steps"
                   :key="`${step.title}-${index}`"
-                  class="rounded border border-slate-200 bg-white p-4 shadow-sm shadow-slate-100 dark:border-slate-700 dark:bg-slate-800"
+                  class="rounded-[var(--gva-radius)] border border-[var(--gva-border)] bg-[var(--gva-surface)] p-4 shadow-sm"
                 >
                   <div class="flex flex-wrap items-start justify-between gap-3">
                     <div class="flex items-start gap-3">
                       <div
-                        class="flex h-9 w-9 items-center justify-center rounded-full bg-sky-600 text-sm font-semibold text-white"
+                        class="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--gva-accent)] text-sm font-semibold text-[var(--gva-on-accent)]"
                       >
                         {{ index + 1 }}
                       </div>
                       <div>
-                        <h3 class="text-base font-semibold text-slate-800 dark:text-slate-200">
+                        <h3 class="text-base font-semibold text-[var(--gva-text)]">
                           {{ step.title || `步骤 ${index + 1}` }}
                         </h3>
-                        <p class="mt-1 text-sm leading-6 text-slate-500 dark:text-slate-400">
+                        <p class="mt-1 text-sm leading-6 text-[var(--gva-text-muted)]">
                           {{ step.goal || '建议按顺序执行这一轮 Prompt。' }}
                         </p>
                       </div>
@@ -931,28 +931,28 @@
                       >
                     </div>
                   </div>
-                  <div class="mt-4 rounded bg-slate-950 p-4">
+                  <div class="mt-4 rounded-[var(--gva-radius)] bg-[var(--gva-canvas)] p-4">
                     <div
-                      class="mb-2 text-xs font-semibold uppercase tracking-[0.18em] text-slate-400"
+                      class="mb-2 text-xs font-semibold uppercase tracking-[0.18em] text-[var(--gva-text-muted)]"
                     >
                       Prompt
                     </div>
                     <pre
-                      class="max-h-[260px] overflow-auto whitespace-pre-wrap text-xs leading-6 text-slate-100"
+                      class="max-h-[260px] overflow-auto whitespace-pre-wrap text-xs leading-6 text-[var(--gva-text-muted)]"
                       >{{ step.prompt || '模型未返回该步骤 Prompt。' }}</pre
                     >
                   </div>
                   <div
                     v-if="step.expectedOutput"
-                    class="mt-4 rounded border border-dashed border-slate-300 bg-slate-50 p-4 dark:border-slate-600 dark:bg-slate-900"
+                    class="mt-4 rounded-[var(--gva-radius)] border border-dashed border-[var(--gva-border-strong)] bg-[var(--gva-fill-hover)] p-4"
                   >
                     <div
-                      class="mb-2 text-xs font-semibold uppercase tracking-[0.18em] text-slate-400 dark:text-slate-500"
+                      class="mb-2 text-xs font-semibold uppercase tracking-[0.18em] text-[var(--gva-text-muted)]"
                     >
                       Expected Output
                     </div>
                     <p
-                      class="whitespace-pre-wrap text-sm leading-6 text-slate-600 dark:text-slate-400"
+                      class="whitespace-pre-wrap text-sm leading-6 text-[var(--gva-text-secondary)]"
                     >
                       {{ step.expectedOutput }}
                     </p>
@@ -975,7 +975,7 @@
       destroy-on-close
     >
       <pre
-        class="h-full overflow-auto whitespace-pre-wrap rounded bg-slate-950 p-4 text-xs leading-6 text-slate-100"
+        class="h-full overflow-auto whitespace-pre-wrap rounded-[var(--gva-radius)] bg-[var(--gva-canvas)] p-4 text-xs leading-6 text-[var(--gva-text-muted)]"
       >{{ drawerContent }}</pre>
     </el-drawer>
   </div>
@@ -1013,8 +1013,8 @@ const TAB_MODE_MAP = {
   workflow: 'workflowPromptChat'
 }
 const FLOW_TYPE_LABEL_MAP = {
-  gva_codegen: 'GVA 代码生成',
-  gva_polish: 'GVA 功能完善',
+  gva_codegen: '致慧代码生成',
+  gva_polish: '致慧功能完善',
   mcp_assist: 'MCP 使用指导'
 }
 const defaultSettings = { extraPayload: '' }
@@ -2388,7 +2388,7 @@ const fillExample = () => {
   analysisForm.packageType = 'auto'
   analysisForm.businessScene = 'OA 内部后台'
   analysisForm.extraConstraints =
-    '需要附件字段；后续可能补充销假功能；优先生成适合 gin-vue-admin 自动代码的结构化方案。'
+    '需要附件字段；后续可能补充销假功能；优先生成适合致慧自动代码生成的结构化方案。'
   analysisForm.hasClientPage = true
   analysisForm.clientPageDescription =
     '需要一个员工端 H5 页面，用于提交请假申请、查看审批进度、上传附件和发起销假。'

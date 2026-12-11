@@ -4,7 +4,7 @@ const routes = [
   {
     path: '/auth/callback',
     name: 'IdentityCallback',
-    meta: { title: '统一登录' },
+    meta: { title: '统一登录', consoleTheme: false },
     component: () => import('@/view/login/identity-callback.vue')
   },
   {
@@ -14,11 +14,13 @@ const routes = [
   {
     path: '/init',
     name: 'Init',
+    meta: { consoleTheme: false },
     component: () => import('@/view/init/index.vue')
   },
   {
     path: '/login',
     name: 'Login',
+    meta: { consoleTheme: false },
     component: () => import('@/view/login/index.vue')
   },
   {

@@ -38,7 +38,7 @@
         </div>
 
         <!-- 工具栏 -->
-        <div class="mt-[20px] flex items-center p-[10px] bg-white rounded-lg shadow-[0_2px_12px_rgba(0,0,0,0.1)]">
+        <div class="mt-[20px] flex items-center p-[10px] gva-surface-panel">
           <el-button-group>
             <el-tooltip content="向左旋转">
               <el-button @click="rotate(-90)" :icon="RefreshLeft" />
@@ -59,9 +59,9 @@
 
       <!-- 右侧预览区 -->
       <div class="w-[340px]">
-        <div class="bg-white p-5 rounded-lg shadow-[0_2px_12px_rgba(0,0,0,0.1)]">
-          <div class="mb-[15px] text-gray-600">裁剪预览</div>
-          <div class="bg-white p-5 rounded-lg shadow-[0_2px_12px_rgba(0,0,0,0.1)]"
+        <div class="gva-surface-panel p-5">
+          <div class="mb-[15px] text-[var(--gva-text-secondary)]">裁剪预览</div>
+          <div class="gva-surface-panel p-5"
                :style="{'width': previews.w + 'px', 'height': previews.h + 'px'}"
           >
             <div class="w-full h-full relative overflow-hidden">

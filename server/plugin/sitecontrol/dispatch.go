@@ -23,7 +23,7 @@ type engineerIdentity struct {
 	Subject           string
 }
 
-// Company identity is independent of site assignments and the current GVA role.
+// Company identity is independent of site assignments and the current console role.
 func companyIdentities(db *gorm.DB) *gorm.DB {
 	return db.Table("identity_accounts AS account").
 		Joins("JOIN sys_users AS usr ON usr.id = account.admin_user_id AND usr.enable = ? AND usr.deleted_at IS NULL", 1).

@@ -81,7 +81,7 @@ def main():
         return '"' + str(value).replace('\\', '\\\\').replace('"', '\\"').replace('%', '%%') + '"'
     command = [cloudflared, 'tunnel', '--config', home / 'cloudflared.json', '--no-autoupdate',
                '--protocol', 'http2', 'run', args.tunnel_id]
-    unit.write_text('[Unit]\nDescription=Shared GVA Keycloak tunnel\nAfter=network-online.target\n'
+    unit.write_text('[Unit]\nDescription=Shared 致慧 Keycloak tunnel\nAfter=network-online.target\n'
                     '[Service]\nExecStart=' + ' '.join(map(quote, command))
                     + '\nRestart=on-failure\nRestartSec=2\n[Install]\nWantedBy=default.target\n')
     subprocess.run(['systemctl', '--user', 'daemon-reload'], check=True)

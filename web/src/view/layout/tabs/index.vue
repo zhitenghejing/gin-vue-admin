@@ -4,7 +4,6 @@
       v-model="activeValue"
       :closable="!(historys.length === 1 && $route.name === defaultRouter)"
       type="card"
-      class="bg-white text-slate-700 dark:text-slate-500 dark:bg-slate-900 pt-1"
       @contextmenu.prevent="openContextMenu($event)"
       @tab-click="changeTab"
       @tab-remove="removeTab"
@@ -19,22 +18,7 @@
         class="border-none"
       >
         <template #label>
-          <span
-            :tab="item"
-            :class="
-              activeValue === getFmtString(item)
-                ? 'text-active'
-                : 'text-gray-600 dark:text-slate-400 '
-            "
-            ><i
-              :class="
-                activeValue === getFmtString(item)
-                  ? 'text-active'
-                  : 'text-gray-600 dark:text-slate-400'
-              "
-            />
-            {{ fmtTitle(item.meta.title, item) }}</span
-          >
+          <span :tab="item">{{ fmtTitle(item.meta.title, item) }}</span>
         </template>
       </el-tab-pane>
     </el-tabs>
@@ -45,10 +29,10 @@
       :style="{ left: left + 'px', top: top + 'px' }"
       class="contextmenu"
     >
-      <li @click="closeAll">关闭所有</li>
-      <li @click="closeLeft">关闭左侧</li>
-      <li @click="closeRight">关闭右侧</li>
-      <li @click="closeOther">关闭其他</li>
+      <li><button type="button" @click="closeAll">关闭所有</button></li>
+      <li><button type="button" @click="closeLeft">关闭左侧</button></li>
+      <li><button type="button" @click="closeRight">关闭右侧</button></li>
+      <li><button type="button" @click="closeOther">关闭其他</button></li>
     </ul>
   </div>
 </template>
@@ -375,46 +359,70 @@
 
 <style lang="scss" scoped>
   .contextmenu {
-    @apply bg-white dark:bg-slate-900 w-28 m-0 py-2.5 px-0 border border-gray-200 text-sm shadow-md rounded absolute z-50 border-solid dark:border-slate-800;
+    position: fixed;
+    z-index: 50;
+    width: 110px;
+    margin: 0;
+    padding: 4px;
+    list-style: none;
+    border: 1px solid var(--gva-border);
+    border-radius: var(--gva-radius, 8px);
+    background: var(--gva-surface-raised);
+    box-shadow: var(--gva-shadow);
   }
 
-  .contextmenu li {
-    @apply text-slate-700 dark:text-slate-200 text-base list-none px-4 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-600 cursor-pointer;
-  }
+  .contextmenu button {
+    width: 100%;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: var(--gva-radius, 8px);
+    background: transparent;
+    color: var(--gva-text);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
 
-  $base-tag-item-height: 4rem;
+    &:hover {
+      background: var(--gva-fill-hover);
+    }
+  }
 
   .gva-tabs {
-    ::v-deep(.el-tabs--card > .el-tabs__header) {
-      border: none;
-    }
-    ::v-deep(.el-tabs__nav-scroll) {
-      padding: 4px 4px;
-    }
+    flex: 0 0 auto;
+    border-bottom: 1px solid var(--gva-border);
+    background: var(--gva-surface);
 
-    ::v-deep(.el-tabs__nav) {
+    :deep(.el-tabs__header) {
+      margin: 0 !important;
       border: 0;
     }
 
-    ::v-deep(.el-tabs__header) {
-      border-bottom: 0;
+    :deep(.el-tabs__nav-scroll) {
+      padding: 5px var(--gva-content-gap, 16px);
     }
-    ::v-deep(.el-tabs__item) {
-      box-sizing: border-box;
-      border: 1px solid var(--el-border-color-darker);
-      border-radius: 2px;
-      margin-right: 5px;
-      margin-left: 2px;
-      transition: padding 0.3s cubic-bezier(0.645, 0.045, 0.355, 1) !important;
-      height: 34px;
-      &.is-active {
-        border: 1px solid var(--el-color-primary);
+
+    :deep(.el-tabs__nav) {
+      display: flex;
+      gap: 4px;
+      border: 0;
+    }
+
+    :deep(.el-tabs__item) {
+      height: 30px;
+      padding-inline: 10px;
+      border: 0;
+      border-radius: var(--gva-radius, 8px);
+      color: var(--gva-text-secondary);
+      font-size: 13px;
+
+      &:hover:not(.is-active) {
+        background: var(--gva-fill-hover);
       }
-    }
-    ::v-deep(.el-tabs__item):first-child {
-      border: 1px solid var(--el-border-color-darker);
+
       &.is-active {
-        border: 1px solid var(--el-color-primary);
+        background: var(--gva-active-bg);
+        color: var(--gva-active-text);
+        font-weight: 600;
       }
     }
   }

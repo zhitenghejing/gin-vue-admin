@@ -7,6 +7,15 @@
   />
 </template>
 
+<script>
+  import { use } from 'echarts/core'
+  import { LineChart } from 'echarts/charts'
+  import { GridComponent, TooltipComponent } from 'echarts/components'
+  import { CanvasRenderer } from 'echarts/renderers'
+
+  use([CanvasRenderer, LineChart, GridComponent, TooltipComponent])
+</script>
+
 <script setup>
   import { ref, nextTick } from 'vue'
   import VCharts from 'vue-echarts'
