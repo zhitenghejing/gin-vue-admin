@@ -1,0 +1,232 @@
+.login-pf body.gva-console-login {
+    --gva-ink: #0d1b34;
+    --gva-muted: #50617c;
+    --gva-border: #cbd6e5;
+    --gva-primary: #1049e6;
+    --gva-focus: #285ee9;
+    --gva-error: #b42318;
+    --pf-v5-global--FontFamily--text: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+    --pf-v5-global--FontFamily--heading: var(--pf-v5-global--FontFamily--text);
+    color: var(--gva-ink);
+    background: #131e2f url("../img/ops-background.webp") center / cover no-repeat fixed;
+    min-height: 100vh;
+    height: auto;
+}
+
+.gva-console-login .pf-v5-c-login {
+    display: grid;
+    justify-items: center;
+    align-items: center;
+    min-height: 100vh;
+    min-height: 100svh;
+    padding: clamp(1rem, 4vh, 2.5rem) 1rem;
+}
+
+.gva-console-login .pf-v5-c-login__container {
+    display: block;
+    width: min(100%, 33.5rem);
+    min-width: 0;
+    max-width: none;
+    margin: 0;
+    padding: clamp(1.5rem, 4.2vw, 3.375rem);
+    background-color: #fff;
+    border: 1px solid #e1e7f0;
+    border-radius: 1.65rem;
+    box-shadow: 0 1.25rem 3rem rgba(5, 13, 30, 0.34);
+}
+
+.gva-console-login #kc-header {
+    display: block;
+    margin: 0 0 1.625rem;
+    padding: 0;
+    text-align: center;
+}
+
+.gva-console-login #kc-header-wrapper {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.625rem;
+    min-width: 0;
+    margin: 0;
+    color: var(--gva-ink) !important;
+    font-size: clamp(1rem, 3vw, 1.35rem);
+    font-weight: 750;
+    letter-spacing: -0.03em;
+    line-height: 1.25;
+    text-transform: none;
+}
+
+.gva-console-login #kc-header-wrapper::before {
+    width: 2.8rem;
+    height: 2.25rem;
+    flex: none;
+    content: "";
+    background: url("../img/zhiteng-mark.svg") center / contain no-repeat;
+}
+
+.gva-console-login .pf-v5-c-login__main {
+    min-width: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+.gva-console-login .pf-v5-c-login__main-header {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.625rem;
+    margin: 0 0 1.75rem;
+    padding: 0;
+    text-align: center;
+    border: 0;
+}
+
+.gva-console-login #kc-page-title {
+    margin: 0;
+    color: var(--gva-ink);
+    font-size: clamp(1.75rem, 4vw, 2.7rem);
+    font-weight: 780;
+    letter-spacing: -0.035em;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+}
+
+.gva-console-login .gva-login-subtitle {
+    margin: 0;
+    color: var(--gva-muted);
+    font-size: 1rem;
+    line-height: 1.5;
+}
+
+.gva-console-login .pf-v5-c-login__main-body,
+.gva-console-login .pf-v5-c-login__main-footer {
+    min-width: 0;
+    padding: 0;
+    overflow-wrap: anywhere;
+}
+
+.gva-console-login #kc-form-login {
+    --pf-v5-c-form--GridGap: 1.125rem;
+}
+
+.gva-console-login .pf-v5-c-form__label-text {
+    color: var(--gva-ink);
+    font-weight: 650;
+}
+
+.gva-console-login .pf-v5-c-form-control {
+    min-height: 3rem;
+    padding: 0;
+    border: 1px solid var(--gva-border);
+    border-radius: 0.7rem;
+    background: #fff;
+}
+
+.gva-console-login .pf-v5-c-form-control::after {
+    display: none;
+}
+
+.gva-console-login .pf-v5-c-form-control :is(input, select, textarea) {
+    min-height: 2.875rem;
+    padding-inline-start: 0.875rem;
+    color: var(--gva-ink);
+    background-color: transparent;
+}
+
+.gva-console-login .pf-v5-c-form-control :is(input, textarea)::placeholder {
+    color: var(--gva-muted);
+}
+
+.gva-console-login .pf-v5-c-form-control.pf-m-error {
+    border-color: var(--gva-error);
+}
+
+.gva-console-login .pf-v5-c-form-control:focus-within {
+    outline: 2px solid var(--gva-focus);
+    outline-offset: 2px;
+}
+
+.gva-console-login .pf-v5-c-input-group:has([data-password-toggle]) {
+    border: 1px solid var(--gva-border);
+    border-radius: 0.7rem;
+}
+
+.gva-console-login .pf-v5-c-input-group:has([data-password-toggle]) .pf-v5-c-form-control {
+    min-height: 2.875rem;
+    border: 0;
+    background: transparent;
+    outline: none;
+}
+
+.gva-console-login .pf-v5-c-input-group:has([data-password-toggle]):focus-within {
+    outline: 2px solid var(--gva-focus);
+    outline-offset: 2px;
+}
+
+.gva-console-login .pf-v5-c-input-group:has([data-password-toggle] .pf-m-error),
+.gva-console-login .pf-v5-c-input-group:has([data-password-toggle]):has(.pf-v5-c-form-control.pf-m-error) {
+    border-color: var(--gva-error);
+}
+
+.gva-console-login [data-password-toggle] {
+    min-width: 2.75rem;
+    min-height: 2.875rem;
+    color: var(--gva-muted);
+    border-radius: 0.6rem;
+    background: transparent;
+}
+
+.gva-console-login [data-password-toggle]::after {
+    display: none;
+}
+
+.gva-console-login [data-password-toggle]:focus-visible,
+.gva-console-login .pf-v5-c-button:focus-visible,
+.gva-console-login a:focus-visible {
+    outline: 2px solid var(--gva-focus);
+    outline-offset: 2px;
+}
+
+.gva-console-login #kc-form-login .pf-v5-c-form__helper-text:not(:has(span, a, input)) {
+    display: none;
+}
+
+.gva-console-login .pf-v5-c-button.pf-m-primary {
+    --pf-v5-c-button--m-primary--BackgroundColor: var(--gva-primary);
+    --pf-v5-c-button--m-primary--hover--BackgroundColor: #0b3dcb;
+    --pf-v5-c-button--m-primary--focus--BackgroundColor: #0b3dcb;
+    --pf-v5-c-button--m-primary--active--BackgroundColor: #092f9c;
+    --pf-v5-c-button--after--BorderRadius: 0.7rem;
+    min-height: 3rem;
+    border-radius: 0.7rem;
+    font-weight: 650;
+}
+
+.gva-console-login .gva-login-help {
+    display: none;
+}
+
+.gva-console-login[data-page-id="login-login"] .gva-login-help {
+    display: block;
+    margin: 1.5rem 0 0;
+    color: var(--gva-muted);
+    font-size: 0.875rem;
+    line-height: 1.5;
+    text-align: center;
+}
+
+.gva-console-login .gva-login-help a {
+    color: var(--gva-muted);
+    text-underline-offset: 0.16em;
+}
+
+@media (max-width: 32rem) {
+    .gva-console-login .pf-v5-c-login__container {
+        border-radius: 1.1rem;
+    }
+
+    .gva-console-login #kc-header {
+        margin-bottom: 1.125rem;
+    }
+}

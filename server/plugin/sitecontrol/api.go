@@ -26,14 +26,15 @@ type API struct {
 }
 
 type Overview struct {
-	Tenants       []Tenant             `json:"tenants"`
-	Sites         []Site               `json:"sites"`
-	People        []Person             `json:"people"`
-	Engineers     []EngineerCandidate  `json:"engineers"`
-	Assignments   []CustomerAssignment `json:"assignments"`
-	Grants        []Grant              `json:"grants"`
-	Invites       []Invitation         `json:"invites"`
-	WechatEnabled bool                 `json:"wechatEnabled"`
+	Tenants          []Tenant             `json:"tenants"`
+	Sites            []Site               `json:"sites"`
+	People           []Person             `json:"people"`
+	Engineers        []EngineerCandidate  `json:"engineers"`
+	Assignments      []CustomerAssignment `json:"assignments"`
+	Grants           []Grant              `json:"grants"`
+	Invites          []Invitation         `json:"invites"`
+	EmployeeOpenings []EmployeeOpening    `json:"employeeOpenings"`
+	WechatEnabled    bool                 `json:"wechatEnabled"`
 }
 
 func readJSON(c *gin.Context, dst any) error {
@@ -48,8 +49,21 @@ func errBrief(err error) string {
 	switch {
 	case errors.Is(err, ErrInvalid), errors.Is(err, ErrDenied), errors.Is(err, ErrConflict), errors.Is(err, ErrUnavailable), errors.Is(err, errVPNHubUnavailable),
 		errors.Is(err, errVPNTunnelAddress), errors.Is(err, errVPNAddressInUse),
-		errors.Is(err, errCustomerVPNConfigured), errors.Is(err, errCustomerVPNOnline):
+		errors.Is(err, errCustomerVPNConfigured), errors.Is(err, errCustomerVPNOnline),
+		errors.Is(err, errEmployeePassword), errors.Is(err, errEmployeeSiteUpgrade):
 		return err.Error()
+	case errors.Is(err, system.ErrCustomerIdentityConflict):
+		return system.ErrCustomerIdentityConflict.Error()
+	case errors.Is(err, system.ErrIdentityUsernameTaken):
+		return system.ErrIdentityUsernameTaken.Error()
+	case errors.Is(err, system.ErrCustomerProfileRejected):
+		return system.ErrCustomerProfileRejected.Error()
+	case errors.Is(err, system.ErrCustomerPasswordRejected):
+		return system.ErrCustomerPasswordRejected.Error()
+	case errors.Is(err, system.ErrIdentityUnavailable):
+		return system.ErrIdentityUnavailable.Error()
+	case errors.Is(err, system.ErrIdentityDenied):
+		return ErrDenied.Error()
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		return "找不到对应记录"
 	default:
@@ -94,13 +108,17 @@ func (a API) overview(c *gin.Context) {
 	}
 	data := Overview{
 		Tenants: []Tenant{}, Sites: []Site{}, People: []Person{}, Assignments: []CustomerAssignment{}, Engineers: engineers,
-		Grants: []Grant{}, Invites: []Invitation{}, WechatEnabled: strings.TrimSpace(os.Getenv("GVA_SITE_WECHAT_CONFIG")) != "",
+		Grants: []Grant{}, Invites: []Invitation{}, EmployeeOpenings: []EmployeeOpening{},
+		WechatEnabled: strings.TrimSpace(os.Getenv("GVA_SITE_WECHAT_CONFIG")) != "",
 	}
-	for _, collection := range []any{&data.Tenants, &data.Sites, &data.People, &data.Assignments, &data.Grants, &data.Invites} {
+	for _, collection := range []any{&data.Tenants, &data.Sites, &data.People, &data.Assignments, &data.Grants, &data.Invites, &data.EmployeeOpenings} {
 		if err := db.Find(collection).Error; err != nil {
 			writeResult(c, nil, err)
 			return
 		}
+	}
+	for i := range data.EmployeeOpenings {
+		data.EmployeeOpenings[i].NeedsPassword = data.EmployeeOpenings[i].Subject == ""
 	}
 	sites := make(map[string]Site, len(data.Sites))
 	now := time.Now()
@@ -155,6 +173,9 @@ func (a API) personStatus(c *gin.Context) {
 	if err != nil {
 		writeResult(c, nil, ErrUnavailable)
 		return
+	}
+	if person.PasswordResetPending {
+		state = "reset-pending"
 	}
 	roster, err := a.service.EmployeeRosterStatus(ctx, person)
 	writeResult(c, PersonStatus{Activation: state, Roster: roster}, err)
@@ -290,6 +311,67 @@ func (a API) invite(c *gin.Context) {
 	}
 	value, err := a.service.Invite(c.Request.Context(), actor.ID, input, runtime.InviteCustomer)
 	writeResult(c, value, err)
+}
+
+// openEmployee godoc
+// @Tags SiteControl
+// @Summary 为指定客户开户并设置首次登录临时密码
+// @Security ApiKeyAuth
+// @Param data body EmployeeOpeningInput true "客户人员及临时密码"
+// @Success 200 {object} response.Response{data=EmployeeOpening}
+// @Router /site-control/employee [post]
+func (a API) openEmployee(c *gin.Context) {
+	actor, err := a.actor(c, true)
+	var input EmployeeOpeningInput
+	if err == nil {
+		err = readJSON(c, &input)
+	}
+	if err != nil {
+		writeResult(c, nil, err)
+		return
+	}
+	runtime, err := (&system.IdentityService{}).Runtime()
+	if err != nil {
+		writeResult(c, nil, ErrUnavailable)
+		return
+	}
+	opening, err := a.service.OpenEmployee(c.Request.Context(), actor.ID, input, runtime)
+	if err != nil && opening.ID != "" {
+		c.Header("Cache-Control", "no-store")
+		detail := struct {
+			EmployeeOpening
+			UsernameConflict bool `json:"usernameConflict,omitempty"`
+		}{EmployeeOpening: opening, UsernameConflict: errors.Is(err, system.ErrIdentityUsernameTaken)}
+		response.FailWithDetailed(detail, errBrief(err), c)
+		return
+	}
+	writeResult(c, opening, err)
+}
+
+// resetEmployeePassword godoc
+// @Tags SiteControl
+// @Summary 为客户员工重置临时密码并撤销原会话
+// @Security ApiKeyAuth
+// @Param data body EmployeePasswordResetInput true "所属客户、人员及新临时密码"
+// @Success 200 {object} response.Response
+// @Router /site-control/employee/reset-password [post]
+func (a API) resetEmployeePassword(c *gin.Context) {
+	actor, err := a.actor(c, true)
+	var input EmployeePasswordResetInput
+	if err == nil {
+		err = readJSON(c, &input)
+	}
+	if err != nil {
+		writeResult(c, nil, err)
+		return
+	}
+	runtime, err := (&system.IdentityService{}).Runtime()
+	if err != nil {
+		writeResult(c, nil, ErrUnavailable)
+		return
+	}
+	err = a.service.ResetEmployeePassword(c.Request.Context(), actor.ID, input, runtime)
+	writeResult(c, nil, err)
 }
 
 // assignment godoc

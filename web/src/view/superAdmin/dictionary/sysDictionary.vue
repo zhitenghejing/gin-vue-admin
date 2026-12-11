@@ -6,7 +6,7 @@
     <el-splitter class="h-full">
       <el-splitter-panel size="300px" min="200px" max="800px" collapsible>
         <div
-          class="flex-none bg-white text-slate-700 dark:text-slate-400 dark:bg-slate-900 rounded p-4"
+          class="flex-none gva-surface-panel p-4"
         >
           <div class="flex justify-between items-center relative">
             <span class="text font-bold">字典列表</span>
@@ -65,19 +65,17 @@
             <div
               v-for="dictionary in dictionaryData"
               :key="dictionary.ID"
-              class="rounded flex justify-between items-center px-2 py-4 cursor-pointer mt-2 hover:bg-blue-50 dark:hover:bg-blue-900 bg-gray-50 dark:bg-gray-800 gap-4"
+              class="rounded flex justify-between items-center px-2 py-4 cursor-pointer mt-2 bg-[var(--gva-canvas)] hover:bg-[var(--gva-active-bg)] gap-4"
               :class="[
-                selectID === dictionary.ID
-                  ? 'text-active'
-                  : 'text-slate-700 dark:text-slate-50',
-                dictionary.parentID ? 'ml-4 border-l-2 border-blue-200' : ''
+                selectID === dictionary.ID ? 'dictionary-selected' : '',
+                dictionary.parentID ? 'ml-4 border-l-2 border-[var(--gva-border)]' : ''
               ]"
               @click="toDetail(dictionary)"
             >
               <div class="max-w-[160px] truncate">
                 <span
                   v-if="dictionary.parentID"
-                  class="text-xs text-gray-400 mr-1"
+                  class="text-xs text-[var(--gva-text-muted)] mr-1"
                   >└─</span
                 >
                 {{ dictionary.name }}
@@ -86,20 +84,20 @@
 
               <div class="min-w-[60px] flex items-center gap-2">
                 <el-icon
-                  class="!text-green-500"
+                  class="!text-[var(--gva-success)]"
                   @click.stop="exportDictionary(dictionary)"
                   title="导出字典"
                 >
                   <Download />
                 </el-icon>
                 <el-icon
-                  class="!text-blue-500"
+                  class="!text-[var(--gva-link)]"
                   @click.stop="updateSysDictionaryFunc(dictionary)"
                 >
                   <Edit />
                 </el-icon>
                 <el-icon
-                  class="!text-red-500"
+                  class="!text-[var(--gva-danger)]"
                   @click="deleteSysDictionaryFunc(dictionary)"
                 >
                   <Delete />
@@ -111,7 +109,7 @@
       </el-splitter-panel>
       <el-splitter-panel :min="200">
         <div
-          class="flex-1 bg-white text-slate-700 dark:text-slate-400 dark:bg-slate-900"
+          class="flex-1 text-[var(--gva-text)]"
         >
           <sysDictionaryDetail :sys-dictionary-i-d="selectID" />
         </div>

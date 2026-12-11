@@ -23,7 +23,10 @@ export const getCustomerVPN = () => service({ url: base + '/vpn/customers', meth
 export const saveSite = (data) => post('site', data)
 export const issueSiteVPNCode = (siteId) => post('vpn/code', { siteId })
 export const savePerson = (data) => post('person', data)
-export const inviteEmployee = (data) => post('invite', data)
+/** Start or resume a customer employee opening with the same request ID. */
+export const openCustomerEmployee = (data) => post('employee', data)
+/** Replace the employee's password with a Keycloak temporary credential. */
+export const resetCustomerEmployeePassword = (data) => post('employee/reset-password', data)
 /** Replace the active engineers for a customer using the roster loaded when editing. */
 export const saveAssignment = (data) => post('assignment', data)
 export const saveGrant = (data) => post('grant', data)

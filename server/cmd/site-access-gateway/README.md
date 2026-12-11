@@ -8,7 +8,7 @@
   "certificateFile": "/private/browser.crt",
   "keyFile": "/private/browser.key",
   "gateway": {
-    "siteId": "SITE_ID_FROM_GVA",
+    "siteId": "SITE_ID_FROM_CONTROL",
     "origin": "https://remote-site.example.org",
     "issuer": "https://identity.example.org/realms/ops",
     "clientId": "remote-web-site-id",
@@ -36,4 +36,4 @@
 
 `control` 指向校验客户端证书的中控机器入口。`nightingale` 通过 OpenVPN 指向客户受控入口，夜莺使用站点配置的 CA 验证客户端证书。中控与夜莺的访问凭证独立签发，轮换时更新对应的信任配置。`signingKey` 是 Web 渠道在该站点独用的至少 32 字节随机密钥，编码为无填充 base64url，配置到网关和对应夜莺实例。`rootCAFile` 留空时使用系统信任。测试 Keycloak 使用专用 CA 时可配置 `oidcRootCAFile`。
 
-公众接入层保持外部 Host 和 HTTPS，固定转发到实例的 TLS 网关。授权启动及 OIDC 回调含临时值，入口访问日志只记录路径，不记录查询字符串或 Cookie。远程入口对每次请求复核 GVA 授权，并每 10 秒从隧道内通过 mTLS 探测站点，将结果汇报中控。实例重启后工程师需要从 GVA 重新进入，浏览器会话只保存在该网关进程中。
+公众接入层保持外部 Host 和 HTTPS，固定转发到实例的 TLS 网关。授权启动及 OIDC 回调含临时值，入口访问日志只记录路径，不记录查询字符串或 Cookie。远程入口对每次请求复核致慧授权，并每 10 秒从隧道内通过 mTLS 探测站点，将结果汇报中控。实例重启后工程师需要从致慧重新进入，浏览器会话只保存在该网关进程中。

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/flipped-aurora/gin-vue-admin/server/global"
+	services "github.com/flipped-aurora/gin-vue-admin/server/service/system"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
@@ -83,4 +84,27 @@ func TestIdentityBrowserCookiesAreScopedToEachTransaction(t *testing.T) {
 	require.NotEmpty(t, identityBrowserCookieName(secondState))
 	require.NotEqual(t, identityBrowserCookieName(firstState), identityBrowserCookieName(secondState))
 	require.Empty(t, identityBrowserCookieName(firstState[:len(firstState)-1]+"\r"))
+}
+
+func TestIdentityServiceUnavailableOffersBrowserRetry(t *testing.T) {
+	previous := global.GVA_CONFIG.Identity
+	t.Cleanup(func() { global.GVA_CONFIG.Identity = previous })
+	global.GVA_CONFIG.Identity.Enabled = true
+	global.GVA_CONFIG.Identity.FrontendURL = "https://preview.example/#/login"
+	for _, tc := range []struct {
+		accept   string
+		status   int
+		location string
+	}{
+		{"text/html,application/xhtml+xml", http.StatusFound, "https://preview.example/#/auth/callback?failed=1&reason=unavailable"},
+		{"application/json", http.StatusServiceUnavailable, ""},
+	} {
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodGet, "/admin/auth/login", nil)
+		c.Request.Header.Set("Accept", tc.accept)
+		identityNavigationFailure(c, services.ErrIdentityUnavailable)
+		require.Equal(t, tc.status, recorder.Code)
+		require.Equal(t, tc.location, recorder.Header().Get("Location"))
+	}
 }

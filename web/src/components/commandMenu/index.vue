@@ -1,7 +1,7 @@
 <template>
   <el-dialog
     v-model="dialogVisible"
-    width="30%"
+    width="min(480px, calc(100vw - 24px))"
     class="overlay"
     :show-close="false"
   >
@@ -9,6 +9,7 @@
       <input
         v-model="searchInput"
         class="quick-input"
+        aria-label="搜索快捷操作"
         placeholder="请输入你需要快捷到达的功能"
       />
     </template>
@@ -17,14 +18,15 @@
       <div v-if="option.children.length" class="quick-title">
         {{ option.label }}
       </div>
-      <div
+      <button
         v-for="(item, key) in option.children"
         :key="index + '-' + key"
+        type="button"
         class="quick-item"
         @click="item.func"
       >
         {{ item.label }}
-      </div>
+      </button>
     </div>
 
     <template #footer>
@@ -37,7 +39,7 @@
 
 <script setup>
   import { reactive, ref, watch } from 'vue'
-  import { useRouter } from 'vue-router'
+  import { useRoute, useRouter } from 'vue-router'
   import { useRouterStore } from '@/pinia/modules/router'
   import { useAppStore, useUserStore } from '@/pinia'
   defineOptions({
@@ -47,7 +49,7 @@
   const userStore = useUserStore()
 
   const router = useRouter()
-  const route = useRouter()
+  const route = useRoute()
   const routerStore = useRouterStore()
   const dialogVisible = ref(false)
   const searchInput = ref('')
@@ -153,8 +155,8 @@
 </script>
 
 <style lang="scss">
-  .overlay {
-    border-radius: 4px;
+  .gva-console-theme .overlay {
+    border-radius: var(--gva-radius);
     .el-dialog__header {
       padding: 0 !important;
       margin-right: 0 !important;
@@ -168,27 +170,34 @@
       margin-top: 8px;
       font-size: 12px;
       font-weight: 600;
-      color: #666;
+      color: var(--gva-text-muted);
     }
     .quick-input {
-      @apply bg-gray-50 dark:bg-gray-800;
-      color: #666;
-      border-radius: 4px 4px 0 0;
+      background: var(--gva-surface-raised);
+      color: var(--gva-text);
+      border-radius: var(--gva-radius) var(--gva-radius) 0 0;
       border: none;
       padding: 12px 16px;
       box-sizing: border-box;
       width: 100%;
       font-size: 16px;
-      border-bottom: 1px solid #ddd;
+      border-bottom: 1px solid var(--gva-border);
     }
     .quick-item {
       font-size: 14px;
       padding: 8px;
       margin: 4px 0;
+      display: block;
+      width: 100%;
+      border: 0;
+      border-radius: var(--gva-radius);
+      color: var(--gva-text);
+      background: transparent;
+      text-align: start;
       &:hover {
-        @apply bg-gray-200 dark:bg-slate-500;
+        background: var(--gva-active-bg);
+        color: var(--gva-active-text);
         cursor: pointer;
-        border-radius: 4px;
       }
     }
   }

@@ -2,12 +2,13 @@
   <div class="h-full">
     <div
       v-if="mode === 'head'"
-      class="bg-white h-[calc(100%-4px)] text-slate-700 dark:text-slate-300 mx-2 dark:bg-slate-900 flex items-center w-[calc(100vw-600px)] overflow-auto"
+      class="gva-shell-horizontal"
     >
       <el-menu
         :default-active="routerStore.topActive"
         mode="horizontal"
-        class="!border-r-0 border-b-0 w-full flex gap-1 items-center box-border h-[calc(100%-1px)]"
+        class="gva-shell-menu"
+        popper-class="gva-shell-menu-popup"
         unique-opened
         @select="(index, _, ele) => selectMenuItem(index, _, ele, true)"
       >
@@ -23,18 +24,18 @@
     </div>
     <div
       v-if="mode === 'normal'"
-      class="relative h-full bg-white text-slate-700 dark:text-slate-300 dark:bg-slate-900 shadow dark:shadow-gray-700"
-      :class="isCollapse ? '' : '  px-2'"
+      class="gva-shell-side"
       :style="{
         width: layoutSideWidth + 'px'
       }"
     >
-      <el-scrollbar>
+      <el-scrollbar class="gva-shell-menu-scroll">
         <el-menu
           :collapse="isCollapse"
           :collapse-transition="false"
           :default-active="active"
-          class="!border-r-0 w-full"
+          class="gva-shell-menu"
+          popper-class="gva-shell-menu-popup"
           unique-opened
           @select="(index, _, ele) => selectMenuItem(index, _, ele, false)"
         >
@@ -47,9 +48,11 @@
           </template>
         </el-menu>
       </el-scrollbar>
-      <div
-        class="absolute bottom-8 right-2 w-8 h-8 bg-gray-50 dark:bg-slate-800 flex items-center justify-center rounded cursor-pointer"
-        :class="isCollapse ? 'right-0 left-0 mx-auto' : 'right-2'"
+      <button
+        type="button"
+        class="gva-shell-control gva-shell-collapse"
+        :aria-label="isCollapse ? '展开导航' : '折叠导航'"
+        :aria-expanded="!isCollapse"
         @click="toggleCollapse"
       >
         <el-icon v-if="!isCollapse">
@@ -58,7 +61,7 @@
         <el-icon v-else>
           <DArrowRight />
         </el-icon>
-      </div>
+      </button>
     </div>
   </div>
 </template>
@@ -136,7 +139,9 @@
         return;
       }
       const firstMenu = leftMenu.find((item) => !item.hidden && item.path.indexOf("http://") === -1 && item.path.indexOf("https://") === -1)
-      router.push({ name: firstMenu.name, query, params })
+      if (firstMenu) {
+        router.push({ name: firstMenu.name, query, params })
+      }
 
   }
 

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/flipped-aurora/gin-vue-admin/server/global"
 	model "github.com/flipped-aurora/gin-vue-admin/server/model/system"
@@ -43,27 +44,82 @@ func revokeManagedAdminAccess(tx *gorm.DB, actor, userID, accountID uint) error 
 	return nil
 }
 
+type ManagedAdminOptions struct {
+	FirstName        string
+	LastName         string
+	ConsoleAdmission bool
+}
+
+var ErrManagedAdminName = errors.New("请同时填写姓和名，每项最多 120 个字符")
+
+func checkLocalUsername(db *gorm.DB, username string) error {
+	// Compare in Go so legacy names have the same Unicode and whitespace rules
+	// on every supported application database.
+	rows, err := db.Model(&model.SysUser{}).Select("username").Where("username IS NOT NULL").Rows()
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var existing string
+		if err := rows.Scan(&existing); err != nil {
+			return err
+		}
+		if strings.ToLower(strings.TrimSpace(existing)) == username {
+			return ErrIdentityUsernameTaken
+		}
+	}
+	return rows.Err()
+}
+
 // CreateManagedAdmin creates the identity first. If local persistence fails, the
 // next attempt must explicitly bind the existing identity rather than merge it.
-func (r *identityRuntime) CreateManagedAdmin(ctx context.Context, u model.SysUser) (model.SysUser, error) {
+func (r *identityRuntime) CreateManagedAdmin(ctx context.Context, u model.SysUser, options ManagedAdminOptions) (model.SysUser, error) {
+	u.Username = strings.ToLower(strings.TrimSpace(u.Username))
 	if u.Username == "" || u.AuthorityId == 0 {
 		return u, errors.New("账号和角色不能为空")
 	}
 	if len(u.Password) < 8 {
 		return u, errors.New("初始密码至少需要 8 位，且须符合身份中心密码策略")
 	}
-	remote, err := r.directory.Create(ctx, directoryUser{Username: u.Username, Email: u.Email, FirstName: u.NickName, Enabled: u.Enable == 1, Credentials: []directoryCredential{{Type: "password", Value: u.Password, Temporary: true}}})
+	if options.ConsoleAdmission && !r.cfg.RequireCompanyAdmission {
+		return u, ErrIdentityDenied
+	}
+	first, last := strings.TrimSpace(options.FirstName), strings.TrimSpace(options.LastName)
+	localNickname := first != "" || last != ""
+	if localNickname {
+		if first == "" || last == "" || utf8.RuneCountInString(first) > 120 || utf8.RuneCountInString(last) > 120 {
+			return u, ErrManagedAdminName
+		}
+	} else {
+		first = u.NickName
+	}
+	db := r.db.WithContext(ctx)
+	if err := checkLocalUsername(db, u.Username); err != nil {
+		return u, err
+	}
+	remote, err := r.directory.Create(ctx, directoryUser{
+		Username: u.Username, Email: u.Email, FirstName: first, LastName: last, Enabled: u.Enable == 1,
+		Credentials: []directoryCredential{{Type: "password", Value: u.Password, Temporary: true}},
+	})
 	if err != nil {
 		return u, err
 	}
 	u.Password = utils.BcryptHash(secret())
 	u.UUID = uuid.New()
-	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&u).Error; err != nil {
 			return err
 		}
 		key := strconv.FormatUint(uint64(u.ID), 10)
-		return tx.Create(&model.IdentityAccount{Issuer: r.cfg.Issuer, Subject: remote.ID, AdminUserID: u.ID, AdminBindingKey: &key}).Error
+		account := model.IdentityAccount{Issuer: r.cfg.Issuer, Subject: remote.ID, AdminUserID: u.ID, AdminBindingKey: &key, LocalNickname: localNickname}
+		if err := tx.Create(&account).Error; err != nil {
+			return err
+		}
+		if options.ConsoleAdmission {
+			return tx.Create(&model.ConsoleAdmission{IdentityAccountID: account.ID, Active: true, UpdatedAt: time.Now()}).Error
+		}
+		return nil
 	})
 	if err != nil {
 		// Leave an unusable orphan rather than deleting a potentially linked identity.
@@ -117,7 +173,7 @@ func (r *identityRuntime) UpdateManagedAdmin(ctx context.Context, actor uint, u 
 		if err := tx.Model(&current).Updates(updates).Error; err != nil {
 			return err
 		}
-		setManagedAdminProfile(&remote, u.NickName, u.Email)
+		setManagedAdminProfile(&remote, u.NickName, u.Email, account.LocalNickname)
 		remote.Enabled = true
 		return r.directory.Update(ctx, remote)
 	})
@@ -204,7 +260,7 @@ func (r *identityRuntime) syncAdminDisable(ctx context.Context, account model.Id
 		return nil // The provider account no longer exists.
 	}
 	if !archive {
-		setManagedAdminProfile(&remote, user.NickName, user.Email)
+		setManagedAdminProfile(&remote, user.NickName, user.Email, account.LocalNickname)
 	}
 	remote.Enabled = false
 	if err := r.directory.Update(ctx, remote); err != nil {
@@ -213,8 +269,10 @@ func (r *identityRuntime) syncAdminDisable(ctx context.Context, account model.Id
 	return r.directory.EndSessions(ctx, account.Subject)
 }
 
-func setManagedAdminProfile(remote *directoryUser, name, email string) {
-	remote.FirstName = name
+func setManagedAdminProfile(remote *directoryUser, name, email string, localNickname bool) {
+	if !localNickname {
+		remote.FirstName = name
+	}
 	if remote.Email != email {
 		remote.EmailVerified = false
 	}
@@ -255,19 +313,23 @@ func (r *identityRuntime) Migrate(ctx context.Context) error {
 	return r.db.WithContext(ctx).AutoMigrate(&model.IdentityAccount{}, &model.ConsoleAdmission{}, &model.AuthSession{}, &model.AuthRefreshGrant{}, &model.OIDCLoginTransaction{}, &model.OIDCLogoutEvent{}, &model.IdentityRateBucket{})
 }
 
-func (r *identityRuntime) syncIdentityProfile(ctx context.Context, id uint, remote directoryUser) error {
+func (r *identityRuntime) syncIdentityProfile(ctx context.Context, account model.IdentityAccount, remote directoryUser) error {
+	id := account.AdminUserID
 	if id == 0 {
 		return ErrIdentityDenied
-	}
-	name := remote.FirstName
-	if name == "" {
-		name = remote.Username
 	}
 	enabled := 2
 	if remote.Enabled {
 		enabled = 1
 	}
-	updates := map[string]any{"nick_name": name, "email": remote.Email, "enable": enabled}
+	updates := map[string]any{"email": remote.Email, "enable": enabled}
+	if !account.LocalNickname {
+		name := remote.FirstName
+		if name == "" {
+			name = remote.Username
+		}
+		updates["nick_name"] = name
+	}
 	db := r.db.WithContext(ctx)
 	update := func(tx *gorm.DB) error {
 		pending := tx.Model(&model.IdentityAccount{}).Select("1").Where("admin_user_id = ? AND issuer = ? AND admin_disable_pending = ?", id, r.cfg.Issuer, true)

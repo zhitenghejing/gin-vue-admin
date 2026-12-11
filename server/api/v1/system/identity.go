@@ -54,16 +54,19 @@ func identityFailure(c *gin.Context, err error) {
 	c.JSON(http.StatusServiceUnavailable, response.Response{Code: response.ERROR, Data: nil, Msg: "统一身份服务暂不可用，请联系管理员"})
 }
 
-func identityCallbackFailure(c *gin.Context, err error) {
+func identityNavigationFailure(c *gin.Context, err error) {
 	cfg := global.GVA_CONFIG.Identity
-	if cfg.Enabled && errors.Is(err, services.ErrIdentityDenied) && c.NegotiateFormat(gin.MIMEJSON, gin.MIMEHTML) == gin.MIMEHTML {
+	if cfg.Enabled && c.NegotiateFormat(gin.MIMEJSON, gin.MIMEHTML) == gin.MIMEHTML {
 		if page, parseErr := url.Parse(cfg.FrontendURL); parseErr == nil && page.Host != "" && page.User == nil &&
 			(page.Scheme == "https" || page.Scheme == "http" && cfg.AllowsHTTPHost(page.Hostname())) {
-			route, _, _ := strings.Cut(page.Fragment, "?")
-			if route == "" {
-				route = "/auth/callback"
+			// The retry page waits for user input. The normal login route redirects immediately.
+			route := "/auth/callback?failed=1"
+			if !errors.Is(err, services.ErrIdentityDenied) && !errors.Is(err, services.ErrIdentityNotEnrolled) {
+				route += "&reason=unavailable"
 			}
-			page.Fragment, page.RawFragment = route+"?failed=1", ""
+			page.Fragment, page.RawFragment = route, ""
+			c.Header("Cache-Control", "no-store")
+			c.Header("Referrer-Policy", "no-referrer")
 			c.Redirect(http.StatusFound, page.String())
 			return
 		}
@@ -119,12 +122,12 @@ func (*IdentityApi) IdentityLogin(c *gin.Context) {
 	}
 	r, err := identityService.Runtime()
 	if err != nil {
-		identityFailure(c, err)
+		identityNavigationFailure(c, err)
 		return
 	}
 	target, state, browser, err := r.BeginLogin(c.Request.Context())
 	if err != nil {
-		identityFailure(c, err)
+		identityNavigationFailure(c, err)
 		return
 	}
 	identityCookie(c, identityBrowserCookieName(state), browser, 300)
@@ -147,19 +150,19 @@ func (*IdentityApi) IdentityCallback(c *gin.Context) {
 	state, code := c.Query("state"), c.Query("code")
 	name := identityBrowserCookieName(state)
 	if name == "" || code == "" || c.Query("error") != "" || c.Query("iss") != "" && c.Query("iss") != global.GVA_CONFIG.Identity.Issuer {
-		identityCallbackFailure(c, services.ErrIdentityDenied)
+		identityNavigationFailure(c, services.ErrIdentityDenied)
 		return
 	}
 	r, err := identityService.Runtime()
 	if err != nil {
-		identityFailure(c, err)
+		identityNavigationFailure(c, err)
 		return
 	}
 	browser, _ := c.Cookie(name)
 	identityCookie(c, name, "", -1)
 	login, err := r.CompleteLogin(c.Request.Context(), state, browser, code)
 	if err != nil {
-		identityCallbackFailure(c, err)
+		identityNavigationFailure(c, err)
 		return
 	}
 	identityCookie(c, identityRefreshCookie, login.RefreshToken, int((8 * time.Hour).Seconds()))
@@ -237,6 +240,28 @@ func (*IdentityApi) IdentityLogout(c *gin.Context) {
 		return
 	}
 	response.OkWithData(gin.H{"logoutUrl": target}, c)
+}
+
+// IdentitySwitchAccount redirects to the provider's explicit browser logout confirmation.
+// @Tags Identity
+// @Summary 退出当前统一登录会话后切换账号
+// @Success 302 {string} string "请求 Keycloak 确认退出，完成后返回固定登录入口"
+// @Failure 503 {object} response.Response
+// @Router /admin/auth/switch-account [get]
+func (*IdentityApi) IdentitySwitchAccount(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	c.Header("Referrer-Policy", "no-referrer")
+	r, err := identityService.Runtime()
+	if err != nil {
+		identityFailure(c, err)
+		return
+	}
+	target, err := r.SwitchAccountURL(c.Request.Context())
+	if err != nil {
+		identityFailure(c, err)
+		return
+	}
+	c.Redirect(http.StatusFound, target)
 }
 
 // IdentityBackchannel accepts only a signed OIDC logout token, not a platform login token.

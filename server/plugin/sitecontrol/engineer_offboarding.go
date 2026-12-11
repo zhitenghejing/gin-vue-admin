@@ -12,7 +12,7 @@ func init() {
 }
 
 // RevokeEngineerGrants removes site access after company account offboarding.
-// The caller locks the GVA user and commits the account change in the same transaction.
+// The caller locks the console user and commits the account change in the same transaction.
 func RevokeEngineerGrants(tx *gorm.DB, actor, adminUserID uint) error {
 	if !tx.Migrator().HasTable(&Person{}) {
 		return nil

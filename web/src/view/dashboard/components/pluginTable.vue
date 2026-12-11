@@ -1,10 +1,10 @@
 <template>
   <div>
-    <el-table :data="tableData" stripe style="width: 100%">
+    <el-table v-loading="loading" :data="tableData" :empty-text="unavailable ? '暂时无法获取插件列表' : '暂无数据'" stripe style="width: 100%">
       <el-table-column prop="name" label="插件标题" show-overflow-tooltip width="200">
         <template #default="{ row }">
           <a
-            class="text-black dark:text-white decoration-black/20 dark:decoration-white/20 hover:text-active"
+            class="dashboard-plugin-link"
             :href="`https://plugin.gin-vue-admin.com/details/${row.ID}`"
             target="_blank"
           >{{ row.name }}</a>
@@ -38,6 +38,8 @@
   import { ref } from 'vue'
 
   const tableData = ref([])
+  const loading = ref(false)
+  const unavailable = ref(false)
   const page = ref(1)
   const pageSize = ref(5)
   const total = ref(0)
@@ -51,15 +53,31 @@
     getTableData()
   }
 
-  const getTableData = async() => {
-    const res = await getShopPluginList({ page: page.value, pageSize: pageSize.value ,updatedAt: 1})
-    if (res.code === 0) {
-      tableData.value = res.data.list
-      total.value = res.data.total
+  const getTableData = async () => {
+    loading.value = true
+    unavailable.value = false
+    try {
+      const res = await getShopPluginList({ page: page.value, pageSize: pageSize.value, updatedAt: 1 })
+      if (res.code !== 0) {
+        unavailable.value = true
+        return
+      }
+      tableData.value = res.data.list || []
+      total.value = res.data.total || 0
+    } catch {
+      unavailable.value = true
+    } finally {
+      loading.value = false
     }
   }
 
   getTableData()
 </script>
 
-<style scoped lang="scss"></style>
+<style scoped>
+.dashboard-plugin-link {
+  color: var(--gva-link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+</style>

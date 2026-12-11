@@ -99,7 +99,7 @@
     <el-drawer v-model="exportDialogVisible" title="创建发版" direction="rtl" size="80%" :before-close="closeExportDialog"
       :show-close="false">
       <template #header>
-        <div class="flex justify-between items-center">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <span class="text-lg">创建发版</span>
           <div>
             <el-button @click="closeExportDialog">取消</el-button>
@@ -107,7 +107,7 @@
           </div>
         </div>
       </template>
-      <el-form :model="exportForm" label-width="100px">
+      <el-form :model="exportForm" label-position="top">
         <el-form-item label="版本名称" required>
           <el-input v-model="exportForm.versionName" placeholder="请输入版本名称" />
         </el-form-item>
@@ -118,7 +118,7 @@
           <el-input v-model="exportForm.description" type="textarea" placeholder="请输入版本描述" />
         </el-form-item>
         <el-form-item label="发版信息">
-          <div class="flex gap-3 w-full">
+          <div class="version-card-grid">
             <!-- 菜单选择 -->
             <div class="card-col card-vertical">
               <div class="card-header">
@@ -159,7 +159,7 @@
                       <span>{{ data.description }}</span>
                       <el-tooltip :content="data.path">
                         <span
-                          class="max-w-[240px] break-all overflow-ellipsis overflow-hidden text-gray-500 dark:text-gray-400">
+                          class="max-w-[240px] break-all overflow-ellipsis overflow-hidden text-[var(--gva-text-muted)]">
                           {{ data.path }}
                         </span>
                       </el-tooltip>
@@ -185,7 +185,7 @@
                     <div class="flex items-center justify-between w-full pr-1">
                       <span>{{ data.name || data.label }}</span>
                       <el-tooltip :content="data.desc || (data.value ? `值: ${data.value}` : '')">
-                        <span class="text-gray-500 dark:text-gray-400 text-xs ml-2">
+                        <span class="text-[var(--gva-text-muted)] text-xs ml-2">
                           {{ data.type || (data.value ? `值: ${data.value}` : '') }}
                         </span>
                       </el-tooltip>
@@ -203,7 +203,7 @@
     <el-drawer v-model="importDialogVisible" title="导入版本" direction="rtl" size="80%" :before-close="closeImportDialog"
       :show-close="false">
       <template #header>
-        <div class="flex justify-between items-center">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <span class="text-lg">导入版本</span>
           <div>
             <el-button @click="closeImportDialog">取消</el-button>
@@ -212,7 +212,7 @@
           </div>
         </div>
       </template>
-      <el-form label-width="100px">
+      <el-form label-position="top">
         <el-form-item label="上传文件">
           <el-upload ref="uploadRef" :auto-upload="false" :show-file-list="true" :limit="1" accept=".json"
             :on-change="handleFileChange" :on-remove="handleFileRemove" drag>
@@ -233,7 +233,7 @@
         </el-form-item>
         <el-form-item label="预览内容" v-if="importPreviewData">
           <div class="preview-wrap">
-            <div class="flex gap-3 w-full">
+            <div class="version-card-grid">
               <div class="card-col">
                 <div class="card-vertical">
                   <div class="card-header">
@@ -246,7 +246,7 @@
                       <template #default="{ data }">
                         <div class="flex-1 flex items-center justify-between text-sm pr-2">
                           <span>{{ data.meta?.title || data.title }}</span>
-                          <span class="text-gray-500 dark:text-gray-400 text-xs ml-2">{{ data.path }}</span>
+                          <span class="text-[var(--gva-text-muted)] text-xs ml-2">{{ data.path }}</span>
                         </div>
                       </template>
                     </el-tree>
@@ -265,7 +265,7 @@
                       <template #default="{ data }">
                         <div class="flex-1 flex items-center justify-between text-sm pr-2">
                           <span>{{ data.description }}</span>
-                          <span class="text-gray-500 dark:text-gray-400 text-xs ml-2">{{ data.path }} [{{ data.method
+                          <span class="text-[var(--gva-text-muted)] text-xs ml-2">{{ data.path }} [{{ data.method
                             }}]</span>
                         </div>
                       </template>
@@ -285,7 +285,7 @@
                       <template #default="{ data }">
                         <div class="flex-1 flex items-center justify-between text-sm pr-2">
                           <span>{{ data.name || data.label }}</span>
-                          <span class="text-gray-500 dark:text-gray-400 text-xs ml-2">
+                          <span class="text-[var(--gva-text-muted)] text-xs ml-2">
                             {{ data.type || (data.value ? `值: ${data.value}` : '') }}
                           </span>
                         </div>
@@ -949,9 +949,18 @@ const downloadJson = async (row) => {
 </script>
 
 <style scoped>
-/* 复用卡片样式（支持暗色） */
+.version-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 12px;
+  width: 100%;
+}
+
 .card-col {
-  @apply border border-gray-300 dark:border-gray-600 rounded overflow-hidden flex-1 bg-white dark:bg-gray-900;
+  @apply overflow-hidden min-w-0;
+  border: 1px solid var(--gva-border);
+  border-radius: var(--gva-radius);
+  background: var(--gva-surface);
 }
 
 .card-vertical {
@@ -959,23 +968,31 @@ const downloadJson = async (row) => {
 }
 
 .card-header {
-  @apply flex justify-between items-center px-4 py-3 bg-gray-50 dark:bg-gray-800 border-b border-gray-300 dark:border-gray-600;
+  @apply flex justify-between items-center px-4 py-3;
+  border-bottom: 1px solid var(--gva-border);
+  background: var(--gva-fill-hover);
 }
 
 .card-title {
-  @apply m-0 text-gray-800 dark:text-gray-200 text-base font-medium;
+  @apply m-0 text-base font-medium;
+  color: var(--gva-text);
 }
 
 .card-filter {
-  @apply px-4 py-3 border-b border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-800;
+  @apply px-4 py-3;
+  border-bottom: 1px solid var(--gva-border);
+  background: var(--gva-fill-hover);
 }
 
 .card-body {
-  @apply flex-1 p-2 min-h-[300px] max-h-[400px] overflow-y-auto;
+  @apply flex-1 p-2 min-h-[300px] max-h-[400px] overflow-auto;
 }
 
 .preview-wrap {
-  @apply flex flex-col flex-1 gap-4 border border-gray-300 dark:border-gray-600 rounded p-4 bg-gray-50 dark:bg-gray-900;
+  @apply w-full min-w-0 p-4;
+  border: 1px solid var(--gva-border);
+  border-radius: var(--gva-radius);
+  background: var(--gva-canvas);
 }
 
 /* Element Plus 树形组件样式优化 */

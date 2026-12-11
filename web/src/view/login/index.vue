@@ -1,5 +1,13 @@
 <template>
-  <div id="userLayout" class="w-full h-full relative">
+  <div
+    v-if="loginMode !== 'local'"
+    class="flex min-h-screen flex-col items-center justify-center gap-4"
+    role="status"
+  >
+    <p>{{ loginMode === 'unavailable' ? '暂时无法打开登录页，请重试' : '正在打开登录页…' }}</p>
+    <el-button v-if="loginMode === 'unavailable'" type="primary" @click="prepareLogin">重试</el-button>
+  </div>
+  <div v-else id="userLayout" class="w-full h-full relative">
     <div
       class="rounded-lg flex items-center justify-evenly w-full h-full md:w-screen md:h-screen md:bg-[#194bfb] bg-white"
     >
@@ -23,13 +31,7 @@
                 A management platform using Golang and Vue
               </p>
             </div>
-            <el-button
-              v-if="userStore.identityMode"
-              type="primary" size="large" class="w-full mb-6"
-              @click="startIdentityLogin"
-            >统一身份登录</el-button>
             <el-form
-              v-else
               ref="loginForm"
               :model="loginFormData"
               :rules="rules"
@@ -98,13 +100,7 @@
           </div>
         </div>
       </div>
-      <div class="hidden md:block w-1/2 h-full float-right bg-[#194bfb]">
-        <img
-          class="h-full"
-          src="@/assets/login_right_banner.jpg"
-          alt="banner"
-        />
-      </div>
+      <SignInBrandPanel />
     </div>
 
     <BottomInfo class="left-0 right-0 absolute bottom-3 mx-auto w-full z-20">
@@ -134,11 +130,12 @@
   import { captcha } from '@/api/user'
   import { checkDB } from '@/api/initdb'
   import BottomInfo from '@/components/bottomInfo/bottomInfo.vue'
-  import { reactive, ref } from 'vue'
+  import { onMounted, reactive, ref } from 'vue'
   import { ElMessage } from 'element-plus'
   import { useRouter } from 'vue-router'
   import { useUserStore } from '@/pinia/modules/user'
   import Logo from '@/components/logo/index.vue'
+  import SignInBrandPanel from '@/components/logo/sign-in-panel.vue'
   import { isDev } from '@/utils/env.js'
 
   defineOptions({
@@ -211,10 +208,39 @@
   })
 
   const userStore = useUserStore()
-  const startIdentityLogin = () => {
-    window.location.assign(identityLoginURL())
+  const loginMode = ref('loading')
+
+  const prepareLogin = async () => {
+    loginMode.value = 'loading'
+    try {
+      await userStore.InitializeIdentity()
+    } catch {
+      loginMode.value = 'unavailable'
+      return
+    }
+
+    if (!userStore.identityMode) {
+      loginMode.value = 'local'
+      loginVerify().catch(() => {})
+      return
+    }
+    if (!userStore.token) {
+      try {
+        window.location.replace(identityLoginURL())
+      } catch {
+        loginMode.value = 'unavailable'
+      }
+      return
+    }
+    try {
+      await userStore.CompleteIdentityLogin()
+    } catch {
+      await router.replace({ name: 'IdentityCallback', query: { failed: '1' } })
+    }
   }
-  if (!userStore.identityMode) loginVerify()
+
+  onMounted(prepareLogin)
+
   const login = async () => {
     return await userStore.LoginIn(loginFormData)
   }

@@ -8,49 +8,29 @@
     class="gva-theme-drawer"
   >
     <template #header>
-      <div class="flex items-center justify-between w-full px-6 py-4 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700">
-        <h2 class="text-xl font-semibold gva-theme-text-main gva-theme-font">系统配置</h2>
-        <el-button
-          type="primary"
-          size="small"
-          class="reset-btn"
-          :style="{ backgroundColor: config.primaryColor, borderColor: config.primaryColor }"
-          @click="resetConfig"
-        >
-          重置配置
-        </el-button>
+      <div class="gva-theme-drawer-header">
+        <h2>系统配置</h2>
+        <div class="flex items-center gap-2">
+          <el-button plain size="small" @click="resetConfig">重置配置</el-button>
+          <button type="button" class="gva-shell-control" aria-label="关闭系统配置" @click="drawer = false">
+            <el-icon><Close /></el-icon>
+          </button>
+        </div>
       </div>
     </template>
 
-    <div class="bg-white dark:bg-gray-900 px-6">
-      <div class="px-8 pt-4 pb-6">
-        <div class="flex justify-center">
-          <div class="inline-flex bg-gray-100 dark:bg-gray-800 rounded-xl p-1.5 border border-gray-200 dark:border-gray-700 shadow-sm">
-            <div
-              v-for="tab in tabs"
-              :key="tab.key"
-              class="px-4 py-2 text-base text-center cursor-pointer font-medium rounded-lg transition-all duration-150 ease-in-out min-w-[80px]"
-              :class="[
-                activeTab === tab.key
-                  ? 'text-white shadow-md transform -translate-y-0.5'
-                  : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700'
-              ]"
-              :style="activeTab === tab.key ? { backgroundColor: config.primaryColor } : {}"
-              @click="activeTab = tab.key"
-            >
-              {{ tab.label }}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="pb-8 h-full overflow-y-auto">
-        <div class="transition-all duration-300 ease-in-out">
+    <div class="gva-theme-drawer-content">
+      <el-tabs v-model="activeTab" class="gva-theme-drawer-tabs">
+        <el-tab-pane name="appearance" label="外观">
           <AppearanceSettings v-if="activeTab === 'appearance'" />
-          <LayoutSettings v-else-if="activeTab === 'layout'" />
-          <GeneralSettings v-else-if="activeTab === 'general'" />
-        </div>
-      </div>
+        </el-tab-pane>
+        <el-tab-pane name="layout" label="布局">
+          <LayoutSettings v-if="activeTab === 'layout'" />
+        </el-tab-pane>
+        <el-tab-pane name="general" label="通用">
+          <GeneralSettings v-if="activeTab === 'general'" />
+        </el-tab-pane>
+      </el-tabs>
     </div>
   </el-drawer>
 </template>
@@ -59,6 +39,7 @@
   import { ref, computed, watch } from 'vue'
   import { storeToRefs } from 'pinia'
   import { ElMessage } from 'element-plus'
+  import { Close } from '@element-plus/icons-vue'
   import { useAppStore } from '@/pinia'
   import { setSelfSetting } from '@/api/user'
   import AppearanceSettings from './modules/appearance/index.vue'
@@ -73,12 +54,6 @@
   const { config, device } = storeToRefs(appStore)
 
   const activeTab = ref('appearance')
-
-  const tabs = [
-    { key: 'appearance', label: '外观' },
-    { key: 'layout', label: '布局' },
-    { key: 'general', label: '通用' }
-  ]
 
   const width = computed(() => {
     return device.value === 'mobile' ? '100%' : '500px'
@@ -108,121 +83,155 @@
 
 <style lang="scss">
 .gva-theme-drawer {
-  .el-drawer {
-    @apply bg-white dark:bg-gray-900;
-  }
+  --el-drawer-bg-color: var(--gva-surface-raised);
 
   .el-drawer__header {
-    @apply p-0 border-0;
+    margin: 0;
+    padding: 0;
+    border-bottom: 1px solid var(--gva-border);
   }
 
   .el-drawer__body {
-    @apply p-0;
+    padding: 0;
   }
 }
 
-.gva-theme-font {
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+.gva-theme-drawer-header {
+  display: flex;
+  width: 100%;
+  min-height: var(--gva-header-height, 50px);
+  align-items: center;
+  justify-content: space-between;
+  padding-inline: var(--gva-content-gap, 16px);
+  color: var(--gva-text);
+
+  h2 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+  }
+}
+
+.gva-theme-drawer-content {
+  padding: 0 var(--gva-content-gap, 16px) var(--gva-content-gap, 16px);
+}
+
+.gva-theme-drawer-tabs {
+  > .el-tabs__header {
+    margin-block: 0 16px !important;
+  }
 }
 
 .gva-theme-card-bg {
-  @apply bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-4 shadow-sm;
+  padding: 12px;
+  border: 1px solid var(--gva-border);
+  border-radius: var(--gva-radius, 8px);
+  background: var(--gva-canvas);
 }
 
 .gva-theme-card-white {
-  @apply bg-white dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-lg p-5 hover:shadow-md transition-all duration-150 ease-in-out hover:-translate-y-0.5;
+  padding: 12px;
+  border: 1px solid var(--gva-border);
+  border-radius: var(--gva-radius, 8px);
+  background: var(--gva-surface);
 }
 
 .gva-theme-section-header {
-  @apply flex items-center justify-center mb-6;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
 }
 
 .gva-theme-section-title {
-  @apply px-6 text-lg font-semibold text-gray-700 dark:text-gray-300;
+  color: var(--gva-text);
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .gva-theme-divider {
-  @apply h-px bg-gray-200 dark:bg-gray-700 flex-1;
+  height: 1px;
+  flex: 1 1 auto;
+  background: var(--gva-border);
+}
+
+.gva-theme-divider:first-child {
+  display: none;
 }
 
 .gva-theme-text-main {
-  @apply text-gray-900 dark:text-white;
+  color: var(--gva-text);
 }
 
 .gva-theme-text-sub {
-  @apply text-gray-600 dark:text-gray-400;
-}
-
-.gva-theme-section-content {
-  animation: fadeInUp 0.3s ease;
+  color: var(--gva-text-secondary);
 }
 
 .gva-theme-setting-item {
-  @apply flex items-center justify-between py-4 gva-theme-font border-b border-gray-100 dark:border-gray-700 last:border-b-0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 10px;
+  border-bottom: 1px solid var(--gva-border);
+
+  &:last-child {
+    border-bottom: 0;
+  }
 }
 
 .gva-theme-setting-label {
-  @apply text-sm font-medium gva-theme-text-main;
+  color: var(--gva-text);
+  font-weight: 500;
 }
 
 .gva-theme-mode-selector {
-  @apply inline-flex bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-1 gap-1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--gva-border);
+  border-radius: var(--gva-radius, 8px);
+  background: var(--gva-canvas);
+}
+
+.gva-theme-mode-item,
+.gva-theme-layout-card,
+.gva-theme-color-option {
+  padding: 8px;
+  border: 1px solid var(--gva-border);
+  border-radius: var(--gva-radius, 8px);
+  background: var(--gva-surface);
+  color: var(--gva-text-secondary);
+  font: inherit;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--gva-fill-hover);
+    color: var(--gva-text);
+  }
+
+  &[aria-pressed='true'] {
+    border-color: var(--gva-accent);
+    background: var(--gva-active-bg);
+    color: var(--gva-active-text);
+  }
 }
 
 .gva-theme-mode-item {
-  @apply flex flex-col items-center justify-center px-3 py-2 rounded-md cursor-pointer transition-all duration-150 ease-in-out min-w-[64px];
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  gap: 6px;
+  border-color: transparent;
+  background: transparent;
 }
 
-.gva-theme-layout-card {
-  @apply bg-white dark:bg-gray-700 border-2 border-gray-200 dark:border-gray-600 rounded-xl p-3 cursor-pointer transition-all duration-150 ease-in-out hover:-translate-y-1 hover:shadow-xl;
-}
-
-@keyframes fadeInUp {
-  from {
-    opacity: 0;
-    transform: translateY(12px);
+@media (pointer: coarse) {
+  .gva-theme-mode-item,
+  .gva-theme-color-option {
+    min-height: 44px;
   }
-
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-/* Custom scrollbar for webkit browsers */
-.gva-theme-drawer ::-webkit-scrollbar {
-  width: 6px;
-}
-
-.gva-theme-drawer ::-webkit-scrollbar-track {
-  background: #f3f4f6;
-  border-radius: 3px;
-}
-
-.gva-theme-drawer ::-webkit-scrollbar-thumb {
-  background: #d1d5db;
-  border-radius: 3px;
-
-  &:hover {
-    background: #9ca3af;
-  }
-}
-
-.dark .gva-theme-drawer ::-webkit-scrollbar-track {
-  background: #1f2937;
-}
-
-.dark .gva-theme-drawer ::-webkit-scrollbar-thumb {
-  background: #4b5563;
-
-  &:hover {
-    background: #6b7280;
-  }
-}
-</style>
-
-<style lang="scss" scoped>
-.reset-btn {
-  @apply rounded-lg font-medium transition-all duration-150 ease-in-out hover:-translate-y-0.5 hover:brightness-90 hover:shadow-lg;
 }
 </style>

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the company OpenVPN configuration from the trusted GVA VPN registry."""
+"""Render the company OpenVPN configuration from the trusted 致慧 VPN registry."""
 
 import argparse
 import fcntl
@@ -36,12 +36,12 @@ def valid_site_id(value):
 def site_addresses(registry, subnet, server_ip):
     sites = registry.get('sites')
     if not isinstance(sites, dict):
-        raise ValueError('sites must map GVA site IDs to addresses')
+        raise ValueError('sites must map 致慧 site IDs to addresses')
     result = {}
     used = {subnet.network_address, subnet.broadcast_address, server_ip}
     for site_id, value in sites.items():
         if not valid_site_id(site_id) or not isinstance(value, str):
-            raise ValueError('each site must have its canonical GVA UUID and an IPv4 address')
+            raise ValueError('each site must have its canonical 致慧 UUID and an IPv4 address')
         ip = ipaddress.IPv4Address(value)
         if ip not in subnet or ip in used:
             raise ValueError(f'site {site_id} has a reserved, duplicate or out-of-subnet address')
@@ -144,7 +144,7 @@ def prepare(registry, subnet, bind, site_port, output, alert_port=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--config', required=True, type=Path, help='trusted GVA VPN registry JSON')
+    parser.add_argument('--config', required=True, type=Path, help='trusted 致慧 VPN registry JSON')
     parser.add_argument('--output', required=True, type=Path, help='dedicated private company hub directory')
     parser.add_argument('--subnet', required=True, type=ipaddress.IPv4Network, help='dedicated tunnel IPv4 subnet')
     parser.add_argument('--bind', default='0.0.0.0', type=ipaddress.IPv4Address, help='company host IPv4 bind address')

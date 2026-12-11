@@ -173,7 +173,7 @@
 
       <h4>
         新增路由
-        <span class="text-xs text-gray-500 mx-2 font-normal"
+        <span class="text-xs text-[var(--gva-text-muted)] mx-2 font-normal"
           >存在于当前路由中，但是不存在于api表</span
         >
         <el-button type="primary" size="small" @click="apiCompletion">
@@ -258,7 +258,7 @@
 
       <h4>
         已删除路由
-        <span class="text-xs text-gray-500 ml-2 font-normal"
+        <span class="text-xs text-[var(--gva-text-muted)] ml-2 font-normal"
           >已经不存在于当前项目的路由中，确定同步后会自动从apis表删除</span
         >
       </h4>
@@ -297,7 +297,7 @@
 
       <h4>
         忽略路由
-        <span class="text-xs text-gray-500 ml-2 font-normal"
+        <span class="text-xs text-[var(--gva-text-muted)] ml-2 font-normal"
           >忽略路由不参与api同步，常见为不需要进行鉴权行为的路由</span
         >
       </h4>

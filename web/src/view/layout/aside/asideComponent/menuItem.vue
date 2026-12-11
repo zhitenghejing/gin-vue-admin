@@ -12,7 +12,7 @@
       {{ isCollapse ? routerInfo.meta.title[0] : "" }}
     </template>
     <template #title>
-      {{ routerInfo.meta.title }}
+      <span class="gva-shell-menu-item-title" :title="routerInfo.meta.title">{{ routerInfo.meta.title }}</span>
     </template>
   </el-menu-item>
 </template>

@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+from customer_policy import bootstrap_profile
 
 parser=argparse.ArgumentParser()
 parser.add_argument('--host',default='127.0.0.1',help='Literal loopback or private LAN IP for local development')
@@ -32,6 +33,13 @@ else:
 realm = {
     'realm': 'gva-local', 'enabled': True, 'sslRequired': 'none',
     'registrationAllowed': False, 'resetPasswordAllowed': True,
+    'verifyEmail': False, 'registrationEmailAsUsername': False,
+    'components': {
+        'org.keycloak.userprofile.UserProfileProvider': [{
+            'name': 'declarative-user-profile', 'providerId': 'declarative-user-profile',
+            'config': {'kc.user.profile.config': [json.dumps(bootstrap_profile())]},
+        }],
+    },
     'accessTokenLifespan': 300, 'ssoSessionIdleTimeout': 1800,
     'ssoSessionMaxLifespan': 28800,
     'clients': [

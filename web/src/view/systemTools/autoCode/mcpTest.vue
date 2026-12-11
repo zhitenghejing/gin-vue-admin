@@ -39,40 +39,40 @@
 
       <div class="mb-3 flex flex-wrap items-center gap-2">
         <el-tag :type="statusTagType">{{ statusText }}</el-tag>
-        <span class="text-xs text-gray-500">{{ statusHint }}</span>
+        <span class="text-xs text-[var(--gva-text-muted)]">{{ statusHint }}</span>
       </div>
 
       <div
-        class="mb-3 rounded border border-dashed border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400"
+        class="mb-3 rounded-[var(--gva-radius)] border border-dashed border-[var(--gva-border)] bg-[var(--gva-fill-hover)] px-3 py-2 text-xs text-[var(--gva-text-muted)]"
       >
         <div>
           服务地址：
-          <span class="break-all font-mono text-gray-700 dark:text-slate-300">{{
+          <span class="break-all font-mono text-[var(--gva-text-secondary)]">{{
             mcpServiceStatus.baseURL
           }}</span>
         </div>
         <div class="mt-1">
           健康检查：
-          <span class="break-all font-mono text-gray-700 dark:text-slate-300">{{
+          <span class="break-all font-mono text-[var(--gva-text-secondary)]">{{
             mcpServiceStatus.healthURL
           }}</span>
         </div>
         <div v-if="mcpServiceStatus.startedAt" class="mt-1">
           启动时间：
-          <span class="font-mono text-gray-700 dark:text-slate-300">{{
+          <span class="font-mono text-[var(--gva-text-secondary)]">{{
             formatTime(mcpServiceStatus.startedAt)
           }}</span>
         </div>
         <div v-if="mcpServiceStatus.lastError" class="mt-1">
           最近错误：
-          <span class="break-all text-red-600 dark:text-red-400">{{
+          <span class="break-all text-[var(--gva-danger)]">{{
             mcpServiceStatus.lastError
           }}</span>
         </div>
       </div>
 
       <pre
-        class="font-mono whitespace-pre-wrap break-words rounded bg-gray-100 p-2.5 text-gray-700 dark:bg-slate-800 dark:text-slate-300"
+        class="font-mono whitespace-pre-wrap break-words rounded-[var(--gva-radius)] bg-[var(--gva-fill-hover)] p-2.5 text-[var(--gva-text-secondary)]"
       >{{ mcpServerConfig }}</pre>
     </el-card>
 
@@ -113,11 +113,11 @@
               tool.inputSchema.properties &&
               Object.keys(tool.inputSchema.properties).length > 0
             "
-            class="mt-1 max-h-[100px] overflow-y-auto rounded-b border-t border-gray-200 bg-gray-50 p-2 text-xs"
+            class="mt-1 max-h-[100px] overflow-y-auto rounded-b border-t border-[var(--gva-border)] bg-[var(--gva-fill-hover)] p-2 text-xs"
           >
-            <p class="my-2 flex items-center font-semibold text-gray-700">
+            <p class="my-2 flex items-center font-semibold text-[var(--gva-text-secondary)]">
               <span class="mr-1">参数列表</span>
-              <span class="text-xs text-gray-500"
+              <span class="text-xs text-[var(--gva-text-muted)]"
                 >({{ Object.keys(tool.inputSchema.properties).length }})</span
               >
             </p>
@@ -125,29 +125,29 @@
               <div
                 v-for="(propDetails, propName) in tool.inputSchema.properties"
                 :key="propName"
-                class="flex flex-col rounded border border-gray-100 bg-white p-1.5 transition-colors hover:border-gray-300"
+                class="flex flex-col rounded-[var(--gva-radius)] border border-[var(--gva-border)] bg-[var(--gva-surface)] p-1.5 transition-colors hover:border-[var(--gva-border-strong)]"
               >
                 <div class="flex items-center justify-between">
                   <div class="flex items-center">
-                    <span class="font-medium text-gray-800">{{ propName }}</span>
+                    <span class="font-medium text-[var(--gva-text)]">{{ propName }}</span>
                     <span
                       v-if="
                         tool.inputSchema.required &&
                         tool.inputSchema.required.includes(propName)
                       "
-                      class="ml-1 text-xs text-red-500"
+                      class="ml-1 text-xs text-[var(--gva-danger)]"
                     >
                       *
                     </span>
                   </div>
                   <span
-                    class="rounded bg-blue-100 px-1.5 py-0.5 text-xs text-blue-700"
+                    class="rounded-[var(--gva-radius)] bg-[var(--gva-active-bg)] px-1.5 py-0.5 text-xs text-[var(--gva-link)]"
                   >
                     {{ propDetails.type }}
                   </span>
                 </div>
                 <div
-                  class="mt-0.5 line-clamp-2 text-xs text-gray-500"
+                  class="mt-0.5 line-clamp-2 text-xs text-[var(--gva-text-muted)]"
                   :title="propDetails.description || '无描述'"
                 >
                   {{ propDetails.description || '无描述' }}
@@ -158,9 +158,9 @@
 
           <div
             v-else
-            class="mt-1 flex items-center justify-center rounded-b border-t border-gray-200 bg-gray-50 p-2 text-xs"
+            class="mt-1 flex items-center justify-center rounded-b border-t border-[var(--gva-border)] bg-[var(--gva-fill-hover)] p-2 text-xs"
           >
-            <span class="py-3 italic text-gray-500">无输入参数</span>
+            <span class="py-3 italic text-[var(--gva-text-muted)]">无输入参数</span>
           </div>
         </el-card>
       </el-col>
@@ -241,12 +241,12 @@
 
       <div
         v-if="apiDialogResponse"
-        class="mt-5 rounded border border-gray-200 bg-gray-50 p-[15px]"
+        class="mt-5 rounded-[var(--gva-radius)] border border-[var(--gva-border)] bg-[var(--gva-fill-hover)] p-[15px]"
       >
         <h4 class="mb-2.5 mt-0 text-base">API 返回结果:</h4>
         <div v-if="typeof apiDialogResponse === 'string'">
           <pre
-            class="overflow-y-auto whitespace-pre-wrap break-words rounded bg-gray-100 p-2.5"
+            class="overflow-y-auto whitespace-pre-wrap break-words rounded-[var(--gva-radius)] bg-[var(--gva-fill-hover)] p-2.5"
           >{{ apiDialogResponse }}</pre>
         </div>
         <div
@@ -263,12 +263,12 @@
           v-else-if="apiDialogResponse.type === 'text' && apiDialogResponse.content"
         >
           <pre
-            class="overflow-y-auto whitespace-pre-wrap break-words rounded bg-gray-100 p-2.5"
+            class="overflow-y-auto whitespace-pre-wrap break-words rounded-[var(--gva-radius)] bg-[var(--gva-fill-hover)] p-2.5"
           >{{ apiDialogResponse.content }}</pre>
         </div>
         <div v-else>
           <pre
-            class="overflow-y-auto whitespace-pre-wrap break-words rounded bg-gray-100 p-2.5"
+            class="overflow-y-auto whitespace-pre-wrap break-words rounded-[var(--gva-radius)] bg-[var(--gva-fill-hover)] p-2.5"
           >{{ JSON.stringify(apiDialogResponse, null, 2) }}</pre>
         </div>
       </div>

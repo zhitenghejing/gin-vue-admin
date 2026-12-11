@@ -142,7 +142,7 @@ def main():
     unit = Path.home() / '.config/systemd/user/gva-shared-auth-egress.service'
     def quote(value):
         return '"' + str(value).replace('\\', '\\\\').replace('"', '\\"').replace('%', '%%') + '"'
-    unit.write_text('[Unit]\nDescription=Scoped GVA preview HTTPS egress\n[Service]\nExecStart='
+    unit.write_text('[Unit]\nDescription=致慧预览 HTTPS 出站代理\n[Service]\nExecStart='
                     + ' '.join(map(quote, [sys.executable, '-B', destination, 'serve', '--home', home]))
                     + '\nRestart=on-failure\nRestartSec=2\n[Install]\nWantedBy=default.target\n')
     subprocess.run(['systemctl', '--user', 'daemon-reload'], check=True)

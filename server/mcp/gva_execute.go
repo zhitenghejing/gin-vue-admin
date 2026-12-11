@@ -19,7 +19,7 @@ func init() {
 	RegisterTool(&GVAExecutor{})
 }
 
-// GVAExecutor GVA代码生成器
+// GVAExecutor 致慧代码生成器。
 type GVAExecutor struct{}
 
 // ExecuteRequest 执行请求结构体
@@ -52,10 +52,10 @@ type ExecutionPlan struct {
 	DictionariesInfo        []*DictionaryGenerateRequest      `json:"dictionariesInfo,omitempty"`
 }
 
-// New 创建GVA代码生成执行器工具
+// New 创建致慧代码生成执行器工具。
 func (g *GVAExecutor) New() mcp.Tool {
 	return mcp.NewTool("gva_execute",
-		mcp.WithDescription(`**GVA代码生成执行器：直接执行代码生成，无需确认步骤**
+		mcp.WithDescription(`**致慧代码生成执行器：直接执行代码生成，无需确认步骤**
 
 **核心功能：**
 根据需求分析和当前的包信息判断是否调用，直接生成代码。支持批量创建多个模块、自动创建包、模块、字典等。
@@ -117,7 +117,7 @@ func (g *GVAExecutor) New() mcp.Tool {
 							"description":         map[string]interface{}{"type": "string", "description": "中文描述"},
 							"abbreviation":        map[string]interface{}{"type": "string", "description": "简称"},
 							"humpPackageName":     map[string]interface{}{"type": "string", "description": "文件名称（小驼峰），一般是结构体名的小驼峰示例:userInfo"},
-							"gvaModel":            map[string]interface{}{"type": "boolean", "description": "是否使用GVA模型（固定为true），自动包含ID、CreatedAt、UpdatedAt、DeletedAt字段"},
+							"gvaModel":            map[string]interface{}{"type": "boolean", "description": "是否使用致慧默认模型（固定为true），自动包含ID、CreatedAt、UpdatedAt、DeletedAt字段"},
 							"autoMigrate":         map[string]interface{}{"type": "boolean", "description": "是否自动迁移数据库"},
 							"autoCreateResource":  map[string]interface{}{"type": "boolean", "description": "是否创建资源（默认为false）"},
 							"autoCreateApiToSql":  map[string]interface{}{"type": "boolean", "description": "是否创建API（默认为true）"},

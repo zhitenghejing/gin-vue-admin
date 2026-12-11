@@ -1,11 +1,11 @@
-## GVA 邮件发送功能插件
+## 致慧邮件发送功能插件
 #### 开发者：GIN-VUE-ADMIN 官方
 
 ### 使用步骤
 
-#### 1. 前往GVA主程序下的initialize/router.go 在Routers 方法最末尾按照你需要的及安全模式添加本插件
+#### 1. 在致慧主程序的 `initialize/router.go` 中，按所需安全模式将本插件添加到 `Routers` 方法末尾
     例：
-    本插件可以采用gva的配置文件 也可以直接写死内容作为配置 建议为gva添加配置文件结构 然后将配置传入
+    本插件可读取致慧配置或使用直接传入的参数。建议在致慧配置中声明所需字段，再将对应的值传入。
 	PluginInit(PrivateGroup, email.CreateEmailPlug(
 		global.GVA_CONFIG.Email.To,
 		global.GVA_CONFIG.Email.From,

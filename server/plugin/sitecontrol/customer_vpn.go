@@ -193,7 +193,7 @@ func (s Service) deleteCustomer(ctx context.Context, cfg *vpnConfig, hub *vpnHub
 				return err
 			}
 		}
-		for _, record := range []any{&Grant{}, &CustomerAssignment{}, &Invitation{}, &Person{}, &vpnManagedSite{}, &Site{}} {
+		for _, record := range []any{&Grant{}, &CustomerAssignment{}, &Invitation{}, &EmployeeOpening{}, &Person{}, &vpnManagedSite{}, &Site{}} {
 			if err := tx.Where("tenant_id = ?", tenantID).Delete(record).Error; err != nil {
 				return err
 			}

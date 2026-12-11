@@ -961,7 +961,7 @@ definitions:
         example: true
         type: boolean
       gvaModel:
-        description: 是否使用gva默认Model
+        description: 是否使用致慧默认模型
         example: false
         type: boolean
       humpPackageName:
@@ -1496,81 +1496,6 @@ definitions:
       user:
         $ref: '#/definitions/system.SysUser'
     type: object
-  sitewechat.localAccountInput:
-    properties:
-      active:
-        type: boolean
-      localUsername:
-        type: string
-      personId:
-        type: string
-      tenantId:
-        type: string
-    type: object
-  sitewechat.localAccountView:
-    properties:
-      active:
-        type: boolean
-      localUsername:
-        type: string
-      personId:
-        type: string
-      roster:
-        type: string
-      tenantId:
-        type: string
-      username:
-        type: string
-    type: object
-  sitewechat.miniAuthOptions:
-    properties:
-      localPassword:
-        type: boolean
-      sso:
-        type: boolean
-    type: object
-  sitewechat.miniLoginResult:
-    properties:
-      authenticated:
-        type: boolean
-      bound:
-        type: boolean
-      expiresAt:
-        type: string
-      method:
-        type: string
-      token:
-        type: string
-      username:
-        type: string
-      wechatBound:
-        type: boolean
-    type: object
-  sitewechat.miniPasswordInput:
-    properties:
-      password:
-        type: string
-      username:
-        type: string
-    type: object
-  sitewechat.miniSSOExchangeInput:
-    properties:
-      code:
-        type: string
-      ticket:
-        type: string
-    type: object
-  sitewechat.miniSSOStartResult:
-    properties:
-      challenge:
-        type: string
-      expiresAt:
-        type: string
-      loginUrl:
-        type: string
-      ticket:
-        type: string
-    type: object
   system.Condition:
     properties:
       ID:
@@ -2062,6 +1987,8 @@ definitions:
     type: object
   sitecontrol.Ack:
     properties:
+      employeeSessionRevocation:
+        type: boolean
       failedPersonIds:
         items:
           type: string
@@ -2303,11 +2230,66 @@ definitions:
       tenantName:
         type: string
     type: object
+  sitecontrol.EmployeeOpeningInput:
+    properties:
+      email:
+        type: string
+      firstName:
+        type: string
+      id:
+        type: string
+      lastName:
+        type: string
+      password:
+        type: string
+      phone:
+        type: string
+      tenantId:
+        type: string
+      username:
+        type: string
+    type: object
+  sitecontrol.EmployeeOpening:
+    properties:
+      email:
+        type: string
+      firstName:
+        type: string
+      id:
+        type: string
+      lastName:
+        type: string
+      needsPassword:
+        type: boolean
+      phone:
+        type: string
+      recovered:
+        type: boolean
+      state:
+        type: string
+      tenantId:
+        type: string
+      username:
+        type: string
+    type: object
+  sitecontrol.EmployeePasswordResetInput:
+    properties:
+      password:
+        type: string
+      personId:
+        type: string
+      tenantId:
+        type: string
+    type: object
   sitecontrol.Overview:
     properties:
       assignments:
         items:
           $ref: '#/definitions/sitecontrol.CustomerAssignment'
+        type: array
+      employeeOpenings:
+        items:
+          $ref: '#/definitions/sitecontrol.EmployeeOpening'
         type: array
       engineers:
         items:
@@ -2352,6 +2334,8 @@ definitions:
         type: string
       name:
         type: string
+      passwordResetPending:
+        type: boolean
       subject:
         type: string
       tenantId:
@@ -2489,6 +2473,8 @@ definitions:
         type: string
       name:
         type: string
+      sessionVersion:
+        type: integer
       subject:
         type: string
     type: object
@@ -2497,6 +2483,92 @@ definitions:
       id:
         type: string
       name:
+        type: string
+    type: object
+  sitecontrol.alertHandling:
+    properties:
+      followUp:
+        type: string
+      handling:
+        type: string
+      id:
+        type: string
+      rootCause:
+        type: string
+    type: object
+  sitecontrol.alertIngestError:
+    properties:
+      error:
+        type: string
+    type: object
+  sitecontrol.alertMessage:
+    properties:
+      customerName:
+        type: string
+      details:
+        type: string
+      deviceIdent:
+        type: string
+      deviceName:
+        type: string
+      deviceType:
+        type: string
+      followUp:
+        type: string
+      handledAt:
+        type: string
+      handlerName:
+        type: string
+      handling:
+        type: string
+      id:
+        type: string
+      incidentId:
+        type: string
+      readAt:
+        type: string
+      recoveredAt:
+        type: integer
+      rootCause:
+        type: string
+      ruleName:
+        type: string
+      severity:
+        type: integer
+      siteId:
+        type: string
+      summary:
+        type: string
+      tenantId:
+        type: string
+      triggerValue:
+        type: string
+      triggeredAt:
+        type: integer
+    type: object
+  sitecontrol.alertPage:
+    properties:
+      list:
+        items:
+          $ref: '#/definitions/sitecontrol.alertMessage'
+        type: array
+      page:
+        type: integer
+      pageSize:
+        type: integer
+      total:
+        type: integer
+    type: object
+  sitecontrol.alertReadRequest:
+    properties:
+      ids:
+        items:
+          type: string
+        type: array
+    type: object
+  sitecontrol.alertTokenResult:
+    properties:
+      token:
         type: string
     type: object
   sitecontrol.healthInput:
@@ -2589,6 +2661,81 @@ definitions:
       code:
         type: string
     type: object
+  sitewechat.localAccountInput:
+    properties:
+      active:
+        type: boolean
+      localUsername:
+        type: string
+      personId:
+        type: string
+      tenantId:
+        type: string
+    type: object
+  sitewechat.localAccountView:
+    properties:
+      active:
+        type: boolean
+      localUsername:
+        type: string
+      personId:
+        type: string
+      roster:
+        type: string
+      tenantId:
+        type: string
+      username:
+        type: string
+    type: object
+  sitewechat.miniAuthOptions:
+    properties:
+      localPassword:
+        type: boolean
+      sso:
+        type: boolean
+    type: object
+  sitewechat.miniLoginResult:
+    properties:
+      authenticated:
+        type: boolean
+      bound:
+        type: boolean
+      expiresAt:
+        type: string
+      method:
+        type: string
+      token:
+        type: string
+      username:
+        type: string
+      wechatBound:
+        type: boolean
+    type: object
+  sitewechat.miniPasswordInput:
+    properties:
+      password:
+        type: string
+      username:
+        type: string
+    type: object
+  sitewechat.miniSSOExchangeInput:
+    properties:
+      code:
+        type: string
+      ticket:
+        type: string
+    type: object
+  sitewechat.miniSSOStartResult:
+    properties:
+      challenge:
+        type: string
+      expiresAt:
+        type: string
+      loginUrl:
+        type: string
+      ticket:
+        type: string
+    type: object
   sitewechat.mobileAlert:
     properties:
       id:
@@ -2599,92 +2746,6 @@ definitions:
         type: integer
       triggerTime:
         type: integer
-    type: object
-  sitecontrol.alertHandling:
-    properties:
-      followUp:
-        type: string
-      handling:
-        type: string
-      id:
-        type: string
-      rootCause:
-        type: string
-    type: object
-  sitecontrol.alertIngestError:
-    properties:
-      error:
-        type: string
-    type: object
-  sitecontrol.alertMessage:
-    properties:
-      customerName:
-        type: string
-      details:
-        type: string
-      deviceIdent:
-        type: string
-      deviceName:
-        type: string
-      deviceType:
-        type: string
-      followUp:
-        type: string
-      handledAt:
-        type: string
-      handlerName:
-        type: string
-      handling:
-        type: string
-      id:
-        type: string
-      incidentId:
-        type: string
-      readAt:
-        type: string
-      recoveredAt:
-        type: integer
-      rootCause:
-        type: string
-      ruleName:
-        type: string
-      severity:
-        type: integer
-      siteId:
-        type: string
-      summary:
-        type: string
-      tenantId:
-        type: string
-      triggerValue:
-        type: string
-      triggeredAt:
-        type: integer
-    type: object
-  sitecontrol.alertPage:
-    properties:
-      list:
-        items:
-          $ref: '#/definitions/sitecontrol.alertMessage'
-        type: array
-      page:
-        type: integer
-      pageSize:
-        type: integer
-      total:
-        type: integer
-    type: object
-  sitecontrol.alertReadRequest:
-    properties:
-      ids:
-        items:
-          type: string
-        type: array
-    type: object
-  sitecontrol.alertTokenResult:
-    properties:
-      token:
-        type: string
     type: object
   sitecontrol.nightingaleAlert:
     properties:
@@ -2800,7 +2861,7 @@ definitions:
 info:
   contact: {}
   description: 使用gin+vue进行极速开发的全栈开发基础平台
-  title: Gin-Vue-Admin Swagger API接口文档
+  title: 致慧云端 API 接口文档
   version: v2.7.9-beta
 paths:
   /admin/auth/backchannel-logout:
@@ -2958,6 +3019,20 @@ paths:
           description: Service Unavailable
           schema:
             $ref: '#/definitions/response.Response'
+  /admin/auth/switch-account:
+    get:
+      responses:
+        "302":
+          description: 请求 Keycloak 确认退出，完成后返回固定登录入口
+          schema:
+            type: string
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: 退出当前统一登录会话后切换账号
+      tags:
+      - Identity
   /user/bindIdentity:
     post:
       security:
@@ -6742,6 +6817,49 @@ paths:
       summary: 用站点同步证书获取本站名册和授权版本
       tags:
       - SiteControlMachine
+  /site-control/employee:
+    post:
+      parameters:
+      - description: 客户人员及临时密码
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.EmployeeOpeningInput'
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/sitecontrol.EmployeeOpening'
+              type: object
+      security:
+      - ApiKeyAuth: []
+      summary: 为指定客户开户并设置首次登录临时密码
+      tags:
+      - SiteControl
+  /site-control/employee/reset-password:
+    post:
+      parameters:
+      - description: 所属客户、人员及新临时密码
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.EmployeePasswordResetInput'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - ApiKeyAuth: []
+      summary: 为客户员工重置临时密码并撤销原会话
+      tags:
+      - SiteControl
   /site-control/alerts:
     get:
       parameters:

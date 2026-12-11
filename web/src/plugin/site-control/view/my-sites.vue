@@ -1,47 +1,50 @@
 <template>
-  <section class="gva-table-box">
-    <div class="gva-btn-list">
-      <h2>我的客户</h2>
+  <section class="site-control-page">
+    <header class="site-control-page-header">
+      <h1>我的客户</h1>
       <el-button :loading="loading" @click="load">刷新</el-button>
+    </header>
+    <div class="site-control-panel">
+      <el-table v-loading="loading" :data="sites" row-key="tenantId" empty-text="当前没有已派工的客户">
+        <el-table-column prop="tenantName" label="客户" min-width="140" />
+        <el-table-column label="站点" min-width="150">
+          <template #default="{ row }">{{ row.siteName || '尚未登记站点' }}</template>
+        </el-table-column>
+        <el-table-column label="站点健康" width="125">
+          <template #default="{ row }">
+            <el-tag v-if="row.siteId" :type="row.healthy ? 'success' : 'info'">{{ row.healthy ? '在线' : '暂不可用' }}</el-tag>
+            <span v-else>—</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="Web 授权" min-width="140">
+          <template #default="{ row }">
+            <el-tag :type="status(row.state).tone">{{ status(row.state).label }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="授权到期" min-width="180">
+          <template #default="{ row }">{{ new Date(row.endsAt).getTime() > 0 ? formatDate(row.endsAt) : '—' }}</template>
+        </el-table-column>
+        <el-table-column label="操作" min-width="165">
+          <template #default="{ row }">
+            <el-button
+              v-if="row.siteId && row.state === 'ready'"
+              link
+              type="primary"
+              :loading="opening === row.siteId"
+              :disabled="Boolean(opening) && opening !== row.siteId"
+              @click="enter(row.siteId)"
+            >进入夜莺</el-button>
+            <el-button v-else-if="row.state === 'no-site'" link disabled>进入夜莺</el-button>
+            <span v-else class="site-control-note">{{ status(row.state).action }}</span>
+          </template>
+        </el-table-column>
+      </el-table>
     </div>
-    <el-table v-loading="loading" :data="sites" row-key="tenantId" empty-text="当前没有已派工的客户">
-      <el-table-column prop="tenantName" label="客户" min-width="140" />
-      <el-table-column label="站点" min-width="150">
-        <template #default="{ row }">{{ row.siteName || '尚未登记站点' }}</template>
-      </el-table-column>
-      <el-table-column label="站点健康" width="125">
-        <template #default="{ row }">
-          <el-tag v-if="row.siteId" :type="row.healthy ? 'success' : 'info'">{{ row.healthy ? '在线' : '暂不可用' }}</el-tag>
-          <span v-else>—</span>
-        </template>
-      </el-table-column>
-      <el-table-column label="Web 授权" min-width="140">
-        <template #default="{ row }">
-          <el-tag :type="status(row.state).tone">{{ status(row.state).label }}</el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column label="授权到期" min-width="180">
-        <template #default="{ row }">{{ new Date(row.endsAt).getTime() > 0 ? formatDate(row.endsAt) : '—' }}</template>
-      </el-table-column>
-      <el-table-column label="操作" min-width="165">
-        <template #default="{ row }">
-          <el-button
-            v-if="row.siteId && row.state === 'ready'"
-            link
-            type="primary"
-            :loading="opening === row.siteId"
-            :disabled="Boolean(opening) && opening !== row.siteId"
-            @click="enter(row.siteId)"
-          >进入夜莺</el-button>
-          <el-button v-else-if="row.state === 'no-site'" link disabled>进入夜莺</el-button>
-          <span v-else>{{ status(row.state).action }}</span>
-        </template>
-      </el-table-column>
-    </el-table>
   </section>
 </template>
 
 <script setup>
+import './site-control.scss'
 import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { formatDate } from '@/utils/format'

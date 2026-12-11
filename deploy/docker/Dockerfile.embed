@@ -1,4 +1,5 @@
-FROM node:24.22.0-slim AS frontend
+ARG NODE_IMAGE=node:24.22.0-slim
+FROM ${NODE_IMAGE} AS frontend
 WORKDIR /app/web
 RUN corepack enable && corepack prepare pnpm@10.34.8 --activate
 COPY web/ ./
@@ -9,12 +10,14 @@ WORKDIR /app/server
 COPY server/ ./
 COPY --from=frontend /app/web/dist/ ./internal/webui/dist/
 RUN CGO_ENABLED=0 go build -tags embedweb -o /out/server .
+RUN CGO_ENABLED=0 go build -o /out/gva-identity ./cmd/identity
 
 FROM alpine:3.23
 ENV TZ=Asia/Shanghai
 RUN apk add --no-cache ca-certificates tzdata
 WORKDIR /app
 COPY --from=backend /out/server ./server
+COPY --from=backend /out/gva-identity ./gva-identity
 COPY server/resource/ ./resource/
 COPY server/config.docker.yaml ./config.docker.yaml
 EXPOSE 8888

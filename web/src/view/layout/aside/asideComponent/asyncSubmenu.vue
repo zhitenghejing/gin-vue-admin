@@ -3,12 +3,12 @@
     ref="subMenu"
     :index="routerInfo.name"
     :style="menuStyleVars"
-    class="gva-sub-menu dark:text-slate-300 relative"
+    class="gva-sub-menu"
   >
     <template #title>
       <div
         v-if="!isCollapse"
-        class="flex items-center"
+        class="gva-shell-menu-label"
         :style="{
           height: sideHeight
         }"
@@ -16,7 +16,7 @@
         <el-icon v-if="routerInfo.meta.icon">
           <component :is="routerInfo.meta.icon" />
         </el-icon>
-        <span>{{ routerInfo.meta.title }}</span>
+        <span :title="routerInfo.meta.title">{{ routerInfo.meta.title }}</span>
       </div>
       <template v-else>
         <el-icon v-if="routerInfo.meta.icon">

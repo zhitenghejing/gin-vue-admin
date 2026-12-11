@@ -10,7 +10,7 @@ import (
 	"github.com/mark3labs/mcp-go/mcp"
 )
 
-// GVAReviewer GVA代码审查工具
+// GVAReviewer 致慧代码审查工具。
 type GVAReviewer struct{}
 
 // init 注册工具
@@ -32,10 +32,10 @@ type ReviewResponse struct {
 	ReviewDetails    string `json:"reviewDetails"`    // 详细的审查结果
 }
 
-// New 创建GVA代码审查工具
+// New 创建致慧代码审查工具。
 func (g *GVAReviewer) New() mcp.Tool {
 	return mcp.NewTool("gva_review",
-		mcp.WithDescription(`**GVA代码审查工具 - 在gva_execute调用后使用**
+		mcp.WithDescription(`**致慧代码审查工具 - 在调用 gva_execute 后使用**
 
 **核心功能：**
 - 接收经过requirement_analyze处理的用户需求和gva_execute生成的文件列表
@@ -145,7 +145,7 @@ func (g *GVAReviewer) generateAdjustmentPrompt(userRequirement string, generated
 
 	prompt.WriteString("🔧 **代码调整指导 Prompt：**\n\n")
 	prompt.WriteString(fmt.Sprintf("**用户的原始需求为：** %s\n\n", userRequirement))
-	prompt.WriteString("**经过GVA生成后的文件有如下内容：**\n")
+	prompt.WriteString("**致慧生成的文件内容如下：**\n")
 	for _, file := range generatedFiles {
 		prompt.WriteString(fmt.Sprintf("- %s\n", file))
 	}
@@ -156,7 +156,7 @@ func (g *GVAReviewer) generateAdjustmentPrompt(userRequirement string, generated
 	prompt.WriteString("2. 完善模块间的关联关系，确保数据一致性\n")
 	prompt.WriteString("3. 实现所有必要的用户交互功能\n")
 	prompt.WriteString("4. 保持代码的完整性和可维护性\n")
-	prompt.WriteString("5. 遵循GVA框架的开发规范和最佳实践\n")
+	prompt.WriteString("5. 遵循本项目的开发规范和最佳实践\n")
 	prompt.WriteString("6. 确保前后端功能完整对接\n")
 	prompt.WriteString("7. 添加必要的错误处理和数据验证\n\n")
 	prompt.WriteString("8. 如果需要vue路由跳转，请使用 menu_lister获取完整路由表，并且路由跳转使用 router.push({\"name\":从menu_lister中获取的name})\n\n")

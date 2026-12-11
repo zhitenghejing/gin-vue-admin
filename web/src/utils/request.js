@@ -192,6 +192,8 @@ service.interceptors.response.use(
       closeLoading(error.config?.loadingOption)
     }
 
+    if (error.config?.quietError) return Promise.reject(error)
+
     if (!error.response) {
       resetLoading()
       emitter.emit('show-error', {
@@ -208,6 +210,8 @@ service.interceptors.response.use(
         config._identityRetry = true
         try {
           await userStore.RefreshIdentity()
+          config.headers.set('x-token', userStore.token, true)
+          config.headers.set('x-user-id', userStore.userInfo.ID, true)
           return service(config)
         } catch {
           await userStore.ClearStorage()

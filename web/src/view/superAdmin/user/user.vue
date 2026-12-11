@@ -104,6 +104,23 @@
             />
           </template>
         </el-table-column>
+        <el-table-column v-if="consoleAdmissionRequired" label="致慧登录准入" min-width="165">
+          <template #default="{ row }">
+            <el-tag :type="row.consoleAdmission ? 'success' : 'info'">
+              {{ row.consoleAdmission ? '已开通' : row.identityBound ? '未开通' : '未绑定身份' }}
+            </el-tag>
+            <el-button
+              v-if="canManageConsoleAdmission && row.identityBound && row.ID !== userStore.userInfo.ID"
+              type="primary"
+              link
+              :loading="admissionSavingId === row.ID"
+              :disabled="admissionSavingId !== null"
+              @click="changeConsoleAdmission(row)"
+            >
+              {{ row.consoleAdmission ? '撤销' : '开通' }}
+            </el-button>
+          </template>
+        </el-table-column>
 
         <el-table-column label="操作" :min-width="appStore.operateMinWith" fixed="right">
           <template #default="scope">
@@ -181,13 +198,15 @@
       v-model="addUserDialog"
       :size="appStore.drawerSize"
       :show-close="false"
+      :close-on-click-modal="!savingUser"
+      :close-on-press-escape="!savingUser"
     >
       <template #header>
         <div class="flex justify-between items-center">
           <span class="text-lg">用户</span>
           <div>
-            <el-button @click="closeAddUserDialog">取 消</el-button>
-            <el-button type="primary" @click="enterAddUserDialog"
+            <el-button :disabled="savingUser" @click="closeAddUserDialog">取 消</el-button>
+            <el-button type="primary" :loading="savingUser" @click="enterAddUserDialog"
               >确 定</el-button
             >
           </div>
@@ -198,18 +217,31 @@
         ref="userForm"
         :rules="rules"
         :model="userInfo"
+        :disabled="savingUser"
         label-width="80px"
       >
         <el-form-item
           v-if="dialogFlag === 'add'"
           label="用户名"
           prop="userName"
+          :error="usernameError"
         >
-          <el-input v-model="userInfo.userName" />
+          <el-input v-model="userInfo.userName" @input="usernameError = ''" />
         </el-form-item>
-        <el-form-item v-if="dialogFlag === 'add'" label="密码" prop="password">
-          <el-input v-model="userInfo.password" />
+        <el-form-item v-if="dialogFlag === 'add'" :label="userStore.identityMode ? '临时密码' : '密码'" prop="password">
+          <el-input v-model="userInfo.password" type="password" show-password autocomplete="new-password" />
         </el-form-item>
+        <template v-if="dialogFlag === 'add' && userStore.identityMode">
+          <el-form-item label="姓" prop="lastName">
+            <el-input v-model.trim="userInfo.lastName" maxlength="120" />
+          </el-form-item>
+          <el-form-item label="名" prop="firstName">
+            <el-input v-model.trim="userInfo.firstName" maxlength="120" />
+          </el-form-item>
+          <el-form-item v-if="canManageConsoleAdmission">
+            <el-checkbox v-model="userInfo.consoleAdmission">允许登录致慧</el-checkbox>
+          </el-form-item>
+        </template>
         <el-form-item label="昵称" prop="nickName">
           <el-input v-model="userInfo.nickName" />
         </el-form-item>
@@ -256,6 +288,7 @@
   import {
     getUserList,
     setUserAuthorities,
+    setConsoleAdmission,
     register,
     deleteUser
   } from '@/api/user'
@@ -279,6 +312,9 @@
 
   const appStore = useAppStore()
   const userStore = useUserStore()
+  const consoleAdmissionRequired = ref(false)
+  const canManageConsoleAdmission = ref(false)
+  const admissionSavingId = ref(null)
   const bindUserIdentity = async (row) => {
     try {
       const { value } = await ElMessageBox.prompt(
@@ -287,8 +323,34 @@
         { inputPlaceholder: 'Keycloak 用户 ID（subject）', inputValidator: (value) => Boolean(value?.trim()) || '请输入用户 ID' }
       )
       const res = await bindIdentity({ userId: row.ID, subject: value.trim() })
-      if (res.code === 0) ElMessage.success('身份绑定成功')
+      if (res.code === 0) {
+        ElMessage.success('身份绑定成功')
+        await getTableData()
+      }
     } catch { /* Cancel and request errors are handled by the shared request client. */ }
+  }
+
+  const changeConsoleAdmission = async (row) => {
+    if (admissionSavingId.value !== null) return
+    const active = !row.consoleAdmission
+    admissionSavingId.value = row.ID
+    try {
+      if (!active) {
+        await ElMessageBox.confirm(
+          `撤销 ${row.userName} 的 致慧登录准入将结束其当前 致慧会话，是否继续？`,
+          '撤销登录准入',
+          { type: 'warning', confirmButtonText: '撤销', cancelButtonText: '取消' }
+        )
+      }
+      const res = await setConsoleAdmission({ ID: row.ID, active })
+      if (res.code === 0) {
+        row.consoleAdmission = active
+        ElMessage.success(active ? '已开通 致慧登录准入' : '已撤销 致慧登录准入')
+      }
+    } catch { /* Cancel and request errors are handled by the shared request client. */ }
+    finally {
+      admissionSavingId.value = null
+    }
   }
 
   const searchInfo = ref({
@@ -372,6 +434,8 @@
     })
     if (table.code === 0) {
       tableData.value = table.data.list
+      consoleAdmissionRequired.value = Boolean(table.data.consoleAdmissionRequired)
+      canManageConsoleAdmission.value = Boolean(table.data.canManageConsoleAdmission)
       total.value = table.data.total
       page.value = table.data.page
       pageSize.value = table.data.pageSize
@@ -500,26 +564,36 @@
   }
 
   // 弹窗相关
-  const userInfo = ref({
+  const emptyUser = () => ({
     userName: '',
     password: '',
     nickName: '',
+    firstName: '',
+    lastName: '',
+    consoleAdmission: false,
+    phone: '',
+    email: '',
     headerImg: '',
     authorityId: '',
     authorityIds: [],
     enable: 1
   })
+  const userInfo = ref(emptyUser())
+  const usernameError = ref('')
+  const savingUser = ref(false)
 
   const rules = ref({
     userName: [
       { required: true, message: '请输入用户名', trigger: 'blur' },
-      { min: 5, message: '最低5位字符', trigger: 'blur' }
+      { min: 5, message: '最低5位字符', trigger: 'blur', transform: (value) => userStore.identityMode ? value?.trim() : value }
     ],
     password: [
       { required: true, message: '请输入用户密码', trigger: 'blur' },
       { min: userStore.identityMode ? 8 : 6, message: userStore.identityMode ? '最低8位字符' : '最低6位字符', trigger: 'blur' }
     ],
     nickName: [{ required: true, message: '请输入用户昵称', trigger: 'blur' }],
+    firstName: [{ required: true, message: '请输入名', trigger: 'blur' }],
+    lastName: [{ required: true, message: '请输入姓', trigger: 'blur' }],
     phone: [
       {
         pattern: /^1([38][0-9]|4[014-9]|[59][0-35-9]|6[2567]|7[0-8])\d{8}$/,
@@ -540,37 +614,41 @@
   })
   const userForm = ref(null)
   const enterAddUserDialog = async () => {
-    userInfo.value.authorityId = userInfo.value.authorityIds[0]
-    userForm.value.validate(async (valid) => {
-      if (valid) {
-        const req = {
-          ...userInfo.value
-        }
-        if (dialogFlag.value === 'add') {
-          const res = await register(req)
-          if (res.code === 0) {
-            ElMessage({ type: 'success', message: '创建成功' })
-            await getTableData()
-            closeAddUserDialog()
-          }
-        }
-        if (dialogFlag.value === 'edit') {
-          const res = await setUserInfo(req)
-          if (res.code === 0) {
-            ElMessage({ type: 'success', message: '编辑成功' })
-            await getTableData()
-            closeAddUserDialog()
-          }
-        }
+    if (savingUser.value || usernameError.value) return
+    savingUser.value = true
+    try {
+      userInfo.value.authorityId = userInfo.value.authorityIds[0]
+      if (!await userForm.value.validate().catch(() => false)) return
+
+      const creating = dialogFlag.value === 'add'
+      const { firstName, lastName, consoleAdmission, ...req } = userInfo.value
+      delete req.identityBound
+      if (creating && userStore.identityMode) {
+        req.userName = req.userName.trim().toLowerCase()
+        req.firstName = firstName
+        req.lastName = lastName
+        req.consoleAdmission = canManageConsoleAdmission.value && consoleAdmission
       }
-    })
+      const res = creating ? await register(req) : await setUserInfo(req)
+      if (creating && res.data?.usernameConflict === true) {
+        usernameError.value = '该用户名已被使用'
+      }
+      if (res.code === 0) {
+        ElMessage.success(creating ? '创建成功' : '编辑成功')
+        closeAddUserDialog()
+        await getTableData()
+      }
+    } catch { /* Request errors are handled by the shared request client. */ }
+    finally {
+      savingUser.value = false
+    }
   }
 
   const addUserDialog = ref(false)
   const closeAddUserDialog = () => {
-    userForm.value.resetFields()
-    userInfo.value.headerImg = ''
-    userInfo.value.authorityIds = []
+    userForm.value.clearValidate()
+    userInfo.value = emptyUser()
+    usernameError.value = ''
     addUserDialog.value = false
   }
 
@@ -578,6 +656,8 @@
 
   const addUser = () => {
     dialogFlag.value = 'add'
+    userInfo.value = emptyUser()
+    usernameError.value = ''
     addUserDialog.value = true
   }
 
@@ -608,6 +688,7 @@
 
   const openEdit = (row) => {
     dialogFlag.value = 'edit'
+    usernameError.value = ''
     userInfo.value = JSON.parse(JSON.stringify(row))
     addUserDialog.value = true
   }

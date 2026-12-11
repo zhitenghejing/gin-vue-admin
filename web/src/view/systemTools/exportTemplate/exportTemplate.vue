@@ -95,7 +95,7 @@
         </el-table-column>
         <el-table-column align="left" label="数据库" width="120">
           <template #default="scope">
-            <span>{{ scope.row.dbName || 'GVA库' }}</span>
+            <span>{{ scope.row.dbName || '致慧库' }}</span>
           </template>
         </el-table-column>
         <el-table-column
@@ -225,7 +225,7 @@
             >
               <div>
                 <span>{{ item.aliasName }}</span>
-                <span style="float: right; color: #8492a6; font-size: 13px">{{
+                <span class="float-right text-[13px] text-[var(--gva-text-muted)]">{{
                   item.dbName
                 }}</span>
               </div>
@@ -256,7 +256,7 @@
               v-model="prompt"
               :clearable="true"
               :rows="5"
-              placeholder="试试描述你要做的导出功能让AI帮你完成，在此之前请选择你需要导出的表所在的业务库，如不做选择，则默认使用gva库"
+              placeholder="试试描述你要做的导出功能让AI帮你完成，在此之前请选择你需要导出的表所在的业务库，如不做选择，则默认使用致慧库"
             />
             <el-button
               class="absolute bottom-2 right-2"
@@ -449,7 +449,7 @@
           <v-ace-editor
             v-model:value="webCode"
             lang="vue"
-            theme="github_dark"
+            :theme="appStore.isDark ? 'github_dark' : 'chrome'"
             class="w-full h-96"
             :options="{ showPrintMargin: false, fontSize: 14 }"
           />
@@ -472,7 +472,7 @@
                 </el-form-item>
 
                 <el-divider content-position="left">查询条件</el-divider>
-                <div v-if="previewConditions.length === 0" class="text-gray">该模板暂无条件</div>
+                <div v-if="previewConditions.length === 0" class="text-[var(--gva-text-muted)]">该模板暂无条件</div>
                 <template v-for="(cond, idx) in previewConditions" :key="idx">
                   <el-form-item :label="cond.column + ' ' + cond.operator">
                     <template v-if="cond.operator === 'BETWEEN'">
@@ -492,7 +492,7 @@
               <v-ace-editor
                 v-model:value="previewSQLCode"
                 lang="sql"
-                theme="github_dark"
+                :theme="appStore.isDark ? 'github_dark' : 'chrome'"
                 class="w-full h-96"
                 :options="aceOptions"
               />
@@ -519,6 +519,7 @@
   import { formatDate } from '@/utils/format'
   import { ElMessage, ElMessageBox } from 'element-plus'
   import { ref, reactive } from 'vue'
+  import { useAppStore } from '@/pinia'
   import WarningBar from '@/components/warningBar/warningBar.vue'
   import { getDB, getTable, getColumn, llmAuto } from '@/api/autoCode'
   import { getCode } from './code'
@@ -526,12 +527,14 @@
 
   import 'ace-builds/src-noconflict/mode-vue'
   import 'ace-builds/src-noconflict/theme-github_dark'
+  import 'ace-builds/src-noconflict/theme-chrome'
   import 'ace-builds/src-noconflict/mode-sql'
 
   defineOptions({
     name: 'ExportTemplate'
   })
 
+  const appStore = useAppStore()
   const templatePlaceholder = `模板信息格式：key标识数据库column列名称（在join模式下需要写为 table.column），value标识导出excel列名称，如key为数据库关键字或函数，请按照关键字的处理模式处理，当前以mysql为例，如下：
 {
   "table_column1":"第一列",

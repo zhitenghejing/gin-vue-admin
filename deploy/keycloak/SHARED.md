@@ -2,7 +2,7 @@
 
 共享认证入口为 <https://gva-auth.zhiteng.win>，issuer 为 `https://gva-auth.zhiteng.win/realms/gva-local`。管理台 <https://gva-auth.zhiteng.win/admin/> 使用 `bootstrap-admin`，平台既有测试管理员为 `dev-admin`。既有 `test_user01` 等用户保留在同一个 realm，密码以 Keycloak 当前设置为准。
 
-当前 identity worktree 的预览入口为 <https://gva-dev2.zhiteng.win>，LAN 网关为 `http://192.168.0.152:30411`。LAN 页面点击登录会先跳转到规范 HTTPS 平台入口，再创建浏览器事务 Cookie；OAuth 回调、刷新 Cookie 和退出返回也固定在该 HTTPS origin，避免跨 origin 丢失登录状态。地址没有预设到期时间，有效期取决于服务持续运行；以 `make preview-status` 的实际结果为准。另一 worktree 的 `gva-dev1` 和端口 30410 独立保留。
+当前 identity worktree 的预览入口为 <https://gva-dev2.zhiteng.win>，LAN 网关为 `http://192.168.0.152:30411`。启用统一身份后，访问致慧会自动启动登录。使用 LAN 地址的预览会先切换到配置的登录 origin，再创建浏览器事务 Cookie，OAuth 回调、刷新 Cookie 和退出返回都使用该 origin。地址有效期取决于服务持续运行，以 `make preview-status` 的实际结果为准。另一 worktree 的 `gva-dev1` 和端口 30410 独立保留。
 
 ## 生命周期与数据
 
@@ -42,6 +42,27 @@ systemctl --user status gva-shared-auth-tunnel.service
 ```
 
 迁移后旧的 18081 `/keycloak` issuer 已被替换。旧平台若继续运行，需更新其 Client、配置并通过 `--previous-issuer` 迁移身份；新 SQLite preview 直接使用共享 issuer。不要再启动旧本地 Keycloak Compose。
+
+## 客户员工直接开户
+
+新 Realm 默认关闭邮箱验证，邮箱为选填资料。客户员工使用临时密码，在首次登录时通过 Keycloak 改密。`gva_business_user_id` 由目录服务写入，用于核对同一开户申请的重试，普通用户无法更改此字段。
+
+既有共享 Realm 使用原数据卷，需显式检查和应用对应设置。准备目标 Realm 的短期管理员令牌，按私有权限存放在文件中。检查需要读取 Realm 和用户配置的权限，应用还需要管理这些配置的权限。
+
+```bash
+python3 -B deploy/keycloak/customer_policy.py --issuer "$KEYCLOAK_ISSUER" --token-file "$KEYCLOAK_ADMIN_TOKEN_FILE"
+python3 -B deploy/keycloak/customer_policy.py --issuer "$KEYCLOAK_ISSUER" --token-file "$KEYCLOAK_ADMIN_TOKEN_FILE" --apply
+```
+
+命令返回 `ready: true` 表示配置已符合要求。带 `--apply` 的命令关闭 `Verify email` 及默认邮箱必做操作，将用户资料中的邮箱改为选填，并配置开户申请标识的管理员权限。MFA 及其他认证流程沿用 Realm 当前配置。历史账号已显式挂载邮箱必做操作时，在管理台核对后按人处理。正式启用前，用未填邮箱的测试账号通过对应夜莺站点完成首次改密。
+
+<a id="gva-预览登录主题"></a>
+
+## 致慧预览登录主题
+
+将仓库内的 `deploy/keycloak/themes/gva-console` 安装到 Keycloak 的 `/opt/keycloak/themes/gva-console`。运行中的预览容器可复制主题目录。重新创建容器时应从受控的主机目录只读挂载主题，或在启用该预览前重新安装。
+
+在 Keycloak 中打开致慧预览专属客户端的「登录设置」，将 Login theme 设为 `gva-console`。管理 API 对应的客户端属性为 `login_theme`，清空后恢复 Realm 默认主题。共享 Realm 和客户夜莺客户端沿用各自已配置的主题。
 
 ## 新 preview 接入
 
@@ -96,3 +117,9 @@ systemctl --user status gva-shared-auth-egress.service
 ## 配置依据
 
 按 Keycloak 的[固定 hostname 配置](https://www.keycloak.org/server/hostname)设置完整 HTTPS URL；认证端口仅发布到回环，cloudflared 通过 HTTP 到达本地，使用 `xforwarded` 识别 HTTPS origin，见[反向代理说明](https://www.keycloak.org/server/reverseproxy)。没有公开健康管理端口 9000。认证隧道生命周期与每个 preview 的局域网/公网服务分开。
+
+### 夜莺站点的账号登录
+
+将 `deploy/keycloak/themes/nightingale-ops` 只读挂载到 `/opt/keycloak/themes/nightingale-ops`。运行中的开发容器也可复制此目录进行预览。只在目标夜莺站点的 LAN OIDC 客户端设置 `attributes.login_theme=nightingale-ops`，并将 `baseUrl` 设为该夜莺站点的 HTTPS 根地址。保留客户端现有回调地址、授权码流程和 PKCE 设置。配置后可在夜莺站点启用 `Center.SiteAccess.LANBrandedLogin`。用户从夜莺登录入口直接看到夜莺样式的账号密码表单，Keycloak 继续执行账号验证和首次改密。
+
+回退时先关闭夜莺的 `LANBrandedLogin`，再恢复该客户端原有的 `login_theme` 与 `baseUrl`。

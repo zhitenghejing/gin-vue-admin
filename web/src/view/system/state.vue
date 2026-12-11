@@ -1,8 +1,8 @@
 <template>
   <div>
     <el-row :gutter="15" class="py-1">
-      <el-col :span="12">
-        <el-card v-if="state.os" class="card_item">
+      <el-col :xs="24" :sm="12">
+        <el-card v-if="state.os" class="state-card" shadow="never">
           <template #header>
             <div>Runtime</div>
           </template>
@@ -30,10 +30,11 @@
           </div>
         </el-card>
       </el-col>
-      <el-col :span="12">
+      <el-col :xs="24" :sm="12">
         <el-card
           v-if="state.disk"
-          class="card_item"
+          class="state-card"
+          shadow="never"
           :body-style="{ height: '180px', 'overflow-y': 'scroll' }"
         >
           <template #header>
@@ -81,10 +82,11 @@
       </el-col>
     </el-row>
     <el-row :gutter="15" class="py-1">
-      <el-col :span="12">
+      <el-col :xs="24" :sm="12">
         <el-card
           v-if="state.cpu"
-          class="card_item"
+          class="state-card"
+          shadow="never"
           :body-style="{ height: '180px', 'overflow-y': 'scroll' }"
         >
           <template #header>
@@ -112,8 +114,8 @@
           </div>
         </el-card>
       </el-col>
-      <el-col :span="12">
-        <el-card v-if="state.ram" class="card_item">
+      <el-col :xs="24" :sm="12">
+        <el-card v-if="state.ram" class="state-card" shadow="never">
           <template #header>
             <div>Ram</div>
           </template>
@@ -163,11 +165,11 @@
 
   const timer = ref(null)
   const state = ref({})
-  const colors = ref([
-    { color: '#5cb87a', percentage: 20 },
-    { color: '#e6a23c', percentage: 40 },
-    { color: '#f56c6c', percentage: 80 }
-  ])
+  const colors = [
+    { color: 'var(--gva-success)', percentage: 20 },
+    { color: 'var(--gva-warning)', percentage: 40 },
+    { color: 'var(--gva-danger)', percentage: 80 }
+  ]
 
   const reload = async () => {
     const { data } = await getSystemState()
@@ -185,8 +187,16 @@
   })
 </script>
 
-<style>
-  .card_item {
-    @apply h-80 text-xl p-6  bg-white text-slate-700 dark:text-slate-400  dark:bg-slate-800 rounded m-2;
+<style scoped>
+  .state-card {
+    min-height: 250px;
+    margin-bottom: var(--gva-content-gap);
+    color: var(--gva-text);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .state-card :deep(.el-card__header) {
+    font-size: 16px;
+    font-weight: 600;
   }
 </style>

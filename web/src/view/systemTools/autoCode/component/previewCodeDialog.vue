@@ -2,7 +2,7 @@
   <el-tabs
     v-model="activeName"
     tab-position="left"
-    class="h-[calc(100vh-110px)]"
+    class="gva-code-preview h-[calc(100vh-110px)]"
   >
     <el-tab-pane
       v-for="(item, key) in useCode"
@@ -21,9 +21,6 @@
   import hljs from 'highlight.js'
   import { ElMessage } from 'element-plus'
   import { onMounted, ref, watchEffect } from 'vue'
-  import { useAppStore } from '@/pinia'
-
-  const appStore = useAppStore()
 
   const useCode = ref({})
 
@@ -36,15 +33,6 @@
     'initialize',
     'gen.go'
   ]
-
-  onMounted(() => {
-    const isDarkMode = appStore.config.darkMode === 'dark'
-    if (isDarkMode) {
-      import('highlight.js/styles/atom-one-dark.css')
-    } else {
-      import('highlight.js/styles/atom-one-light.css')
-    }
-  })
 
   const props = defineProps({
     previewCode: {
@@ -117,3 +105,21 @@
 
   defineExpose({ copy, selectText })
 </script>
+
+<style lang="scss">
+  @use 'sass:meta';
+
+  .gva-code-preview {
+    @include meta.load-css('highlight.js/styles/atom-one-light.css');
+  }
+
+  html.dark .gva-code-preview {
+    @include meta.load-css('highlight.js/styles/atom-one-dark.css');
+  }
+
+  html.gva-console-theme .gva-code-preview pre code.hljs {
+    border-radius: var(--gva-radius);
+    color: var(--gva-text);
+    background: var(--gva-fill-hover);
+  }
+</style>

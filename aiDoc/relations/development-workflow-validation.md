@@ -61,7 +61,7 @@ CI YAML 与 needs 引用已检查，尚未在 GitHub 执行本次配置。未发
 
 ## 2026-11-27：重新授权与固定公网入口
 
-用户重新授权 Cloudflare 后，证书绑定的 Zone 更新；新建独立命名 Tunnel 并成功为 `gva-dev1.zhiteng.win` 创建 DNS 路由。局域网继续使用 `192.168.0.152:30410`，旧 GVA/Nightingale 入口不变。
+用户重新授权 Cloudflare 后，证书绑定的 Zone 更新；新建独立命名 Tunnel 并成功为 `gva-dev1.zhiteng.win` 创建 DNS 路由。局域网继续使用 `192.168.0.152:30410`，旧 致慧/Nightingale 入口不变。
 
 | 检查 | 结果 |
 | --- | --- |

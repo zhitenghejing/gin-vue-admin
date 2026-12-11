@@ -1,6 +1,6 @@
 <template>
   <div>
-    <el-table :data="tableData" stripe style="width: 100%">
+    <el-table v-loading="loading" :data="tableData" :empty-text="unavailable ? '暂时无法获取更新记录' : '暂无数据'" stripe style="width: 100%">
       <el-table-column prop="ranking" label="排名" width="80" align="center" />
       <el-table-column prop="message" label="更新内容" show-overflow-tooltip />
       <el-table-column prop="author" label="提交人" width="140" />
@@ -17,6 +17,8 @@
   const service = axios.create()
 
   const tableData = ref([])
+  const loading = ref(false)
+  const unavailable = ref(false)
 
   const Commits =(page) => {
    return service({
@@ -28,15 +30,20 @@
 }
 
   const loadCommits = async () => {
-    const { data } = await Commits(1)
-    tableData.value = data.slice(0, 5).map((item, index) => {
-      return {
+    loading.value = true
+    try {
+      const { data } = await Commits(1)
+      tableData.value = data.slice(0, 5).map((item, index) => ({
         ranking: index + 1,
         message: item.commit.message,
         author: item.commit.author.name,
         date: formatTimeToStr(item.commit.author.date, 'yyyy-MM-dd hh:mm:ss')
-      }
-    })
+      }))
+    } catch {
+      unavailable.value = true
+    } finally {
+      loading.value = false
+    }
   }
 
   onMounted(() => {

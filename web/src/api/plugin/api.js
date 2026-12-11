@@ -5,6 +5,8 @@ export const getShopPluginList = (params) => {
     baseURL: "plugin",
     url: '/shopPlugin/getShopPluginList',
     method: 'get',
+    donNotShowLoading: true,
+    quietError: true,
     params
   })
 }

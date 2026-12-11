@@ -271,6 +271,28 @@ const docTemplate = `{
                 }
             }
         },
+        "/admin/auth/switch-account": {
+            "get": {
+                "tags": [
+                    "Identity"
+                ],
+                "summary": "退出当前统一登录会话后切换账号",
+                "responses": {
+                    "302": {
+                        "description": "请求 Keycloak 确认退出，完成后返回固定登录入口",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/user/bindIdentity": {
             "post": {
                 "security": [
@@ -6861,6 +6883,82 @@ const docTemplate = `{
                 }
             }
         },
+        "/site-control/employee": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "SiteControl"
+                ],
+                "summary": "为指定客户开户并设置首次登录临时密码",
+                "parameters": [
+                    {
+                        "description": "客户人员及临时密码",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/sitecontrol.EmployeeOpeningInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/sitecontrol.EmployeeOpening"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/site-control/employee/reset-password": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "SiteControl"
+                ],
+                "summary": "为客户员工重置临时密码并撤销原会话",
+                "parameters": [
+                    {
+                        "description": "所属客户、人员及新临时密码",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/sitecontrol.EmployeePasswordResetInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/site-control/alerts": {
             "get": {
                 "security": [
@@ -10344,7 +10442,7 @@ const docTemplate = `{
                     "example": true
                 },
                 "gvaModel": {
-                    "description": "是否使用gva默认Model",
+                    "description": "是否使用致慧默认模型",
                     "type": "boolean",
                     "example": false
                 },
@@ -11116,122 +11214,6 @@ const docTemplate = `{
                 }
             }
         },
-        "sitewechat.localAccountInput": {
-            "type": "object",
-            "properties": {
-                "active": {
-                    "type": "boolean"
-                },
-                "localUsername": {
-                    "type": "string"
-                },
-                "personId": {
-                    "type": "string"
-                },
-                "tenantId": {
-                    "type": "string"
-                }
-            }
-        },
-        "sitewechat.localAccountView": {
-            "type": "object",
-            "properties": {
-                "active": {
-                    "type": "boolean"
-                },
-                "localUsername": {
-                    "type": "string"
-                },
-                "personId": {
-                    "type": "string"
-                },
-                "roster": {
-                    "type": "string"
-                },
-                "tenantId": {
-                    "type": "string"
-                },
-                "username": {
-                    "type": "string"
-                }
-            }
-        },
-        "sitewechat.miniAuthOptions": {
-            "type": "object",
-            "properties": {
-                "localPassword": {
-                    "type": "boolean"
-                },
-                "sso": {
-                    "type": "boolean"
-                }
-            }
-        },
-        "sitewechat.miniLoginResult": {
-            "type": "object",
-            "properties": {
-                "authenticated": {
-                    "type": "boolean"
-                },
-                "bound": {
-                    "type": "boolean"
-                },
-                "expiresAt": {
-                    "type": "string"
-                },
-                "method": {
-                    "type": "string"
-                },
-                "token": {
-                    "type": "string"
-                },
-                "username": {
-                    "type": "string"
-                },
-                "wechatBound": {
-                    "type": "boolean"
-                }
-            }
-        },
-        "sitewechat.miniPasswordInput": {
-            "type": "object",
-            "properties": {
-                "password": {
-                    "type": "string"
-                },
-                "username": {
-                    "type": "string"
-                }
-            }
-        },
-        "sitewechat.miniSSOExchangeInput": {
-            "type": "object",
-            "properties": {
-                "code": {
-                    "type": "string"
-                },
-                "ticket": {
-                    "type": "string"
-                }
-            }
-        },
-        "sitewechat.miniSSOStartResult": {
-            "type": "object",
-            "properties": {
-                "challenge": {
-                    "type": "string"
-                },
-                "expiresAt": {
-                    "type": "string"
-                },
-                "loginUrl": {
-                    "type": "string"
-                },
-                "ticket": {
-                    "type": "string"
-                }
-            }
-        },
         "system.Condition": {
             "type": "object",
             "properties": {
@@ -11930,6 +11912,9 @@ const docTemplate = `{
         "sitecontrol.Ack": {
             "type": "object",
             "properties": {
+                "employeeSessionRevocation": {
+                    "type": "boolean"
+                },
                 "failedPersonIds": {
                     "type": "array",
                     "items": {
@@ -12299,6 +12284,84 @@ const docTemplate = `{
                 }
             }
         },
+        "sitecontrol.EmployeeOpeningInput": {
+            "type": "object",
+            "properties": {
+                "email": {
+                    "type": "string"
+                },
+                "firstName": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "lastName": {
+                    "type": "string"
+                },
+                "password": {
+                    "type": "string"
+                },
+                "phone": {
+                    "type": "string"
+                },
+                "tenantId": {
+                    "type": "string"
+                },
+                "username": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitecontrol.EmployeeOpening": {
+            "type": "object",
+            "properties": {
+                "email": {
+                    "type": "string"
+                },
+                "firstName": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "lastName": {
+                    "type": "string"
+                },
+                "needsPassword": {
+                    "type": "boolean"
+                },
+                "phone": {
+                    "type": "string"
+                },
+                "recovered": {
+                    "type": "boolean"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "tenantId": {
+                    "type": "string"
+                },
+                "username": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitecontrol.EmployeePasswordResetInput": {
+            "type": "object",
+            "properties": {
+                "password": {
+                    "type": "string"
+                },
+                "personId": {
+                    "type": "string"
+                },
+                "tenantId": {
+                    "type": "string"
+                }
+            }
+        },
         "sitecontrol.Overview": {
             "type": "object",
             "properties": {
@@ -12306,6 +12369,12 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/sitecontrol.CustomerAssignment"
+                    }
+                },
+                "employeeOpenings": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/sitecontrol.EmployeeOpening"
                     }
                 },
                 "engineers": {
@@ -12372,6 +12441,9 @@ const docTemplate = `{
                 },
                 "name": {
                     "type": "string"
+                },
+                "passwordResetPending": {
+                    "type": "boolean"
                 },
                 "subject": {
                     "type": "string"
@@ -12582,6 +12654,9 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "sessionVersion": {
+                    "type": "integer"
+                },
                 "subject": {
                     "type": "string"
                 }
@@ -12594,6 +12669,138 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitecontrol.alertHandling": {
+            "type": "object",
+            "properties": {
+                "followUp": {
+                    "type": "string"
+                },
+                "handling": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "rootCause": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitecontrol.alertIngestError": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitecontrol.alertMessage": {
+            "type": "object",
+            "properties": {
+                "customerName": {
+                    "type": "string"
+                },
+                "details": {
+                    "type": "string"
+                },
+                "deviceIdent": {
+                    "type": "string"
+                },
+                "deviceName": {
+                    "type": "string"
+                },
+                "deviceType": {
+                    "type": "string"
+                },
+                "followUp": {
+                    "type": "string"
+                },
+                "handledAt": {
+                    "type": "string"
+                },
+                "handlerName": {
+                    "type": "string"
+                },
+                "handling": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "incidentId": {
+                    "type": "string"
+                },
+                "readAt": {
+                    "type": "string"
+                },
+                "recoveredAt": {
+                    "type": "integer"
+                },
+                "rootCause": {
+                    "type": "string"
+                },
+                "ruleName": {
+                    "type": "string"
+                },
+                "severity": {
+                    "type": "integer"
+                },
+                "siteId": {
+                    "type": "string"
+                },
+                "summary": {
+                    "type": "string"
+                },
+                "tenantId": {
+                    "type": "string"
+                },
+                "triggerValue": {
+                    "type": "string"
+                },
+                "triggeredAt": {
+                    "type": "integer"
+                }
+            }
+        },
+        "sitecontrol.alertPage": {
+            "type": "object",
+            "properties": {
+                "list": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/sitecontrol.alertMessage"
+                    }
+                },
+                "page": {
+                    "type": "integer"
+                },
+                "pageSize": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "sitecontrol.alertReadRequest": {
+            "type": "object",
+            "properties": {
+                "ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "sitecontrol.alertTokenResult": {
+            "type": "object",
+            "properties": {
+                "token": {
                     "type": "string"
                 }
             }
@@ -12737,6 +12944,122 @@ const docTemplate = `{
                 }
             }
         },
+        "sitewechat.localAccountInput": {
+            "type": "object",
+            "properties": {
+                "active": {
+                    "type": "boolean"
+                },
+                "localUsername": {
+                    "type": "string"
+                },
+                "personId": {
+                    "type": "string"
+                },
+                "tenantId": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitewechat.localAccountView": {
+            "type": "object",
+            "properties": {
+                "active": {
+                    "type": "boolean"
+                },
+                "localUsername": {
+                    "type": "string"
+                },
+                "personId": {
+                    "type": "string"
+                },
+                "roster": {
+                    "type": "string"
+                },
+                "tenantId": {
+                    "type": "string"
+                },
+                "username": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitewechat.miniAuthOptions": {
+            "type": "object",
+            "properties": {
+                "localPassword": {
+                    "type": "boolean"
+                },
+                "sso": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "sitewechat.miniLoginResult": {
+            "type": "object",
+            "properties": {
+                "authenticated": {
+                    "type": "boolean"
+                },
+                "bound": {
+                    "type": "boolean"
+                },
+                "expiresAt": {
+                    "type": "string"
+                },
+                "method": {
+                    "type": "string"
+                },
+                "token": {
+                    "type": "string"
+                },
+                "username": {
+                    "type": "string"
+                },
+                "wechatBound": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "sitewechat.miniPasswordInput": {
+            "type": "object",
+            "properties": {
+                "password": {
+                    "type": "string"
+                },
+                "username": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitewechat.miniSSOExchangeInput": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "ticket": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitewechat.miniSSOStartResult": {
+            "type": "object",
+            "properties": {
+                "challenge": {
+                    "type": "string"
+                },
+                "expiresAt": {
+                    "type": "string"
+                },
+                "loginUrl": {
+                    "type": "string"
+                },
+                "ticket": {
+                    "type": "string"
+                }
+            }
+        },
         "sitewechat.mobileAlert": {
             "type": "object",
             "properties": {
@@ -12751,138 +13074,6 @@ const docTemplate = `{
                 },
                 "triggerTime": {
                     "type": "integer"
-                }
-            }
-        },
-        "sitecontrol.alertHandling": {
-            "type": "object",
-            "properties": {
-                "followUp": {
-                    "type": "string"
-                },
-                "handling": {
-                    "type": "string"
-                },
-                "id": {
-                    "type": "string"
-                },
-                "rootCause": {
-                    "type": "string"
-                }
-            }
-        },
-        "sitecontrol.alertIngestError": {
-            "type": "object",
-            "properties": {
-                "error": {
-                    "type": "string"
-                }
-            }
-        },
-        "sitecontrol.alertMessage": {
-            "type": "object",
-            "properties": {
-                "customerName": {
-                    "type": "string"
-                },
-                "details": {
-                    "type": "string"
-                },
-                "deviceIdent": {
-                    "type": "string"
-                },
-                "deviceName": {
-                    "type": "string"
-                },
-                "deviceType": {
-                    "type": "string"
-                },
-                "followUp": {
-                    "type": "string"
-                },
-                "handledAt": {
-                    "type": "string"
-                },
-                "handlerName": {
-                    "type": "string"
-                },
-                "handling": {
-                    "type": "string"
-                },
-                "id": {
-                    "type": "string"
-                },
-                "incidentId": {
-                    "type": "string"
-                },
-                "readAt": {
-                    "type": "string"
-                },
-                "recoveredAt": {
-                    "type": "integer"
-                },
-                "rootCause": {
-                    "type": "string"
-                },
-                "ruleName": {
-                    "type": "string"
-                },
-                "severity": {
-                    "type": "integer"
-                },
-                "siteId": {
-                    "type": "string"
-                },
-                "summary": {
-                    "type": "string"
-                },
-                "tenantId": {
-                    "type": "string"
-                },
-                "triggerValue": {
-                    "type": "string"
-                },
-                "triggeredAt": {
-                    "type": "integer"
-                }
-            }
-        },
-        "sitecontrol.alertPage": {
-            "type": "object",
-            "properties": {
-                "list": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/sitecontrol.alertMessage"
-                    }
-                },
-                "page": {
-                    "type": "integer"
-                },
-                "pageSize": {
-                    "type": "integer"
-                },
-                "total": {
-                    "type": "integer"
-                }
-            }
-        },
-        "sitecontrol.alertReadRequest": {
-            "type": "object",
-            "properties": {
-                "ids": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                }
-            }
-        },
-        "sitecontrol.alertTokenResult": {
-            "type": "object",
-            "properties": {
-                "token": {
-                    "type": "string"
                 }
             }
         },
@@ -13081,7 +13272,7 @@ var SwaggerInfo = &swag.Spec{
 	Host:             "",
 	BasePath:         "",
 	Schemes:          []string{},
-	Title:            "Gin-Vue-Admin Swagger API接口文档",
+	Title:            "致慧云端 API 接口文档",
 	Description:      "使用gin+vue进行极速开发的全栈开发基础平台",
 	InfoInstanceName: "swagger",
 	SwaggerTemplate:  docTemplate,

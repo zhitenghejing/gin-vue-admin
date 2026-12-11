@@ -27,7 +27,7 @@ func (g *Gateway) reportHealthOnce(ctx context.Context) {
 	cancel()
 	reportCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	// The receiver expires reports when this gateway or the connection to GVA
+	// The receiver expires reports when this gateway or the connection to the console
 	// disappears, so stale successful probes cannot open the site indefinitely.
 	_ = g.control.call(reportCtx, "/api/site-control/gateway/health", struct {
 		Healthy bool `json:"healthy"`

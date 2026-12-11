@@ -2,26 +2,21 @@ import { defineStore } from 'pinia'
 import { ref, watchEffect, reactive } from 'vue'
 import { setBodyPrimaryColor } from '@/utils/format'
 import { useDark, usePreferredDark } from '@vueuse/core'
+import {
+  consoleAppearanceDefaults,
+  customConsoleColors,
+  LEGACY_PRIMARY_COLOR,
+  normalizePrimaryColor,
+  PRODUCT_PRIMARY_COLOR,
+  restoreConsoleAppearance
+} from '@/utils/console-theme'
 
 export const useAppStore = defineStore('app', () => {
   const device = ref('')
   const drawerSize = ref('')
   const operateMinWith = ref('240')
-  const config = reactive({
-    weakness: false,
-    grey: false,
-    primaryColor: '#3b82f6',
-    showTabs: true,
-    darkMode: 'auto',
-    layout_side_width: 256,
-    layout_side_collapsed_width: 80,
-    layout_side_item_height: 48,
-    show_watermark: true,
-    side_mode: 'normal',
-    // 页面过渡动画配置
-    transition_type: 'slide',
-    global_size: 'default'
-  })
+  const config = reactive({ ...consoleAppearanceDefaults })
+  const consoleTheme = ref(false)
 
   const isDark = useDark({
     selector: 'html',
@@ -44,8 +39,25 @@ export const useAppStore = defineStore('app', () => {
     config.grey = e
   }
 
-  const togglePrimaryColor = (e) => {
-    config.primaryColor = e
+  const togglePrimaryColor = (value) => {
+    const color = normalizePrimaryColor(value)
+    if (!color) return
+    config.primaryColorMode = 'custom'
+    config.primaryColor = color
+  }
+
+  const useProductPrimaryColor = () => {
+    config.primaryColorMode = 'product'
+    config.primaryColor = PRODUCT_PRIMARY_COLOR
+  }
+
+  const applyAppearance = (preferences) => {
+    Object.assign(config, restoreConsoleAppearance(preferences))
+  }
+
+  const setConsoleTheme = (enabled) => {
+    consoleTheme.value = enabled
+    document.documentElement.classList.toggle('gva-console-theme', enabled)
   }
 
   const toggleTabs = (e) => {
@@ -88,10 +100,6 @@ export const useAppStore = defineStore('app', () => {
     config.layout_side_item_height = e
   }
 
-  const toggleConfigWatermark = (e) => {
-    config.show_watermark = e
-  }
-
   const toggleSideMode = (e) => {
     config.side_mode = e
   }
@@ -104,26 +112,8 @@ export const useAppStore = defineStore('app', () => {
     config.global_size = e
   }
 
-  const baseCoinfg = {
-    weakness: false,
-    grey: false,
-    primaryColor: '#3b82f6',
-    showTabs: true,
-    darkMode: 'auto',
-    layout_side_width: 256,
-    layout_side_collapsed_width: 80,
-    layout_side_item_height: 48,
-    show_watermark: true,
-    side_mode: 'normal',
-    // 页面过渡动画配置
-    transition_type: 'slide',
-    global_size: 'default'
-  }
-
   const resetConfig = () => {
-    for (let baseCoinfgKey in baseCoinfg) {
-      config[baseCoinfgKey] = baseCoinfg[baseCoinfgKey]
-    }
+    applyAppearance()
   }
 
   // 监听色弱模式和灰色模式
@@ -132,9 +122,21 @@ export const useAppStore = defineStore('app', () => {
     document.documentElement.classList.toggle('html-grey', config.grey)
   })
 
-  // 监听主题色
-  watchEffect(() => {
-    setBodyPrimaryColor(config.primaryColor, isDark.value ? 'dark' : 'light')
+  watchEffect((onCleanup) => {
+    if (!consoleTheme.value) {
+      onCleanup(setBodyPrimaryColor(LEGACY_PRIMARY_COLOR, isDark.value ? 'dark' : 'light'))
+      return
+    }
+    if (config.primaryColorMode !== 'custom') return
+
+    const colors = customConsoleColors(config.primaryColor, isDark.value)
+    const style = document.documentElement.style
+    for (const [property, value] of Object.entries(colors)) {
+      style.setProperty(property, value)
+    }
+    onCleanup(() => {
+      for (const property of Object.keys(colors)) style.removeProperty(property)
+    })
   })
 
   return {
@@ -148,12 +150,14 @@ export const useAppStore = defineStore('app', () => {
     toggleWeakness,
     toggleGrey,
     togglePrimaryColor,
+    useProductPrimaryColor,
+    applyAppearance,
+    setConsoleTheme,
     toggleTabs,
     toggleDarkMode,
     toggleConfigSideWidth,
     toggleConfigSideCollapsedWidth,
     toggleConfigSideItemHeight,
-    toggleConfigWatermark,
     toggleSideMode,
     toggleTransition,
     resetConfig,

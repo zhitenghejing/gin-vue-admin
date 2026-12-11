@@ -1,0 +1,63 @@
+services:
+  gva-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: gva
+      POSTGRES_USER: gva
+      POSTGRES_PASSWORD: ${GVA_POSTGRES_PASSWORD:?Run the installer to initialize credentials}
+    volumes:
+      - gva-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "gva", "-d", "gva"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  gva:
+    image: ${GVA_IMAGE:-gva-company:local}
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.embed
+      args:
+        NODE_IMAGE: ${GVA_NODE_IMAGE:-node:24.22.0-slim}
+    entrypoint: ["/app/server", "-c", "/app/config/config.yaml"]
+    environment:
+      GIN_MODE: release
+      SSL_CERT_FILE: ${GVA_CA_BUNDLE_CONTAINER:-/etc/ssl/certs/ca-certificates.crt}
+      GVA_IDENTITY_DIRECTORY_BASE_URL: ${GVA_IDENTITY_DIRECTORY_BASE_URL:-}
+      GVA_SITE_CONTROL_ENABLED: "true"
+      GVA_SITE_CONTROL_ADMIN_USER_IDS: ${GVA_SITE_CONTROL_ADMIN_USER_IDS:-1}
+    volumes:
+      - ${COMPANY_STATE_DIR:?Set the installation state directory}/gva:/app/config:ro
+      - gva-uploads:/app/uploads
+      - gva-logs:/app/log
+    depends_on:
+      gva-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8888/api/health"]
+      interval: 4s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  edge:
+    image: nginx:1.30.4-alpine
+    labels:
+      gva.company.edge-config: ${COMPANY_EDGE_CONFIG_DIGEST:?Run the installer to configure HTTPS}
+    ports:
+      - "${COMPANY_BIND_ADDRESS:-0.0.0.0}:${COMPANY_HTTPS_PORT:-443}:${COMPANY_HTTPS_PORT:-443}"
+    networks:
+      default:
+        aliases: ["${GVA_HOST:?Set the 致慧 hostname}"]
+    volumes:
+      - ${COMPANY_STATE_DIR:?Set the installation state directory}/edge/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ${GVA_TLS_CERT:?Set the 致慧 certificate path}:/run/company-tls/gva.crt:ro
+      - ${GVA_TLS_KEY:?Set the 致慧 private key path}:/run/company-tls/gva.key:ro
+    restart: unless-stopped
+
+volumes:
+  gva-db:
+  gva-uploads:
+  gva-logs:

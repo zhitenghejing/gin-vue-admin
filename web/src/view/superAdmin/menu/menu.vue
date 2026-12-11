@@ -130,7 +130,7 @@
       
       <!-- 基础信息区域 -->
       <div class="border-b border-gray-200">
-        <h3 class="font-semibold text-gray-700 mb-4">基础信息</h3>
+        <h3 class="font-semibold text-[var(--gva-text)] mb-4">基础信息</h3>
         <el-form
           v-if="dialogFormVisible"
           ref="menuForm"
@@ -186,7 +186,7 @@
        
       <!-- 路由配置区域 -->
       <div class="border-b border-gray-200">
-        <h3 class="font-semibold text-gray-700 mb-4">路由配置</h3>
+        <h3 class="font-semibold text-[var(--gva-text)] mb-4">路由配置</h3>
         <el-form
           :inline="true"
           :model="form"
@@ -240,7 +240,7 @@
        
       <!-- 显示设置区域 -->
       <div class="border-b border-gray-200">
-        <h3 class="font-semibold text-gray-700 mb-4">显示设置</h3>
+        <h3 class="font-semibold text-[var(--gva-text)] mb-4">显示设置</h3>
         <el-form
           :inline="true"
           :model="form"
@@ -280,7 +280,7 @@
         
       <!-- 高级配置区域 -->
       <div class="border-b border-gray-200">
-        <h3 class="font-semibold text-gray-700 mb-4">高级配置</h3>
+        <h3 class="font-semibold text-[var(--gva-text)] mb-4">高级配置</h3>
         <el-form
           :inline="true"
           :model="form"
@@ -393,7 +393,7 @@
       <!-- 菜单参数配置区域 -->
       <div class="border-b border-gray-200">
         <div class="flex justify-between items-center mb-4">
-          <h3 class="font-semibold text-gray-700">菜单参数配置</h3>
+          <h3 class="font-semibold text-[var(--gva-text)]">菜单参数配置</h3>
           <el-button type="primary" size="small" @click="addParameter(form)">
             新增菜单参数
           </el-button>
@@ -455,7 +455,7 @@
       <!-- 可控按钮配置区域 -->
       <div class="mb-2 mt-2">
         <div class="flex justify-between items-center mb-4">
-          <h3 class="font-semibold text-gray-700">可控按钮配置</h3>
+          <h3 class="font-semibold text-[var(--gva-text)]">可控按钮配置</h3>
           <div class="flex items-center gap-2">
             <el-button type="primary" size="small" @click="addBtn(form)">
               新增可控按钮
@@ -466,7 +466,7 @@
               effect="light"
             >
               <el-icon
-                class="cursor-pointer text-blue-500 hover:text-blue-700"
+                class="cursor-pointer text-[var(--gva-link)] hover:text-[var(--gva-active-text)]"
                 @click="toDoc('https://www.gin-vue-admin.com/guide/web/button-auth.html')"
               >
                 <QuestionFilled />

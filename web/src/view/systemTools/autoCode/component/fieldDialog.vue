@@ -162,7 +162,7 @@
           <el-col :span="4">
             <el-select
               v-model="middleDate.dataSource.dbName"
-              placeholder="数据库【不填则为GVA库】"
+              placeholder="数据库【不填则为致慧库】"
               @change="dbNameChange"
               clearable
             >
@@ -175,7 +175,7 @@
               >
                 <div>
                   <span>{{ item.aliasName }}</span>
-                  <span style="float: right; color: #8492a6; font-size: 13px">{{
+                  <span class="float-right text-[13px] text-[var(--gva-text-muted)]">{{
                     item.dbName
                   }}</span>
                 </div>

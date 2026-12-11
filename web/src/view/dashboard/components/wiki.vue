@@ -4,7 +4,7 @@
       v-for="item in wikis"
       :key="item.url"
       :href="item.url"
-      class="text-sm text-black/70 dark:text-white/70 no-underline hover:text-[var(--el-color-primary)] dark:hover:text-white"
+      class="dashboard-doc-link"
       target="_blank"
     >
       {{ item.title }}
@@ -23,7 +23,7 @@
       url: 'https://gin-gonic.com/'
     },
     {
-      title: 'GVA 文档',
+      title: '上游框架文档',
       url: 'https://www.gin-vue-admin.com/'
     },
     {
@@ -37,4 +37,10 @@
   ]
 </script>
 
-<style scoped lang="scss"></style>
+<style scoped>
+.dashboard-doc-link {
+  color: var(--gva-link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+</style>

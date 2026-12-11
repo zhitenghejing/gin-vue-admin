@@ -11,8 +11,10 @@ type IdentityAccount struct {
 	Issuer  string `json:"issuer" gorm:"size:255;not null;uniqueIndex:identity_subject"`
 	Subject string `json:"subject" gorm:"size:191;not null;uniqueIndex:identity_subject"`
 	// Zero means this identity has no administrative access.
-	AdminBindingKey *string `json:"-" gorm:"size:64;uniqueIndex"`
-	AdminUserID     uint    `json:"adminUserId" gorm:"index"`
+	AdminBindingKey  *string `json:"-" gorm:"size:64;uniqueIndex"`
+	AdminUserID      uint    `json:"adminUserId" gorm:"index"`
+	CustomerEmployee bool    `json:"-" gorm:"not null;default:false"`
+	LocalNickname    bool    `json:"-" gorm:"not null;default:false"`
 	// A pending local disable must stay closed while Keycloak is unreachable.
 	AdminDisablePending bool `json:"-" gorm:"not null;default:false"`
 }

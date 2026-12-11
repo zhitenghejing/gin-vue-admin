@@ -133,27 +133,24 @@ export const setBodyPrimaryColor = (primaryColor, darkMode) => {
     fmtColorFunc = generateAllLightColors
   }
 
-  document.documentElement.style.setProperty('--el-color-primary', primaryColor)
-  document.documentElement.style.setProperty(
-    '--el-color-primary-bg',
-    addOpacityToColor(primaryColor, 0.4)
-  )
+  const properties = {
+    '--el-color-primary': primaryColor,
+    '--el-color-primary-bg': addOpacityToColor(primaryColor, 0.4),
+    '--el-menu-hover-bg-color': addOpacityToColor(primaryColor, 0.2)
+  }
   for (let times = 1; times <= 2; times++) {
-    document.documentElement.style.setProperty(
-      `--el-color-primary-dark-${times}`,
-      fmtColorFunc(primaryColor, times / 10)
-    )
+    properties[`--el-color-primary-dark-${times}`] = fmtColorFunc(primaryColor, times / 10)
   }
   for (let times = 1; times <= 10; times++) {
-    document.documentElement.style.setProperty(
-      `--el-color-primary-light-${times}`,
-      fmtColorFunc(primaryColor, times / 10)
-    )
+    properties[`--el-color-primary-light-${times}`] = fmtColorFunc(primaryColor, times / 10)
   }
-  document.documentElement.style.setProperty(
-    `--el-menu-hover-bg-color`,
-    addOpacityToColor(primaryColor, 0.2)
-  )
+  const style = document.documentElement.style
+  for (const [property, value] of Object.entries(properties)) {
+    style.setProperty(property, value)
+  }
+  return () => {
+    for (const property of Object.keys(properties)) style.removeProperty(property)
+  }
 }
 
 const baseUrl = ref(import.meta.env.VITE_BASE_API)

@@ -1,22 +1,17 @@
 <template>
-  <div>
+  <nav class="gva-console-navigation" aria-label="控制台导航">
     <normal-mode
-      v-if="
-        config.side_mode === 'normal' ||
-        (device === 'mobile' && config.side_mode == 'head') ||
-        (device === 'mobile' && config.side_mode == 'combination') ||
-        (device === 'mobile' && config.side_mode == 'sidebar')
-      "
+      v-if="mode === 'drawer' || config.side_mode === 'normal'"
+      :drawer="mode === 'drawer'"
+      @navigate="$emit('navigate')"
     />
-    <head-mode v-if="config.side_mode === 'head' && device !== 'mobile'" />
+    <head-mode v-else-if="config.side_mode === 'head'" />
     <combination-mode
-      v-if="config.side_mode === 'combination' && device !== 'mobile'"
+      v-else-if="config.side_mode === 'combination'"
       :mode="mode"
     />
-    <sidebar-mode
-      v-if="config.side_mode === 'sidebar' && device !== 'mobile'"
-    />
-  </div>
+    <sidebar-mode v-else-if="config.side_mode === 'sidebar'" />
+  </nav>
 </template>
 
 <script setup>
@@ -31,9 +26,10 @@
       default: 'normal'
     }
   })
+  defineEmits(['navigate'])
 
   import { storeToRefs } from 'pinia'
   import { useAppStore } from '@/pinia'
   const appStore = useAppStore()
-  const { config, device } = storeToRefs(appStore)
+  const { config } = storeToRefs(appStore)
 </script>

@@ -73,14 +73,14 @@ func (s Service) Snapshot(ctx context.Context, siteID string) (Snapshot, error) 
 			}
 			peopleByID[p.ID] = p
 			result.People = append(result.People, SnapshotPerson{ID: p.ID, Issuer: p.Issuer, Subject: p.Subject,
-				Name: p.Name, Kind: p.Kind, Active: p.Active, LocalUsername: p.LocalUsername})
+				Name: p.Name, Kind: p.Kind, Active: p.Active && !p.PasswordResetPending, LocalUsername: p.LocalUsername, SessionVersion: p.SessionVersion})
 		}
 		var grants []Grant
 		if err := tx.Where("site_id = ? AND active = ?", site.ID, true).Order("id").Find(&grants).Error; err != nil {
 			return err
 		}
 		for _, g := range grants {
-			if person, exists := peopleByID[g.PersonID]; exists && person.Active {
+			if person, exists := peopleByID[g.PersonID]; exists && person.Active && !person.PasswordResetPending {
 				result.Grants = append(result.Grants, SnapshotGrant{ID: g.ID, PersonID: g.PersonID, Channel: g.Channel,
 					Version: g.Version, StartsAt: g.StartsAt, EndsAt: g.EndsAt, GroupIDs: g.GroupIDs, Active: g.Active})
 			}
@@ -148,7 +148,8 @@ func (s Service) Acknowledge(ctx context.Context, id string, ack Ack) error {
 		site.FailedPersonIDs = ack.FailedPersonIDs
 		site.ReadyVersion = ack.Version
 		site.Healthy = ack.Healthy
-		return tx.Select("ObservedAt", "GroupIDs", "ReadyGrantIDs", "FailedPersonIDs", "ReadyVersion", "Healthy").Updates(&site).Error
+		site.EmployeeSessionRevocation = ack.EmployeeSessionRevocation
+		return tx.Select("ObservedAt", "GroupIDs", "ReadyGrantIDs", "FailedPersonIDs", "ReadyVersion", "Healthy", "EmployeeSessionRevocation").Updates(&site).Error
 	})
 }
 
