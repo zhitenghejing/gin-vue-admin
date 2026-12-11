@@ -43,6 +43,27 @@ func (r *identityRuntime) SubjectActivation(ctx context.Context, issuer, subject
 	}
 	return "active", nil
 }
+
+// MobileIdentity checks an administrator-created account without provisioning
+// a console user or changing site permissions.
+func (r *identityRuntime) MobileIdentity(ctx context.Context, issuer, subject string) (string, error) {
+	username, _, err := r.MobileProfile(ctx, issuer, subject)
+	return username, err
+}
+
+func (r *identityRuntime) MobileProfile(ctx context.Context, issuer, subject string) (username, displayName string, err error) {
+	if issuer != r.cfg.Issuer || subject == "" || len(subject) > 191 {
+		return "", "", ErrIdentityDenied
+	}
+	user, err := r.directory.User(ctx, subject)
+	if err != nil {
+		return "", "", err
+	}
+	if slices.Contains(user.RequiredActions, "UPDATE_PASSWORD") {
+		return "", "", ErrIdentityDenied
+	}
+	return user.Username, strings.TrimSpace(user.LastName + " " + user.FirstName), nil
+}
 func (r *identityRuntime) checkConsoleAdmission(ctx context.Context, accountID uint) error {
 	var admission model.ConsoleAdmission
 	err := r.db.WithContext(ctx).First(&admission, "identity_account_id = ? AND active = ?", accountID, true).Error

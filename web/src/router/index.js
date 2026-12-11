@@ -31,6 +31,10 @@ const routes = [
     component: () => import('@/view/example/upload/scanUpload.vue')
   },
   {
+    path: '/layout/site-control/alerts',
+    redirect: '/layout/alerts'
+  },
+  {
     path: '/:catchAll(.*)',
     meta: {
       closeTab: true

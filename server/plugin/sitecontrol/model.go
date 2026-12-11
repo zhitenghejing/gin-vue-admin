@@ -51,15 +51,16 @@ type MachineIdentity struct {
 func (MachineIdentity) TableName() string { return "site_control_machine_identities" }
 
 type Person struct {
-	ID            string `json:"id" gorm:"size:36;primaryKey"`
-	Name          string `json:"name" gorm:"size:255;not null"`
-	Kind          string `json:"kind" gorm:"size:12;not null"`
-	TenantID      string `json:"tenantId" gorm:"size:36;index"`
-	Issuer        string `json:"issuer" gorm:"size:255;not null;uniqueIndex:site_control_identity"`
-	Subject       string `json:"subject" gorm:"size:191;not null;uniqueIndex:site_control_identity"`
-	LocalUsername string `json:"localUsername" gorm:"size:160"`
-	AdminUserID   *uint  `json:"adminUserId" gorm:"uniqueIndex"`
-	Active        bool   `json:"active" gorm:"not null"`
+	ID             string `json:"id" gorm:"size:36;primaryKey"`
+	Name           string `json:"name" gorm:"size:255;not null"`
+	Kind           string `json:"kind" gorm:"size:12;not null"`
+	TenantID       string `json:"tenantId" gorm:"size:36;index"`
+	Issuer         string `json:"issuer" gorm:"size:255;not null;uniqueIndex:site_control_identity"`
+	Subject        string `json:"subject" gorm:"size:191;not null;uniqueIndex:site_control_identity"`
+	LocalUsername  string `json:"localUsername" gorm:"size:160"`
+	AdminUserID    *uint  `json:"adminUserId" gorm:"uniqueIndex"`
+	Active         bool   `json:"active" gorm:"not null"`
+	SessionVersion uint64 `json:"-" gorm:"not null;default:0"`
 }
 
 func (Person) TableName() string { return "site_control_people" }

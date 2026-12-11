@@ -49,30 +49,36 @@ type alertReference struct {
 func (alertReference) TableName() string { return "site_wechat_alert_references" }
 
 type miniSession struct {
-	Digest    string    `gorm:"size:64;primaryKey"`
-	AppID     string    `gorm:"size:80;not null;index:site_wechat_session_identity"`
-	OpenID    string    `gorm:"size:128;not null;index:site_wechat_session_identity"`
-	PersonID  string    `gorm:"size:36"`
-	ExpiresAt time.Time `gorm:"index;not null"`
+	Digest        string    `gorm:"size:64;primaryKey"`
+	AppID         string    `gorm:"size:80;not null;index:site_wechat_session_identity"`
+	OpenID        string    `gorm:"size:128;not null;index:site_wechat_session_identity"`
+	Issuer        string    `gorm:"size:255"`
+	Subject       string    `gorm:"size:191"`
+	CredentialTag string    `gorm:"size:64"`
+	PersonID      string    `gorm:"size:36"`
+	SSO           bool      `gorm:"not null;default:false"`
+	PersonVersion uint64    `gorm:"not null;default:0"`
+	ExpiresAt     time.Time `gorm:"index;not null"`
 }
 
 func (miniSession) TableName() string { return "site_wechat_sessions" }
 
 type browserFlow struct {
-	Digest    string    `gorm:"size:64;primaryKey"`
-	Browser   string    `gorm:"size:64;not null"`
-	Nonce     string    `gorm:"size:64"`
-	Verifier  string    `gorm:"size:128"`
-	Channel   string    `gorm:"size:8;not null"`
-	AppID     string    `gorm:"size:80;not null"`
-	PersonID  string    `gorm:"size:36"`
-	ExpiresAt time.Time `gorm:"index;not null"`
+	Digest         string    `gorm:"size:64;primaryKey"`
+	Browser        string    `gorm:"size:64;not null"`
+	Nonce          string    `gorm:"size:64"`
+	Verifier       string    `gorm:"size:128"`
+	Channel        string    `gorm:"size:8;not null"`
+	AppID          string    `gorm:"size:80;not null"`
+	PersonID       string    `gorm:"size:36"`
+	LoginChallenge string    `gorm:"size:64"`
+	ExpiresAt      time.Time `gorm:"index;not null"`
 }
 
 func (browserFlow) TableName() string { return "site_wechat_browser_flows" }
 
 func (r Registry) Migrate() error {
-	return r.DB.AutoMigrate(&binding{}, &bindingCode{}, &alertReference{}, &miniSession{}, &browserFlow{})
+	return r.DB.AutoMigrate(&binding{}, &bindingCode{}, &alertReference{}, &miniSession{}, &browserFlow{}, &miniLoginChallenge{}, &miniIdentityBinding{})
 }
 
 func secret() (string, error) {

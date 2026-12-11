@@ -2,28 +2,84 @@ const api = require('../../lib/api')
 
 Page({
   data: {
-    session: null, sites: [], siteIndex: 0, resource: 'alerts',
-    rows: [], bindingCode: '', hasMore: false, page: 1, loading: false, error: ''
+    account: null, sites: [], siteIndex: 0, resource: 'alerts',
+    rows: [], hasMore: false, page: 1, loading: false, error: ''
   },
 
-  onLoad() { this.refresh() },
+  onLoad() { this.wechatLogin(true) },
+
+  showAccount(value) {
+    const account = value?.authenticated
+      ? { username: value.username, wechatBound: value.wechatBound, method: value.method }
+      : null
+    this.setData({ account })
+  },
+
+  clearAccount() {
+    this.setData({ account: null, sites: [], rows: [], hasMore: false })
+  },
+
+  async wechatLogin(silent = false) {
+    if (this.data.loading) return
+    this.setData({ loading: true, error: '' })
+    try {
+      const session = await (silent === true ? api.resume() : api.login())
+      this.showAccount(session)
+      if (session.authenticated) await this.updateSites()
+      else if (silent !== true) this.setData({ error: '首次使用请先用账号密码登录，再绑定微信。' })
+    } catch (error) {
+      if (silent !== true || error.status === 403) this.setData({ error: error.message })
+    } finally {
+      this.setData({ loading: false })
+    }
+  },
+
+  async accountLogin() {
+    if (this.data.loading) return
+    this.setData({ loading: true, error: '' })
+    try {
+      const { ticket, loginUrl } = await api.startSSO()
+      await new Promise((resolve, reject) => wx.navigateTo({
+        url: '/pages/account/index?src=' + encodeURIComponent(loginUrl),
+        events: { accountReceipt: (receipt) => this.completeLogin(ticket, receipt) },
+        success: resolve,
+        fail: () => reject(new Error('无法打开账号登录页'))
+      }))
+    } catch (error) {
+      this.setData({ error: error.message })
+    } finally {
+      this.setData({ loading: false })
+    }
+  },
+
+  async completeLogin(ticket, receipt) {
+    this.setData({ loading: true, error: '' })
+    try {
+      const session = await api.exchangeSSO(ticket, receipt)
+      this.showAccount(session)
+      await this.updateSites()
+    } catch (error) {
+      this.setData({ error: error.message })
+    } finally {
+      this.setData({ loading: false })
+    }
+  },
+
+  async updateSites() {
+    const previous = this.data.sites[this.data.siteIndex]?.siteId
+    const sites = (await api.call('/sites')) || []
+    const siteIndex = Math.max(0, sites.findIndex((site) => site.siteId === previous))
+    this.setData({ sites, siteIndex, rows: [], hasMore: false, page: 1 })
+    await this.loadRows(false)
+  },
 
   async refresh() {
     if (this.data.loading) return
     this.setData({ loading: true, error: '' })
     try {
-      const session = await api.login()
-      this.setData({ session })
-      if (!session.bound) {
-        this.setData({ sites: [], rows: [], hasMore: false })
-        return
-      }
-      const previous = this.data.sites[this.data.siteIndex]?.siteId
-      const sites = (await api.call('/sites')) || []
-      const siteIndex = Math.max(0, sites.findIndex((site) => site.siteId === previous))
-      this.setData({ sites, siteIndex, rows: [], hasMore: false, page: 1 })
-      await this.loadRows(false)
+      await this.updateSites()
     } catch (error) {
+      if (error.status === 401) this.clearAccount()
       this.setData({ error: error.message, rows: [], hasMore: false })
     } finally {
       this.setData({ loading: false })
@@ -70,39 +126,49 @@ Page({
     }
   },
 
-  codeChanged(event) { this.setData({ bindingCode: event.detail.value }) },
+  bind() { this.confirmBinding(true) },
 
-  copyBinding() { wx.setClipboardData({ data: this.data.session.bindingUrl }) },
+  unbind() { this.confirmBinding(false) },
 
-  async bind() {
-    if (this.data.loading || !this.data.bindingCode.trim()) return
+  confirmBinding(bind) {
+    if (this.data.loading) return
+    if (this.data.account?.method !== 'sso') {
+      this.accountLogin()
+      return
+    }
+    wx.showModal({
+      title: bind ? '绑定微信' : '解除微信绑定',
+      content: bind ? '将当前微信绑定到账号 ' + this.data.account.username : '解绑后需要使用账号密码登录。',
+      success: async ({ confirm }) => {
+        if (!confirm || this.data.loading) return
+        this.setData({ loading: true, error: '' })
+        let reauthenticate = false
+        try {
+          this.showAccount(await (bind ? api.link() : api.unlink()))
+        } catch (error) {
+          if (error.status === 401) this.clearAccount()
+          reauthenticate = error.status === 403
+          this.setData({ error: error.message })
+        } finally {
+          this.setData({ loading: false })
+        }
+        if (reauthenticate) this.accountLogin()
+      }
+    })
+  },
+
+  async logout() {
+    if (this.data.loading) return
     this.setData({ loading: true, error: '' })
     try {
-      const session = await api.link(this.data.bindingCode.trim())
-      this.setData({ session, bindingCode: '' })
+      await api.logout()
+      this.clearAccount()
     } catch (error) {
+      if (error.status === 401) this.clearAccount()
       this.setData({ error: error.message })
     } finally {
       this.setData({ loading: false })
     }
-    if (this.data.session?.bound) this.refresh()
-  },
-
-  unbind() {
-    wx.showModal({
-      title: '解除微信绑定',
-      content: '解绑后需要再次验证业务账号。',
-      success: async ({ confirm }) => {
-        if (!confirm) return
-        try {
-          await api.unlink()
-          this.setData({ session: null, sites: [], rows: [] })
-          this.refresh()
-        } catch (error) {
-          this.setData({ error: error.message })
-        }
-      }
-    })
   },
 
   viewDetails(event) {

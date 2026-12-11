@@ -1,6 +1,7 @@
 package sitecontrol
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/ecdsa"
@@ -8,11 +9,15 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -84,6 +89,182 @@ func TestVPNConfigurationRejectsUnsupportedConnectionParameters(t *testing.T) {
 			require.Error(t, err)
 		})
 	}
+}
+
+func TestVPNManagedSiteRegistersAddressAndIssuesOneTimeCode(t *testing.T) {
+	service := openService(t)
+	ctx := context.Background()
+	tenant, err := service.SaveTenant(ctx, 1, Tenant{Name: " Client "})
+	require.NoError(t, err)
+	other, err := service.SaveTenant(ctx, 1, Tenant{Name: "Other"})
+	require.NoError(t, err)
+	require.NoError(t, service.DB.AutoMigrate(&vpnEnrollment{}, &vpnManagedSite{}))
+	config := vpnConfigForTest(t, map[string]string{"92dfd7e1-2e7a-4791-8445-126425cbb4a0": "10.253.17.10"})
+	config.managed = &vpnManagedCCD{dir: t.TempDir(), subnet: netip.MustParsePrefix("10.253.17.0/24")}
+	for _, address := range []string{"10.253.17.0", "10.253.17.1", "10.253.17.255", "10.253.18.12"} {
+		_, err := service.createVPNManagedSite(ctx, config, 1, vpnManagedSiteRequest{TenantID: tenant.ID, TunnelAddress: address})
+		require.ErrorIs(t, err, errVPNTunnelAddress)
+	}
+	_, err = service.createVPNManagedSite(ctx, config, 1, vpnManagedSiteRequest{TenantID: tenant.ID, TunnelAddress: "10.253.17.10"})
+	require.ErrorIs(t, err, errVPNAddressInUse)
+	input := vpnManagedSiteRequest{TenantID: tenant.ID, TunnelAddress: "10.253.17.12", Notes: "Test node"}
+	site, err := service.createVPNManagedSite(ctx, config, 1, input)
+	require.NoError(t, err)
+	require.Equal(t, "Client", site.Name)
+	_, err = service.createVPNManagedSite(ctx, config, 1, vpnManagedSiteRequest{TenantID: other.ID, TunnelAddress: input.TunnelAddress})
+	require.ErrorIs(t, err, errVPNAddressInUse)
+	_, err = service.createVPNManagedSite(ctx, config, 1, vpnManagedSiteRequest{TenantID: tenant.ID, TunnelAddress: "10.253.17.13"})
+	require.ErrorIs(t, err, errCustomerVPNConfigured)
+	status, err := service.vpnStatus(ctx, config, site.ID)
+	require.NoError(t, err)
+	require.True(t, status.Available)
+	require.False(t, status.Enrolled)
+
+	code, err := service.issueVPNCode(ctx, config, 1, site.ID)
+	require.NoError(t, err)
+	secret, encodedName, hasName := strings.Cut(code.Code, ".")
+	require.True(t, hasName)
+	name, err := base64.RawURLEncoding.DecodeString(encodedName)
+	require.NoError(t, err)
+	require.Equal(t, tenant.Name, string(name))
+	path := filepath.Join(config.managed.dir, site.ID)
+	profile, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, "# gva-managed-vpn-site\nifconfig-push 10.253.17.12 255.255.255.0\n", string(profile))
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	csr := testVPNCSR(t, key)
+	_, err = service.enrollVPN(ctx, config, secret, site.ID, csr)
+	require.ErrorIs(t, err, ErrDenied)
+	_, err = service.enrollVPN(ctx, config, secret+".YW5vdGhlcg", site.ID, csr)
+	require.ErrorIs(t, err, ErrDenied)
+	credential, err := service.enrollVPN(ctx, config, code.Code, site.ID, csr)
+	require.NoError(t, err)
+	require.Equal(t, site.TunnelAddress, credential.TunnelAddress)
+	require.Equal(t, tenant.Name, credential.CustomerName)
+	_, err = service.enrollVPN(ctx, config, code.Code, site.ID, csr)
+	require.ErrorIs(t, err, ErrDenied)
+	require.NoError(t, os.Remove(path))
+	renewed, err := service.renewVPN(ctx, config, credential.RenewalToken, csr)
+	require.NoError(t, err)
+	require.Equal(t, site.TunnelAddress, renewed.TunnelAddress)
+	require.Equal(t, tenant.Name, renewed.CustomerName)
+	require.FileExists(t, path)
+}
+
+func TestVPNManagedSiteDeletionRevokesCredentialsAndReleasesAddress(t *testing.T) {
+	ctx := context.Background()
+	service := openService(t)
+	require.NoError(t, service.DB.AutoMigrate(&vpnEnrollment{}, &vpnManagedSite{}))
+	dir, err := os.MkdirTemp("", "vpn-delete-")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	config := vpnConfigForTest(t, nil)
+	config.managed = &vpnManagedCCD{dir: dir, subnet: netip.MustParsePrefix("10.253.17.0/24")}
+	hub := &vpnHub{dir: dir}
+	tenant, err := service.SaveTenant(ctx, 1, Tenant{Name: "Connected site"})
+	require.NoError(t, err)
+	input := vpnManagedSiteRequest{TenantID: tenant.ID, TunnelAddress: "10.253.17.12"}
+	site, err := service.createVPNManagedSite(ctx, config, 1, input)
+	require.NoError(t, err)
+	code, err := service.issueVPNCode(ctx, config, 1, site.ID)
+	require.NoError(t, err)
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	csr := testVPNCSR(t, key)
+	profile, err := service.enrollVPN(ctx, config, code.Code, site.ID, csr)
+	require.NoError(t, err)
+	pending, err := service.issueVPNCode(ctx, config, 1, site.ID)
+	require.NoError(t, err)
+
+	require.ErrorIs(t, service.removeVPNHubSite(ctx, config, hub, 1, site.ID), errVPNHubUnavailable)
+	require.FileExists(t, filepath.Join(dir, site.ID))
+	view, err := service.vpnStatus(ctx, config, site.ID)
+	require.NoError(t, err)
+	require.True(t, view.Enrolled)
+
+	listener, err := net.Listen("unix", filepath.Join(dir, "management.sock"))
+	require.NoError(t, err)
+	defer listener.Close()
+	command := make(chan string, 1)
+	go func() {
+		conn, acceptErr := listener.Accept()
+		if acceptErr != nil {
+			return
+		}
+		defer conn.Close()
+		scanner := bufio.NewScanner(conn)
+		if scanner.Scan() && scanner.Text() == "status 3" {
+			_, _ = fmt.Fprintf(conn, "HEADER\tCLIENT_LIST\tCommon Name\tClient ID\tConnected Since (time_t)\tBytes Received\tBytes Sent\nCLIENT_LIST\t%s\t17\t1700000000\t6\t9\nEND\n", site.ID)
+		}
+		if scanner.Scan() {
+			command <- scanner.Text()
+			_, _ = fmt.Fprintln(conn, "SUCCESS: client killed")
+		}
+	}()
+	require.NoError(t, service.removeVPNHubSite(ctx, config, hub, 1, site.ID))
+	require.Equal(t, "client-kill 17", <-command)
+	require.NoFileExists(t, filepath.Join(dir, site.ID))
+	_, err = service.enrollVPN(ctx, config, pending.Code, site.ID, csr)
+	require.ErrorIs(t, err, ErrDenied)
+	_, err = service.renewVPN(ctx, config, profile.RenewalToken, csr)
+	require.ErrorIs(t, err, ErrDenied)
+	next, err := service.createVPNManagedSite(ctx, config, 1, input)
+	require.NoError(t, err)
+	require.NotEqual(t, site.ID, next.ID)
+}
+
+func TestVPNUnlinkPreservesBusinessSiteAndDisablesStaticCCD(t *testing.T) {
+	ctx := context.Background()
+	service := openService(t)
+	require.NoError(t, service.DB.AutoMigrate(&vpnEnrollment{}, &vpnManagedSite{}))
+	site := newSite(t, service, strings.Repeat("a", 64), strings.Repeat("b", 64))
+	const address = "10.253.17.11"
+	config := vpnConfigForTest(t, map[string]string{site.ID: address})
+	dir, err := os.MkdirTemp("", "vpn-unlink-")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	config.managed = &vpnManagedCCD{dir: dir, subnet: netip.MustParsePrefix("10.253.17.0/24")}
+	path := filepath.Join(dir, site.ID)
+	original := []byte("ifconfig-push 10.253.17.11 255.255.255.0\n")
+	require.NoError(t, os.WriteFile(path, original, 0640))
+	code, err := service.issueVPNCode(ctx, config, 1, site.ID)
+	require.NoError(t, err)
+	hub := &vpnHub{dir: dir}
+	require.ErrorIs(t, service.removeVPNHubSite(ctx, config, hub, 1, site.ID), errVPNHubUnavailable)
+	reverted, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, original, reverted)
+
+	listener, err := net.Listen("unix", filepath.Join(dir, "management.sock"))
+	require.NoError(t, err)
+	defer listener.Close()
+	go func() {
+		conn, acceptErr := listener.Accept()
+		if acceptErr != nil {
+			return
+		}
+		defer conn.Close()
+		line, _ := bufio.NewReader(conn).ReadString('\n')
+		if line == "status 3\n" {
+			_, _ = fmt.Fprint(conn, "HEADER\tCLIENT_LIST\tCommon Name\nEND\n")
+		}
+	}()
+	require.NoError(t, service.removeVPNHubSite(ctx, config, hub, 1, site.ID))
+	require.NoError(t, service.DB.First(&Site{}, "id = ?", site.ID).Error)
+	contents, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, disabledStaticCCD, string(contents))
+	active, err := config.activeStaticSites()
+	require.NoError(t, err)
+	require.Empty(t, active)
+	_, err = service.issueVPNCode(ctx, config, 1, site.ID)
+	require.ErrorIs(t, err, ErrUnavailable)
+	_, err = service.enrollVPN(ctx, config, code.Code, site.ID, "")
+	require.ErrorIs(t, err, ErrDenied)
+	replacement, err := service.createVPNManagedSite(ctx, config, 1, vpnManagedSiteRequest{TenantID: site.TenantID, TunnelAddress: address})
+	require.NoError(t, err)
+	require.NotEqual(t, site.ID, replacement.ID)
 }
 
 func TestVPNEnrollmentAndRenewalAreSiteAndKeyBound(t *testing.T) {
@@ -241,9 +422,13 @@ func TestVPNPublicHTTPContractAndExpiredCode(t *testing.T) {
 	csr := testVPNCSR(t, key)
 	require.NotZero(t, post("/site-vpn/enroll", "", map[string]string{"code": pair.Code, "csrPem": csr}, nil))
 	require.Zero(t, post("/site-control/vpn/code", "admin", input, &pair))
+	legacy, _, _ := strings.Cut(pair.Code, ".")
+	require.NoError(t, service.DB.Model(&vpnEnrollment{}).Where("site_id = ?", site.ID).
+		Update("code_digest", credentialDigest(legacy)).Error)
 	var profile vpnProfile
-	require.Zero(t, post("/site-vpn/enroll", "", map[string]string{"code": pair.Code, "csrPem": csr}, &profile))
+	require.Zero(t, post("/site-vpn/enroll", "", map[string]string{"code": legacy, "csrPem": csr}, &profile))
 	require.Equal(t, site.ID, profile.SiteID)
+	require.NotEmpty(t, profile.CustomerName)
 	require.NotEmpty(t, profile.RenewalToken)
 	renew := map[string]string{"renewalToken": profile.RenewalToken, "csrPem": csr}
 	require.Zero(t, post("/site-vpn/renew", "", renew, nil))

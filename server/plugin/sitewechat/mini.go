@@ -12,8 +12,10 @@ import (
 
 	"github.com/flipped-aurora/gin-vue-admin/server/plugin/sitechannel"
 	"github.com/flipped-aurora/gin-vue-admin/server/plugin/sitecontrol"
+	"github.com/flipped-aurora/gin-vue-admin/server/service/system"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const exchangeURL = "https://api.weixin.qq.com/sns/jscode2session"
@@ -40,28 +42,89 @@ func miniBody(c *gin.Context, target any) error {
 	return nil
 }
 
+const miniSessionTTL = 30 * time.Minute
+
+type miniLoginResult struct {
+	Token         string    `json:"token,omitempty"`
+	Bound         bool      `json:"bound"`
+	Authenticated bool      `json:"authenticated"`
+	WechatBound   bool      `json:"wechatBound"`
+	Username      string    `json:"username,omitempty"`
+	Method        string    `json:"method,omitempty"`
+	ExpiresAt     time.Time `json:"expiresAt"`
+}
+
 // miniLogin godoc
 // @Tags SiteWechat
-// @Summary 微信小程序登录
+// @Summary 微信免密登录或提示首次使用账号登录
 // @Param data body codeInput true "wx.login 临时代码"
-// @Success 200 {object} response.Response
+// @Success 200 {object} response.Response{data=miniLoginResult}
 // @Router /site-wechat/mini/login [post]
 func (e endpoint) miniLogin(c *gin.Context) {
+	openID, ok := e.miniOpenID(c)
+	if !ok {
+		return
+	}
+	ctx := c.Request.Context()
+	db := e.registry.DB.WithContext(ctx)
+	var link miniIdentityBinding
+	err := db.First(&link, "app_id = ? AND open_id = ?", e.config.MiniAppID, openID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		miniOK(c, miniLoginResult{})
+		return
+	}
+	if err != nil {
+		miniError(c, http.StatusServiceUnavailable, "微信绑定暂不可用")
+		return
+	}
+	username, credentialTag, err := e.miniIdentity(ctx, link.Issuer, link.Subject)
+	if err != nil {
+		miniError(c, http.StatusForbidden, "账号当前不可用，请联系管理员")
+		return
+	}
+	var session miniLoginResult
+	err = db.Transaction(func(tx *gorm.DB) error {
+		var current miniIdentityBinding
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&current,
+			"app_id = ? AND open_id = ? AND issuer = ? AND subject = ?", link.AppID, link.OpenID, link.Issuer, link.Subject).Error; err != nil {
+			return err
+		}
+		var err error
+		session, err = e.createMiniSession(tx, link.Issuer, link.Subject, openID, credentialTag, false)
+		return err
+	})
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		miniOK(c, miniLoginResult{})
+		return
+	}
+	if err != nil {
+		miniError(c, http.StatusServiceUnavailable, "小程序会话暂不可用")
+		return
+	}
+	session.Bound, session.WechatBound, session.Username = true, true, username
+	miniOK(c, session)
+}
+
+func (e endpoint) miniOpenID(c *gin.Context) (string, bool) {
+	if e.config.MiniSecret == "" {
+		miniError(c, http.StatusServiceUnavailable, "微信登录尚未配置，请使用账号密码登录")
+		return "", false
+	}
 	var input codeInput
 	if miniBody(c, &input) != nil || input.Code == "" || len(input.Code) > 512 {
 		miniError(c, http.StatusBadRequest, "微信登录凭证无效")
-		return
+		return "", false
 	}
 	query := url.Values{"appid": {e.config.MiniAppID}, "secret": {e.config.MiniSecret}, "js_code": {input.Code}, "grant_type": {"authorization_code"}}
 	req, err := http.NewRequestWithContext(c.Request.Context(), http.MethodGet, exchangeURL+"?"+query.Encode(), nil)
 	if err != nil {
 		miniError(c, http.StatusServiceUnavailable, "微信登录暂不可用")
-		return
+		return "", false
 	}
 	resp, err := e.http.Do(req)
 	if err != nil {
 		miniError(c, http.StatusServiceUnavailable, "微信登录暂不可用")
-		return
+		return "", false
 	}
 	defer resp.Body.Close()
 	var value struct {
@@ -71,119 +134,161 @@ func (e endpoint) miniLogin(c *gin.Context) {
 	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 32<<10)).Decode(&value) != nil || value.Code != 0 ||
 		value.OpenID == "" || len(value.OpenID) > 128 {
 		miniError(c, http.StatusUnauthorized, "请重新发起微信登录")
-		return
+		return "", false
 	}
-	personID, err := e.registry.Lookup(c.Request.Context(), sitecontrol.Mobile, e.config.MiniAppID, value.OpenID)
-	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		miniError(c, http.StatusServiceUnavailable, "账号绑定暂不可用")
-		return
-	}
-	if personID != "" {
-		if _, err := activePerson(e.registry.DB.WithContext(c.Request.Context()), personID); err != nil {
-			miniError(c, http.StatusForbidden, "业务账号已停用")
-			return
-		}
-	}
-	e.issueMini(c, value.OpenID, personID, "")
+	return value.OpenID, true
 }
 
-func (e endpoint) issueMini(c *gin.Context, openID, personID, previous string) {
+func linkedPerson(db *gorm.DB, issuer, subject string) (sitecontrol.Person, error) {
+	var person sitecontrol.Person
+	err := db.First(&person, "issuer = ? AND subject = ? AND active = ?", issuer, subject, true).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		err = nil
+	}
+	return person, err
+}
+
+func (e endpoint) createMiniSession(db *gorm.DB, issuer, subject, openID, credentialTag string, sso bool) (miniLoginResult, error) {
 	token, err := secret()
 	if err != nil {
-		miniError(c, http.StatusServiceUnavailable, "微信会话暂不可用")
-		return
+		return miniLoginResult{}, err
+	}
+	person, err := linkedPerson(db, issuer, subject)
+	if err != nil {
+		return miniLoginResult{}, err
 	}
 	now := time.Now().UTC()
-	expires := now.Add(30 * time.Minute)
-	if personID == "" {
-		expires = now.Add(10 * time.Minute)
+	session := miniSession{Digest: digest(token), AppID: e.config.MiniAppID, Issuer: issuer, Subject: subject, OpenID: openID,
+		PersonID: person.ID, PersonVersion: person.SessionVersion, SSO: sso, CredentialTag: credentialTag, ExpiresAt: now.Add(miniSessionTTL)}
+	if err := db.Create(&session).Error; err != nil {
+		return miniLoginResult{}, err
 	}
-	session := miniSession{Digest: digest(token), AppID: e.config.MiniAppID, OpenID: openID, PersonID: personID, ExpiresAt: expires}
-	db := e.registry.DB.WithContext(c.Request.Context())
-	err = db.Transaction(func(tx *gorm.DB) error {
-		if previous != "" {
-			res := tx.Delete(&miniSession{}, "digest = ? AND app_id = ? AND open_id = ?", previous, e.config.MiniAppID, openID)
-			if res.Error != nil || res.RowsAffected != 1 {
-				return ErrBinding
-			}
+	method := "wechat"
+	if sso {
+		method = "sso"
+		if issuer == e.localIssuer() {
+			method = "local"
 		}
-		return tx.Create(&session).Error
-	})
-	if err != nil {
-		miniError(c, http.StatusServiceUnavailable, "微信会话暂不可用")
-		return
 	}
-	miniOK(c, gin.H{"token": token, "bound": personID != "", "expiresAt": expires,
-		"bindingUrl": e.config.Origin + "/api/site-wechat/bind?channel=mobile"})
+	return miniLoginResult{Token: token, Authenticated: true, ExpiresAt: session.ExpiresAt, Method: method}, nil
 }
 
-func (e endpoint) readMini(c *gin.Context, mustBind bool) (miniSession, sitecontrol.Person, bool) {
+func (e endpoint) readMini(c *gin.Context) (miniSession, sitecontrol.Person, bool) {
 	var session miniSession
 	token, ok := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
-	db := e.registry.DB.WithContext(c.Request.Context())
+	ctx := c.Request.Context()
+	db := e.registry.DB.WithContext(ctx)
 	if !ok || len(token) != 43 ||
-		db.First(&session, "digest = ? AND app_id = ? AND expires_at > ?", digest(token), e.config.MiniAppID, time.Now().UTC()).Error != nil {
+		db.First(&session, "digest = ? AND app_id = ? AND expires_at > ?", digest(token), e.config.MiniAppID, time.Now().UTC()).Error != nil ||
+		session.Subject == "" || (session.SSO && session.Issuer == e.config.Issuer && !e.config.EnableSSO) {
 		miniError(c, http.StatusUnauthorized, "小程序会话已失效")
 		return session, sitecontrol.Person{}, false
 	}
-	if session.PersonID == "" {
-		if mustBind {
-			miniError(c, http.StatusForbidden, "请先绑定业务账号")
+	if !session.SSO {
+		var link miniIdentityBinding
+		if db.First(&link, "app_id = ? AND open_id = ? AND issuer = ? AND subject = ?", session.AppID, session.OpenID, session.Issuer, session.Subject).Error != nil {
+			miniError(c, http.StatusUnauthorized, "微信绑定已变更，请重新登录")
 			return session, sitecontrol.Person{}, false
 		}
-		return session, sitecontrol.Person{}, true
 	}
-	personID, err := e.registry.Lookup(c.Request.Context(), sitecontrol.Mobile, e.config.MiniAppID, session.OpenID)
-	if err != nil || personID != session.PersonID {
-		miniError(c, http.StatusUnauthorized, "微信绑定已变更，请重新登录")
+	_, credentialTag, err := e.miniIdentity(ctx, session.Issuer, session.Subject)
+	if err != nil {
+		if errors.Is(err, system.ErrIdentityDenied) {
+			miniError(c, http.StatusUnauthorized, "账号当前不可用，请联系管理员")
+		} else {
+			miniError(c, http.StatusServiceUnavailable, "身份服务暂不可用")
+		}
 		return session, sitecontrol.Person{}, false
 	}
-	person, err := activePerson(db, personID)
+	if credentialTag != session.CredentialTag {
+		miniError(c, http.StatusUnauthorized, "小程序会话已失效")
+		return session, sitecontrol.Person{}, false
+	}
+	person, err := linkedPerson(db, session.Issuer, session.Subject)
 	if err != nil {
-		miniError(c, http.StatusForbidden, "业务账号已停用")
+		miniError(c, http.StatusServiceUnavailable, "业务权限暂不可用")
+		return session, sitecontrol.Person{}, false
+	}
+	if session.PersonID != "" && (person.ID != session.PersonID || person.SessionVersion != session.PersonVersion) {
+		miniError(c, http.StatusUnauthorized, "小程序会话已失效")
 		return session, sitecontrol.Person{}, false
 	}
 	return session, person, true
 }
 
+func (e endpoint) miniBindingSession(c *gin.Context) (miniSession, bool) {
+	session, _, ok := e.readMini(c)
+	if !ok {
+		return session, false
+	}
+	if !session.SSO || time.Until(session.ExpiresAt) <= miniSessionTTL-miniLoginTTL {
+		miniError(c, http.StatusForbidden, "请先重新验证账号密码，再操作微信绑定")
+		return session, false
+	}
+	return session, true
+}
+
 // miniLink godoc
 // @Tags SiteWechat
-// @Summary 确认绑定业务账号
-// @Param Authorization header string true "Bearer 小程序会话"
-// @Param data body codeInput true "通过业务身份绑定页取得的一次性代码"
+// @Summary 将当前微信绑定到刚完成账号登录的用户
+// @Param Authorization header string true "Bearer 新签发的账号登录会话"
+// @Param data body codeInput true "新的 wx.login 临时代码"
 // @Success 200 {object} response.Response
+// @Failure 409 {object} response.Response
 // @Router /site-wechat/mini/link [post]
 func (e endpoint) miniLink(c *gin.Context) {
-	session, _, ok := e.readMini(c, false)
+	session, ok := e.miniBindingSession(c)
 	if !ok {
 		return
 	}
-	var input codeInput
-	if miniBody(c, &input) != nil {
-		miniError(c, http.StatusBadRequest, "绑定码无效")
+	openID, ok := e.miniOpenID(c)
+	if !ok {
 		return
 	}
-	personID, err := e.registry.Redeem(c.Request.Context(), strings.TrimSpace(input.Code), sitecontrol.Mobile, e.config.MiniAppID, session.OpenID)
+	err := e.registry.linkMiniIdentity(c.Request.Context(), session, openID)
+	if errors.Is(err, ErrBinding) {
+		miniError(c, http.StatusConflict, "账号或微信已有绑定，请先解除原绑定")
+		return
+	}
 	if err != nil {
-		miniError(c, http.StatusForbidden, "绑定码已失效、渠道不匹配或账号已绑定")
+		miniError(c, http.StatusServiceUnavailable, "微信绑定暂不可用")
 		return
 	}
-	e.issueMini(c, session.OpenID, personID, session.Digest)
+	miniOK(c, gin.H{"wechatBound": true})
 }
 
 // miniUnlink godoc
 // @Tags SiteWechat
-// @Summary 解绑微信并作废小程序会话
-// @Param Authorization header string true "Bearer 小程序会话"
+// @Summary 重新验证账号密码后解绑微信并撤销微信会话
+// @Param Authorization header string true "Bearer 新签发的账号登录会话"
 // @Success 200 {object} response.Response
 // @Router /site-wechat/mini/unlink [post]
 func (e endpoint) miniUnlink(c *gin.Context) {
-	session, _, ok := e.readMini(c, true)
+	session, ok := e.miniBindingSession(c)
 	if !ok {
 		return
 	}
-	if err := e.registry.Revoke(c.Request.Context(), sitecontrol.Mobile, e.config.MiniAppID, session.OpenID); err != nil {
+	if err := e.registry.unlinkMiniIdentity(c.Request.Context(), session); err != nil {
 		miniError(c, http.StatusServiceUnavailable, "解绑暂不可用")
+		return
+	}
+	miniOK(c, gin.H{"wechatBound": false})
+}
+
+// miniLogout godoc
+// @Tags SiteWechat
+// @Summary 退出当前小程序会话
+// @Param Authorization header string true "Bearer 小程序会话"
+// @Success 200 {object} response.Response
+// @Router /site-wechat/mini/logout [post]
+func (e endpoint) miniLogout(c *gin.Context) {
+	token, ok := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
+	if !ok || len(token) != 43 {
+		miniError(c, http.StatusUnauthorized, "小程序会话已失效")
+		return
+	}
+	if err := e.registry.DB.WithContext(c.Request.Context()).Delete(&miniSession{}, "digest = ? AND app_id = ?", digest(token), e.config.MiniAppID).Error; err != nil {
+		miniError(c, http.StatusServiceUnavailable, "暂时无法退出登录")
 		return
 	}
 	miniOK(c, nil)
@@ -196,8 +301,12 @@ func (e endpoint) miniUnlink(c *gin.Context) {
 // @Success 200 {object} response.Response{data=[]sitecontrol.MySite}
 // @Router /site-wechat/mini/sites [get]
 func (e endpoint) miniSites(c *gin.Context) {
-	_, person, ok := e.readMini(c, true)
+	_, person, ok := e.readMini(c)
 	if !ok {
+		return
+	}
+	if person.ID == "" {
+		miniOK(c, []sitecontrol.MySite{})
 		return
 	}
 	sites, err := e.control.ChannelSites(c.Request.Context(), person.ID, sitecontrol.Mobile)
@@ -251,7 +360,7 @@ func (e endpoint) miniList(c *gin.Context) { e.miniRead(c) }
 func (e endpoint) miniDetail(c *gin.Context) { e.miniRead(c) }
 
 func (e endpoint) miniRead(c *gin.Context) {
-	_, person, ok := e.readMini(c, true)
+	_, person, ok := e.readMini(c)
 	if !ok {
 		return
 	}
@@ -275,7 +384,7 @@ func (e endpoint) miniRead(c *gin.Context) {
 // @Success 200 {object} response.Response{data=mobileAlert}
 // @Router /site-wechat/mini/alert-reference/{reference} [get]
 func (e endpoint) miniAlertReference(c *gin.Context) {
-	_, person, ok := e.readMini(c, true)
+	_, person, ok := e.readMini(c)
 	if !ok {
 		return
 	}
@@ -289,6 +398,10 @@ func (e endpoint) miniAlertReference(c *gin.Context) {
 }
 
 func (e endpoint) readResource(c *gin.Context, person sitecontrol.Person, siteID, resource string, id int64) {
+	if person.ID == "" {
+		miniError(c, http.StatusForbidden, "没有本站点的小程序访问权限")
+		return
+	}
 	if resource != "alerts" && resource != "targets" {
 		miniError(c, http.StatusNotFound, "资源不存在")
 		return

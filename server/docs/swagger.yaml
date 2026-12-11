@@ -1496,6 +1496,81 @@ definitions:
       user:
         $ref: '#/definitions/system.SysUser'
     type: object
+  sitewechat.localAccountInput:
+    properties:
+      active:
+        type: boolean
+      localUsername:
+        type: string
+      personId:
+        type: string
+      tenantId:
+        type: string
+    type: object
+  sitewechat.localAccountView:
+    properties:
+      active:
+        type: boolean
+      localUsername:
+        type: string
+      personId:
+        type: string
+      roster:
+        type: string
+      tenantId:
+        type: string
+      username:
+        type: string
+    type: object
+  sitewechat.miniAuthOptions:
+    properties:
+      localPassword:
+        type: boolean
+      sso:
+        type: boolean
+    type: object
+  sitewechat.miniLoginResult:
+    properties:
+      authenticated:
+        type: boolean
+      bound:
+        type: boolean
+      expiresAt:
+        type: string
+      method:
+        type: string
+      token:
+        type: string
+      username:
+        type: string
+      wechatBound:
+        type: boolean
+    type: object
+  sitewechat.miniPasswordInput:
+    properties:
+      password:
+        type: string
+      username:
+        type: string
+    type: object
+  sitewechat.miniSSOExchangeInput:
+    properties:
+      code:
+        type: string
+      ticket:
+        type: string
+    type: object
+  sitewechat.miniSSOStartResult:
+    properties:
+      challenge:
+        type: string
+      expiresAt:
+        type: string
+      loginUrl:
+        type: string
+      ticket:
+        type: string
+    type: object
   system.Condition:
     properties:
       ID:
@@ -2258,6 +2333,8 @@ definitions:
         items:
           $ref: '#/definitions/sitecontrol.Tenant'
         type: array
+      wechatEnabled:
+        type: boolean
     type: object
   sitecontrol.Person:
     properties:
@@ -2522,6 +2599,137 @@ definitions:
         type: integer
       triggerTime:
         type: integer
+    type: object
+  sitecontrol.alertHandling:
+    properties:
+      followUp:
+        type: string
+      handling:
+        type: string
+      id:
+        type: string
+      rootCause:
+        type: string
+    type: object
+  sitecontrol.alertIngestError:
+    properties:
+      error:
+        type: string
+    type: object
+  sitecontrol.alertMessage:
+    properties:
+      customerName:
+        type: string
+      details:
+        type: string
+      deviceIdent:
+        type: string
+      deviceName:
+        type: string
+      deviceType:
+        type: string
+      followUp:
+        type: string
+      handledAt:
+        type: string
+      handlerName:
+        type: string
+      handling:
+        type: string
+      id:
+        type: string
+      incidentId:
+        type: string
+      readAt:
+        type: string
+      recoveredAt:
+        type: integer
+      rootCause:
+        type: string
+      ruleName:
+        type: string
+      severity:
+        type: integer
+      siteId:
+        type: string
+      summary:
+        type: string
+      tenantId:
+        type: string
+      triggerValue:
+        type: string
+      triggeredAt:
+        type: integer
+    type: object
+  sitecontrol.alertPage:
+    properties:
+      list:
+        items:
+          $ref: '#/definitions/sitecontrol.alertMessage'
+        type: array
+      page:
+        type: integer
+      pageSize:
+        type: integer
+      total:
+        type: integer
+    type: object
+  sitecontrol.alertReadRequest:
+    properties:
+      ids:
+        items:
+          type: string
+        type: array
+    type: object
+  sitecontrol.alertTokenResult:
+    properties:
+      token:
+        type: string
+    type: object
+  sitecontrol.nightingaleAlert:
+    properties:
+      annotations:
+        additionalProperties:
+          type: string
+        type: object
+      cate:
+        type: string
+      first_trigger_time:
+        type: integer
+      hash:
+        type: string
+      id:
+        type: integer
+      incident_id:
+        type: string
+      is_recovered:
+        type: boolean
+      last_eval_time:
+        type: integer
+      recover_time:
+        type: integer
+      rule_name:
+        type: string
+      rule_note:
+        type: string
+      severity:
+        type: integer
+      tags:
+        items:
+          type: string
+        type: array
+      tags_map:
+        additionalProperties:
+          type: string
+        type: object
+      target_ident:
+        type: string
+      target_note:
+        type: string
+      trigger_time:
+        type: integer
+      trigger_value:
+        type: string
     type: object
   sitecontrol.vpnCode:
     properties:
@@ -6534,6 +6742,160 @@ paths:
       summary: 用站点同步证书获取本站名册和授权版本
       tags:
       - SiteControlMachine
+  /site-control/alerts:
+    get:
+      parameters:
+      - description: 客户、设备、规则或报警内容
+        in: query
+        name: q
+        type: string
+      - description: 1 或 2，省略时查询所有级别
+        in: query
+        name: severity
+        type: integer
+      - description: firing 或 recovered
+        in: query
+        name: status
+        type: string
+      - description: unread 或 read
+        in: query
+        name: read
+        type: string
+      - description: 报警起始时间，Unix 秒，包含
+        in: query
+        name: from
+        type: integer
+      - description: 报警结束时间，Unix 秒，不包含
+        in: query
+        name: to
+        type: integer
+      - default: 1
+        description: 页码
+        in: query
+        name: page
+        type: integer
+      - default: 20
+        description: 每页条数，上限 100
+        in: query
+        name: pageSize
+        type: integer
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/sitecontrol.alertPage'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - ApiKeyAuth: []
+      summary: 分页查询报警消息
+      tags:
+      - SiteControl
+  /site-control/alerts/handling:
+    post:
+      parameters:
+      - description: 报警 ID 和处理记录
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.alertHandling'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - ApiKeyAuth: []
+      summary: 保存报警处理记录
+      tags:
+      - SiteControl
+  /site-control/alerts/ingest:
+    post:
+      consumes:
+      - application/json
+      description: 使用客户的上报密钥或私有监听器上已验证的站点代理证书。重复上报和超出级别范围的事件返回 204。
+      parameters:
+      - description: Bearer <上报密钥>
+        in: header
+        name: Authorization
+        type: string
+      - description: 夜莺 Webhook 事件
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.nightingaleAlert'
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/sitecontrol.alertIngestError'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/sitecontrol.alertIngestError'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/sitecontrol.alertIngestError'
+      summary: 接收夜莺原生 Webhook 的 1、2 级故障及恢复事件
+      tags:
+      - SiteControlMachine
+  /site-control/alerts/read:
+    post:
+      parameters:
+      - description: 报警 ID 列表，最多 100 条
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.alertReadRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - ApiKeyAuth: []
+      summary: 批量标记报警已读
+      tags:
+      - SiteControl
+  /site-control/alerts/token:
+    post:
+      parameters:
+      - description: 已关联客户的 VPN 配置
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.vpnCodeRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/sitecontrol.alertTokenResult'
+              type: object
+      security:
+      - ApiKeyAuth: []
+      summary: 签发客户 VPN 的报警上报密钥并撤销上一个密钥
+      tags:
+      - SiteControl
   /site-control/assignment:
     post:
       parameters:
@@ -6966,6 +7328,92 @@ paths:
       summary: 查看微信绑定状态
       tags:
       - SiteWechat
+  /site-wechat/bind:
+    get:
+      parameters:
+      - description: mobile 或 notify
+        in: query
+        name: channel
+        type: string
+      - description: 公众号绑定的 AppID
+        in: query
+        name: appId
+        type: string
+      - description: 小程序发起统一登录时返回的 challenge
+        in: query
+        name: login_challenge
+        type: string
+      responses:
+        "302":
+          description: Found
+          schema:
+            type: string
+        "400":
+          description: Bad Request
+          schema:
+            type: string
+        "403":
+          description: Forbidden
+          schema:
+            type: string
+        "503":
+          description: Service Unavailable
+          schema:
+            type: string
+      summary: 打开微信绑定或小程序统一登录的浏览器入口
+      tags:
+      - SiteWechat
+  /site-wechat/bind/callback:
+    get:
+      parameters:
+      - description: 浏览器会话的状态凭据
+        in: query
+        name: state
+        required: true
+        type: string
+      - description: OIDC 授权码
+        in: query
+        name: code
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: string
+        "403":
+          description: Forbidden
+          schema:
+            type: string
+        "503":
+          description: Service Unavailable
+          schema:
+            type: string
+      summary: 接收 Keycloak 浏览器回调
+      tags:
+      - SiteWechat
+  /site-wechat/bind/confirm:
+    post:
+      consumes:
+      - application/x-www-form-urlencoded
+      parameters:
+      - description: 回调页表单中的确认凭据
+        in: formData
+        name: confirmation
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: string
+        "403":
+          description: Forbidden
+          schema:
+            type: string
+      summary: 在浏览器确认生成一次性登录码或绑定码
+      tags:
+      - SiteWechat
   /site-wechat/mini/alert-reference/{reference}:
     get:
       parameters:
@@ -6992,15 +7440,30 @@ paths:
       summary: 更换告警跳转引用为已授权详情
       tags:
       - SiteWechat
+  /site-wechat/mini/auth-options:
+    get:
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/sitewechat.miniAuthOptions'
+              type: object
+      summary: 获取小程序账号登录方式
+      tags:
+      - SiteWechat
   /site-wechat/mini/link:
     post:
       parameters:
-      - description: Bearer 小程序会话
+      - description: Bearer 新签发的账号登录会话
         in: header
         name: Authorization
         required: true
         type: string
-      - description: 通过业务身份绑定页取得的一次性代码
+      - description: 新的 wx.login 临时代码
         in: body
         name: data
         required: true
@@ -7011,7 +7474,11 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.Response'
-      summary: 确认绑定业务账号
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: 将当前微信绑定到刚完成账号登录的用户
       tags:
       - SiteWechat
   /site-wechat/mini/login:
@@ -7027,8 +7494,83 @@ paths:
         "200":
           description: OK
           schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/sitewechat.miniLoginResult'
+              type: object
+      summary: 微信免密登录或提示首次使用账号登录
+      tags:
+      - SiteWechat
+  /site-wechat/mini/logout:
+    post:
+      parameters:
+      - description: Bearer 小程序会话
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
             $ref: '#/definitions/response.Response'
-      summary: 微信小程序登录
+      summary: 退出当前小程序会话
+      tags:
+      - SiteWechat
+  /site-wechat/mini/password/login:
+    post:
+      parameters:
+      - description: GVA 用户名和本地密码
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/sitewechat.miniPasswordInput'
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/sitewechat.miniLoginResult'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Response'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/response.Response'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: 使用获准的 GVA 本地用户账号登录
+      tags:
+      - SiteWechat
+  /site-wechat/mini/profile:
+    get:
+      parameters:
+      - description: Bearer 小程序会话
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: 获取当前小程序登录账号和名称
       tags:
       - SiteWechat
   /site-wechat/mini/sites:
@@ -7052,6 +7594,137 @@ paths:
                   type: array
               type: object
       summary: 查看小程序的已授权站点
+      tags:
+      - SiteWechat
+  /site-wechat/mini/sites/{site}/archives/{category}:
+    get:
+      parameters:
+      - description: Bearer 小程序会话
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: 站点 ID
+        in: path
+        name: site
+        required: true
+        type: string
+      - description: inspection、training 或 incident
+        in: path
+        name: category
+        required: true
+        type: string
+      - description: 页码
+        in: query
+        name: page
+        type: integer
+      - description: 每页条数
+        in: query
+        name: limit
+        type: integer
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: 分页查询已授权站点的巡检、培训和故障报告
+      tags:
+      - SiteWechat
+  /site-wechat/mini/sites/{site}/archives/{category}/{id}:
+    get:
+      parameters:
+      - description: Bearer 小程序会话
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: 站点 ID
+        in: path
+        name: site
+        required: true
+        type: string
+      - description: inspection、training 或 incident
+        in: path
+        name: category
+        required: true
+        type: string
+      - description: 报告 ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: 读取报告详情和当前附件清单
+      tags:
+      - SiteWechat
+  /site-wechat/mini/sites/{site}/archives/{category}/{id}/files/{file}:
+    get:
+      parameters:
+      - description: Bearer 小程序会话
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: 站点 ID
+        in: path
+        name: site
+        required: true
+        type: string
+      - description: inspection、training 或 incident
+        in: path
+        name: category
+        required: true
+        type: string
+      - description: 报告 ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: 附件 ID
+        in: path
+        name: file
+        required: true
+        type: integer
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+      summary: 下载报告当前版本的附件
+      tags:
+      - SiteWechat
+  /site-wechat/mini/sites/{site}/cmdb/{section}:
+    get:
+      parameters:
+      - description: Bearer 小程序会话
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: 站点 ID
+        in: path
+        name: site
+        required: true
+        type: string
+      - description: access、devices、catalog 或 rack-alerts
+        in: path
+        name: section
+        required: true
+        type: string
+      - description: devices 下一页游标
+        in: query
+        name: cursor
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: 查询站点设备档案、机柜目录和设备告警
       tags:
       - SiteWechat
   /site-wechat/mini/sites/{site}/{resource}:
@@ -7119,10 +7792,63 @@ paths:
       summary: 查看已授权告警或监控对象详情
       tags:
       - SiteWechat
+  /site-wechat/mini/sso/exchange:
+    post:
+      parameters:
+      - description: 原请求的 ticket 和小程序网页自动交回的一次性凭据
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/sitewechat.miniSSOExchangeInput'
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/sitewechat.miniLoginResult'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: 用网页自动返回的凭据换取小程序会话
+      tags:
+      - SiteWechat
+  /site-wechat/mini/sso/start:
+    post:
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/sitewechat.miniSSOStartResult'
+              type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.Response'
+      summary: 启动小程序统一登录并获取浏览器入口
+      tags:
+      - SiteWechat
   /site-wechat/mini/unlink:
     post:
       parameters:
-      - description: Bearer 小程序会话
+      - description: Bearer 新签发的账号登录会话
         in: header
         name: Authorization
         required: true
@@ -7132,7 +7858,7 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.Response'
-      summary: 解绑微信并作废小程序会话
+      summary: 重新验证账号密码后解绑微信并撤销微信会话
       tags:
       - SiteWechat
   /site-control/vpn/code:
@@ -7190,6 +7916,41 @@ paths:
       summary: 查看站点 VPN 签发和就绪状态
       tags:
       - SiteControl
+  /site-control/wechat/local-account:
+    get:
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/sitewechat.localAccountView'
+              type: object
+      security:
+      - ApiKeyAuth: []
+      summary: 查看可登录小程序的 GVA 用户及站点人员关联
+      tags:
+      - SiteWechat
+    post:
+      parameters:
+      - description: 所属客户及已核验的夜莺用户名
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/sitewechat.localAccountInput'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - ApiKeyAuth: []
+      summary: 将已有 GVA 用户关联至客户与夜莺人员
+      tags:
+      - SiteWechat
   /site-vpn/enroll:
     post:
       parameters:

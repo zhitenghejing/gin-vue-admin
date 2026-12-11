@@ -18,6 +18,8 @@ Page({
     if (!this.path) { this.setData({ error: '资源链接无效' }); return }
     this.setData({ loading: true, error: '', item: null, triggerTime: '' })
     try {
+      const session = await api.resume()
+      if (!session.authenticated) throw new Error('请先登录小程序，再查看此资源')
       const item = await api.call(this.path)
       this.setData({ item, triggerTime: item.triggerTime ? new Date(item.triggerTime * 1000).toLocaleString() : '' })
     } catch (error) {

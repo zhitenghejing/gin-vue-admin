@@ -2,7 +2,7 @@ const { apiOrigin } = require('../config')
 
 const origin = String(apiOrigin || '').replace(/\/$/, '')
 let session = null
-let pending = null
+let pendingWechat = null
 
 function wxRequest(path, method, data, token) {
   if (!/^https:\/\/[^/]+$/.test(origin)) return Promise.reject(new Error('请配置已审核的 HTTPS 服务地址'))
@@ -25,43 +25,75 @@ function wxRequest(path, method, data, token) {
   })
 }
 
-function login() {
-  if (session && Date.parse(session.expiresAt) - Date.now() > 15000) return Promise.resolve(session)
-  if (pending) return pending
-  pending = new Promise((resolve, reject) => {
+function wxCode() {
+  return new Promise((resolve, reject) => {
     wx.login({
       success(value) {
-        if (!value.code) reject(new Error('微信登录失败，请重试'))
-        else resolve(value.code)
+        if (value.code) resolve(value.code)
+        else reject(new Error('微信登录失败，请重试'))
       },
       fail() { reject(new Error('微信登录失败，请重试')) }
     })
-  }).then((code) => wxRequest('/login', 'POST', { code }))
-    .then((value) => { session = value; return value })
-    .finally(() => { pending = null })
-  return pending
+  })
+}
+
+function login() {
+  if (!pendingWechat) {
+    pendingWechat = wxCode().then((code) => wxRequest('/login', 'POST', { code }))
+      .then((value) => {
+        session = value.authenticated ? value : null
+        return value
+      })
+      .finally(() => { pendingWechat = null })
+  }
+  return pendingWechat
+}
+
+function resume() {
+  return session ? Promise.resolve(session) : login()
+}
+
+async function startSSO() {
+  const value = await wxRequest('/sso/start', 'POST')
+  if (!value?.ticket || !value.loginUrl?.startsWith(origin + '/api/site-wechat/bind?')) {
+    throw new Error('账号登录入口暂不可用')
+  }
+  return value
+}
+
+async function exchangeSSO(ticket, receipt) {
+  const value = await wxRequest('/sso/exchange', 'POST', { ticket, code: receipt })
+  if (!value?.authenticated || !value.token) throw new Error('账号登录未完成')
+  session = value
+  return session
 }
 
 async function call(path, method = 'GET', data) {
-  let value = await login()
+  if (!session?.token) throw new Error('请先登录')
+  const current = session
   try {
-    return await wxRequest(path, method, data, value.token)
+    return await wxRequest(path, method, data, current.token)
   } catch (error) {
-    if (error.status !== 401) throw error
-    session = null
-    value = await login()
-    return wxRequest(path, method, data, value.token)
+    if (error.status === 401 && session === current) session = null
+    throw error
   }
 }
 
-async function link(code) {
-  session = await call('/link', 'POST', { code })
+async function link() {
+  const value = await call('/link', 'POST', { code: await wxCode() })
+  session = { ...session, wechatBound: value.wechatBound }
   return session
 }
 
 async function unlink() {
-  await call('/unlink', 'POST', {})
+  const value = await call('/unlink', 'POST', {})
+  session = { ...session, wechatBound: value.wechatBound }
+  return session
+}
+
+async function logout() {
+  if (session) await call('/logout', 'POST', {})
   session = null
 }
 
-module.exports = { call, login, link, unlink }
+module.exports = { call, login, resume, startSSO, exchangeSSO, link, unlink, logout }

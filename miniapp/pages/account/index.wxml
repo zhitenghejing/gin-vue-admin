@@ -1,0 +1,2 @@
+<view wx:if="{{error}}" class="screen"><view class="error">{{error}}</view></view>
+<web-view wx:elif="{{src}}" src="{{src}}" bindmessage="receiveResult" binderror="openFailed" />

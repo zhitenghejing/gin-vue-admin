@@ -1,18 +1,26 @@
 <view class="screen">
   <view class="heading">客户运维</view>
   <view class="error" wx:if="{{error}}">{{error}}</view>
-  <view class="panel" wx:if="{{session && !session.bound}}">
-    <view class="item-title">绑定业务账号</view>
-    <view class="item-meta">复制绑定页地址，在浏览器中用统一账号登录并生成绑定码。</view>
-    <button size="mini" bindtap="copyBinding" class="copy">复制绑定页地址</button>
-    <input value="{{bindingCode}}" bindinput="codeChanged" placeholder="粘贴绑定码" maxlength="70" aria-label="绑定码" />
-    <button type="primary" size="mini" loading="{{loading}}" bindtap="bind">确认绑定</button>
+  <view class="panel" wx:if="{{!account}}">
+    <view class="item-title">登录客户运维</view>
+    <view class="actions">
+      <button type="primary" size="mini" bindtap="accountLogin" loading="{{loading}}" disabled="{{loading}}">账号密码登录</button>
+      <button size="mini" bindtap="wechatLogin" disabled="{{loading}}">微信登录</button>
+    </view>
   </view>
-  <block wx:elif="{{session.bound}}">
+  <block wx:else>
+    <view class="panel">
+      <view class="item-title">{{account.username}}</view>
+      <view class="account-actions actions">
+        <button wx:if="{{!account.wechatBound}}" size="mini" bindtap="bind" disabled="{{loading}}">绑定微信</button>
+        <button wx:else size="mini" bindtap="unbind" disabled="{{loading}}">{{account.method === 'sso' ? '解除微信绑定' : '验证账号后解绑'}}</button>
+        <button size="mini" bindtap="logout" disabled="{{loading}}">退出登录</button>
+      </view>
+    </view>
     <picker wx:if="{{sites.length}}" mode="selector" range="{{sites}}" range-key="siteName" value="{{siteIndex}}" bindchange="changeSite">
       <view class="panel site-select">当前站点 <text class="site-select__name">{{sites[siteIndex].tenantName}} · {{sites[siteIndex].siteName}}</text></view>
     </picker>
-    <view class="panel" wx:else>{{loading ? '正在读取授权站点…' : '暂无允许访问的站点'}}</view>
+    <view class="panel" wx:else>{{loading ? '正在读取授权站点…' : '暂无已授权站点'}}</view>
     <view class="panel actions" wx:if="{{sites.length}}">
       <button size="mini" type="{{resource === 'alerts' ? 'primary' : 'default'}}" data-resource="alerts" bindtap="switchResource">活跃告警</button>
       <button size="mini" type="{{resource === 'targets' ? 'primary' : 'default'}}" data-resource="targets" bindtap="switchResource">监控对象</button>
@@ -27,8 +35,6 @@
     <view class="panel actions">
       <button size="mini" bindtap="refresh" loading="{{loading}}">刷新</button>
       <button wx:if="{{hasMore}}" size="mini" bindtap="more" loading="{{loading}}">加载更多</button>
-      <button size="mini" bindtap="unbind" disabled="{{loading}}">解绑</button>
     </view>
   </block>
-  <button wx:else size="mini" type="primary" bindtap="refresh" loading="{{loading}}">{{loading ? '正在登录' : '重新登录'}}</button>
 </view>

@@ -1,5 +1,5 @@
 {
-  "pages": ["pages/portal/index", "pages/alerts/index"],
+  "pages": ["pages/portal/index", "pages/alerts/index", "pages/account/index"],
   "window": {
     "navigationBarTitleText": "客户运维",
     "navigationBarBackgroundColor": "#103935",

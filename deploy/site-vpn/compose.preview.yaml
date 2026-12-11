@@ -1,0 +1,21 @@
+services:
+  openvpn:
+    build:
+      context: .
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN]
+    group_add:
+      - "${GVA_SITE_VPN_PREVIEW_GID:?Set the local management group ID}"
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /run:mode=0755
+    ports:
+      - "${GVA_SITE_VPN_PREVIEW_HOST:?Set the preview listener address}:${GVA_SITE_VPN_PREVIEW_PORT:?Set the preview UDP port}:${GVA_SITE_VPN_PREVIEW_PORT}/udp"
+    volumes:
+      - "${GVA_SITE_VPN_HUB_DIR:?Set the private hub directory}:/etc/openvpn/site-hub:ro"
+      - "${GVA_SITE_VPN_HUB_CONTROL:?Set the private management directory}:/run/gva-vpn-control"
+    restart: unless-stopped
