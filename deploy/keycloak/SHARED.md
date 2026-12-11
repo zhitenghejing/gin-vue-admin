@@ -2,7 +2,7 @@
 
 共享认证入口为 <https://gva-auth.zhiteng.win>，issuer 为 `https://gva-auth.zhiteng.win/realms/gva-local`。管理台 <https://gva-auth.zhiteng.win/admin/> 使用 `bootstrap-admin`，平台既有测试管理员为 `dev-admin`。既有 `test_user01` 等用户保留在同一个 realm，密码以 Keycloak 当前设置为准。
 
-当前 identity worktree 的预览入口为 <https://gva-dev2.zhiteng.win>，LAN 网关为 `http://192.168.0.152:30411`。LAN 页面点击登录会先跳转到规范 HTTPS 平台入口，再创建浏览器事务 Cookie；OAuth 回调、刷新 Cookie 和退出返回也固定在该 HTTPS origin，避免跨 origin 丢失登录状态。地址没有预设到期时间，有效期取决于服务持续运行；以 `make preview-status` 的实际结果为准。另一 worktree 的 `gva-dev1` 和端口 30410 独立保留。
+当前 identity worktree 的预览入口为 <https://gva-dev2.zhiteng.win>，LAN 网关为 `http://192.168.0.152:30411`。启用统一身份后，访问致慧会自动启动登录。使用 LAN 地址的预览会先切换到配置的登录 origin，再创建浏览器事务 Cookie，OAuth 回调、刷新 Cookie 和退出返回都使用该 origin。地址有效期取决于服务持续运行，以 `make preview-status` 的实际结果为准。另一 worktree 的 `gva-dev1` 和端口 30410 独立保留。
 
 ## 生命周期与数据
 
@@ -117,3 +117,9 @@ systemctl --user status gva-shared-auth-egress.service
 ## 配置依据
 
 按 Keycloak 的[固定 hostname 配置](https://www.keycloak.org/server/hostname)设置完整 HTTPS URL；认证端口仅发布到回环，cloudflared 通过 HTTP 到达本地，使用 `xforwarded` 识别 HTTPS origin，见[反向代理说明](https://www.keycloak.org/server/reverseproxy)。没有公开健康管理端口 9000。认证隧道生命周期与每个 preview 的局域网/公网服务分开。
+
+### 夜莺站点的账号登录
+
+将 `deploy/keycloak/themes/nightingale-ops` 只读挂载到 `/opt/keycloak/themes/nightingale-ops`。运行中的开发容器也可复制此目录进行预览。只在目标夜莺站点的 LAN OIDC 客户端设置 `attributes.login_theme=nightingale-ops`，并将 `baseUrl` 设为该夜莺站点的 HTTPS 根地址。保留客户端现有回调地址、授权码流程和 PKCE 设置。配置后可在夜莺站点启用 `Center.SiteAccess.LANBrandedLogin`。用户从夜莺登录入口直接看到夜莺样式的账号密码表单，Keycloak 继续执行账号验证和首次改密。
+
+回退时先关闭夜莺的 `LANBrandedLogin`，再恢复该客户端原有的 `login_theme` 与 `baseUrl`。

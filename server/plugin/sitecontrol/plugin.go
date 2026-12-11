@@ -116,6 +116,7 @@ var engineerEndpoints = []endpoint{
 }
 
 var adminEndpoints = []endpoint{
+	{http.MethodPost, "/user/setConsoleAdmission", "设置公司账号中控准入"},
 	{http.MethodGet, "/site-control/overview", "查看站点运营配置"},
 	{http.MethodGet, "/site-control/audit", "查询站点访问审计"},
 	{http.MethodPost, "/site-control/tenant", "设置客户"},

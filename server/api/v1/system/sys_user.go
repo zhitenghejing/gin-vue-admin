@@ -185,6 +185,16 @@ func (b *BaseApi) Register(c *gin.Context) {
 		response.FailWithMessage(err.Error(), c)
 		return
 	}
+	if r.ConsoleAdmission {
+		if !canManageConsoleAdmission(c) {
+			response.FailWithMessage("没有中控准入管理权限", c)
+			return
+		}
+		if err := checkConsoleRoles(c, r.AuthorityId, r.AuthorityIds); err != nil {
+			response.FailWithMessage(err.Error(), c)
+			return
+		}
+	}
 	var authorities []system.SysAuthority
 	for _, v := range r.AuthorityIds {
 		authorities = append(authorities, system.SysAuthority{
@@ -192,8 +202,17 @@ func (b *BaseApi) Register(c *gin.Context) {
 		})
 	}
 	user := &system.SysUser{Username: r.Username, NickName: r.NickName, Password: r.Password, HeaderImg: r.HeaderImg, AuthorityId: r.AuthorityId, Authorities: authorities, Enable: r.Enable, Phone: r.Phone, Email: r.Email}
-	userReturn, err := userService.Register(*user)
+	options := sysService.ManagedAdminOptions{FirstName: r.FirstName, LastName: r.LastName, ConsoleAdmission: r.ConsoleAdmission}
+	userReturn, err := userService.Register(c.Request.Context(), *user, options)
 	if err != nil {
+		if errors.Is(err, sysService.ErrIdentityUsernameTaken) {
+			response.FailWithDetailed(gin.H{"usernameConflict": true}, err.Error(), c)
+			return
+		}
+		if errors.Is(err, sysService.ErrManagedAdminName) {
+			response.FailWithMessage(err.Error(), c)
+			return
+		}
 		global.GVA_LOG.Error("注册失败!", zap.Error(err))
 		response.FailWithDetailed(systemRes.SysUserResponse{User: userReturn}, "注册失败", c)
 		return
@@ -263,11 +282,26 @@ func (b *BaseApi) GetUserList(c *gin.Context) {
 		response.FailWithMessage("获取失败", c)
 		return
 	}
-	response.OkWithDetailed(response.PageResult{
+	page := response.PageResult{
 		List:     list,
 		Total:    total,
 		Page:     pageInfo.Page,
 		PageSize: pageInfo.PageSize,
+	}
+	identity := global.GVA_CONFIG.Identity
+	if !identity.Enabled || !identity.RequireCompanyAdmission {
+		response.OkWithDetailed(page, "获取成功", c)
+		return
+	}
+	rows, err := companyUserRows(c.Request.Context(), list)
+	if err != nil {
+		global.GVA_LOG.Error("获取中控准入失败", zap.Error(err))
+		response.FailWithMessage("获取中控准入失败", c)
+		return
+	}
+	page.List = rows
+	response.OkWithDetailed(systemRes.ConsoleUserPage{
+		PageResult: page, ConsoleAdmissionRequired: true, CanManageConsoleAdmission: canManageConsoleAdmission(c),
 	}, "获取成功", c)
 }
 

@@ -14,6 +14,7 @@ type IdentityAccount struct {
 	AdminBindingKey  *string `json:"-" gorm:"size:64;uniqueIndex"`
 	AdminUserID      uint    `json:"adminUserId" gorm:"index"`
 	CustomerEmployee bool    `json:"-" gorm:"not null;default:false"`
+	LocalNickname    bool    `json:"-" gorm:"not null;default:false"`
 	// A pending local disable must stay closed while Keycloak is unreachable.
 	AdminDisablePending bool `json:"-" gorm:"not null;default:false"`
 }

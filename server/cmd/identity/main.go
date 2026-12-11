@@ -12,7 +12,6 @@ import (
 	"github.com/flipped-aurora/gin-vue-admin/server/global"
 	"github.com/flipped-aurora/gin-vue-admin/server/initialize"
 	"github.com/flipped-aurora/gin-vue-admin/server/service"
-	"github.com/spf13/viper"
 	"go.uber.org/zap"
 )
 
@@ -27,28 +26,41 @@ func main() {
 	cleanup := flag.Bool("cleanup", false, "remove expired identity transactions, grants and sessions")
 	admit := flag.Bool("console-admit", false, "允许已完成显式绑定的公司账号登录致慧控制台")
 	deny := flag.Bool("console-deny", false, "仅撤销致慧控制台准入")
+	render := flag.Bool("company-render-config", false, "render the private company installation config from environment")
+	company := flag.Bool("company-bootstrap", false, "bootstrap a dedicated company PostgreSQL deployment and admit the explicit administrator")
+	defaultConfig := flag.String("company-default-config", "/app/config.docker.yaml", "供 company-render-config 读取的致慧配置模板")
 	flag.Parse()
-	if (*admit && *deny) || !*migrate && !*initRole && !*cleanup && *previousIssuer == "" && (*userID == 0 || !*provision && !*admit && !*deny && *subject == "") {
+	if *render {
+		if err := renderCompanyConfig(*cfg, *defaultConfig); err != nil {
+			fmt.Fprintln(os.Stderr, "生成公司中控配置失败:", err)
+			os.Exit(1)
+		}
+		fmt.Println("公司中控私有配置已就绪")
+		return
+	}
+	if (*admit && *deny) || (*company && (*userID == 0 || *subject == "")) || !*company && !*migrate && !*initRole && !*cleanup && *previousIssuer == "" && (*userID == 0 || !*provision && !*admit && !*deny && *subject == "") {
 		fmt.Fprintln(os.Stderr, "使用 --migrate、--cleanup，或 --user-id 配合 --subject/--provision")
 		os.Exit(2)
 	}
-	v := viper.New()
-	v.SetConfigFile(*cfg)
-	if err := v.ReadInConfig(); err != nil {
-		fmt.Fprintln(os.Stderr, "无法读取配置")
+	conf, err := readConfig(*cfg)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "无法读取配置或配置无效")
 		os.Exit(1)
 	}
-	if err := v.Unmarshal(&global.GVA_CONFIG); err != nil {
-		fmt.Fprintln(os.Stderr, "配置无效")
-		os.Exit(1)
-	}
+	global.GVA_CONFIG = conf
 	global.GVA_LOG = zap.NewNop()
 	global.GVA_DB = initialize.Gorm()
 	runtime, err := service.ServiceGroupApp.SystemServiceGroup.IdentityService.Runtime()
 	if err == nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		timeout := 30 * time.Second
+		if *company {
+			timeout = 3 * time.Minute
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
-		if *migrate {
+		if *company {
+			err = runtime.BootstrapCompanyConsole(ctx, *userID, *subject)
+		} else if *migrate {
 			err = runtime.Migrate(ctx)
 		} else if *initRole {
 			err = runtime.InitLoginRole(ctx)

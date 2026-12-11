@@ -168,7 +168,29 @@ func TestCustomerEmployeePrepareRecoversAmbiguousResultWithoutChangingPassword(t
 	require.Equal(t, CustomerEmployeeIdentity{Issuer: r.cfg.Issuer, Subject: "remote-existing"}, recovered)
 	data.BusinessID = "another-customer-request"
 	_, err = r.PrepareCustomerEmployee(ctx, data)
-	require.ErrorIs(t, err, ErrCustomerIdentityConflict)
+	require.ErrorIs(t, err, ErrIdentityUsernameTaken)
+}
+
+func TestCustomerEmployeePrepareReportsUsernameConflictDuringCreate(t *testing.T) {
+	ctx := context.Background()
+	const providerBody = "private conflict details"
+	r := customerKeycloakRuntime(t, func(w http.ResponseWriter, req *http.Request) {
+		switch req.Method + " " + req.URL.Path {
+		case "GET " + customerDirectoryPath:
+			_ = json.NewEncoder(w).Encode([]directoryUser{})
+		case "POST " + customerDirectoryPath:
+			http.Error(w, providerBody, http.StatusConflict)
+		default:
+			t.Errorf("unexpected Keycloak request %s %s", req.Method, req.URL.Path)
+			http.NotFound(w, req)
+		}
+	})
+
+	data := CustomerEmployeeIdentityInput{BusinessID: "one-request", Username: "customer", FirstName: "F", LastName: "L", Password: "TemporaryTest1!"}
+	identity, err := r.PrepareCustomerEmployee(ctx, data)
+	require.ErrorIs(t, err, ErrIdentityUsernameTaken)
+	require.NotContains(t, err.Error(), providerBody)
+	require.Empty(t, identity)
 }
 
 func TestCustomerEmployeeDirectoryErrorsDoNotExposeProviderBody(t *testing.T) {

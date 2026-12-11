@@ -16,9 +16,10 @@ import (
 )
 
 var (
-	ErrIdentityRefreshBusy = errors.New("登录态正在刷新，请稍后重试")
-	ErrIdentityDenied      = errors.New("身份或登录状态无效")
-	ErrIdentityUnavailable = errors.New("统一身份服务暂不可用")
+	ErrIdentityRefreshBusy   = errors.New("登录态正在刷新，请稍后重试")
+	ErrIdentityDenied        = errors.New("身份或登录状态无效")
+	ErrIdentityUnavailable   = errors.New("统一身份服务暂不可用")
+	ErrIdentityUsernameTaken = errors.New("该用户名已被使用")
 )
 
 type directoryCredential struct {
@@ -89,11 +90,14 @@ func (d *keycloakDirectory) request(ctx context.Context, method, path string, bo
 	if err != nil {
 		return 0, "", err
 	}
-	pos := strings.LastIndex(d.cfg.Issuer, "/realms/")
-	if pos < 0 {
-		return 0, "", ErrIdentityUnavailable
+	base := d.cfg.DirectoryBaseURL
+	if base == "" {
+		pos := strings.LastIndex(d.cfg.Issuer, "/realms/")
+		if pos < 0 {
+			return 0, "", ErrIdentityUnavailable
+		}
+		base = d.cfg.Issuer[:pos] + "/admin" + d.cfg.Issuer[pos:]
 	}
-	endpoint := d.cfg.Issuer[:pos] + "/admin" + d.cfg.Issuer[pos:] + path
 	var reader io.Reader
 	if body != nil {
 		data, err := json.Marshal(body)
@@ -102,7 +106,7 @@ func (d *keycloakDirectory) request(ctx context.Context, method, path string, bo
 		}
 		reader = bytes.NewReader(data)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, endpoint, reader)
+	req, err := http.NewRequestWithContext(ctx, method, base+path, reader)
 	if err != nil {
 		return 0, "", ErrIdentityUnavailable
 	}
@@ -138,14 +142,29 @@ func (d *keycloakDirectory) User(ctx context.Context, subject string) (directory
 }
 
 func (d *keycloakDirectory) Create(ctx context.Context, user directoryUser) (directoryUser, error) {
+	if taken, err := d.usernameTaken(ctx, user.Username); err != nil {
+		return user, err
+	} else if taken {
+		return user, ErrIdentityUsernameTaken
+	}
 	created, status, err := d.create(ctx, user)
 	if status == http.StatusConflict {
-		return user, errors.New("身份账号已存在，请显式绑定")
+		if taken, lookupErr := d.usernameTaken(ctx, user.Username); lookupErr == nil && taken {
+			return user, ErrIdentityUsernameTaken
+		}
+		return user, errors.New("身份账号或邮箱已被使用")
 	}
 	if err != nil {
 		return user, err
 	}
 	return created, nil
+}
+
+func (d *keycloakDirectory) usernameTaken(ctx context.Context, username string) (bool, error) {
+	query := url.Values{"username": {username}, "exact": {"true"}, "max": {"1"}}
+	var matches []directoryUser
+	_, _, err := d.request(ctx, http.MethodGet, "/users?"+query.Encode(), nil, &matches)
+	return len(matches) > 0, err
 }
 
 func (d *keycloakDirectory) create(ctx context.Context, user directoryUser) (directoryUser, int, error) {

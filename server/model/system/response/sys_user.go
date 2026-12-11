@@ -1,11 +1,24 @@
 package response
 
 import (
+	"github.com/flipped-aurora/gin-vue-admin/server/model/common/response"
 	"github.com/flipped-aurora/gin-vue-admin/server/model/system"
 )
 
 type SysUserResponse struct {
 	User system.SysUser `json:"user"`
+}
+
+type ConsoleUser struct {
+	system.SysUser
+	IdentityBound    bool `json:"identityBound"`
+	ConsoleAdmission bool `json:"consoleAdmission"`
+}
+
+type ConsoleUserPage struct {
+	response.PageResult
+	ConsoleAdmissionRequired  bool `json:"consoleAdmissionRequired"`
+	CanManageConsoleAdmission bool `json:"canManageConsoleAdmission"`
 }
 
 type LoginResponse struct {

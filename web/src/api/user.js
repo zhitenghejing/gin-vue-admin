@@ -25,7 +25,7 @@ export const captcha = () => {
 // @Summary 用户注册
 // @Produce  application/json
 // @Param data body {username:"string",password:"string"}
-// @Router /base/resige [post]
+// @Router /user/admin_register [post]
 export const register = (data) => {
   return service({
     url: '/user/admin_register',
@@ -33,6 +33,13 @@ export const register = (data) => {
     data: data
   })
 }
+
+/** Set the console login admission of an existing unified identity. */
+export const setConsoleAdmission = (data) => service({
+  url: '/user/setConsoleAdmission',
+  method: 'post',
+  data
+})
 
 // @Summary 修改密码
 // @Produce  application/json

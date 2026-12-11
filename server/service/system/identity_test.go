@@ -136,6 +136,62 @@ func TestCompanyConsoleAdmissionAndMFA(t *testing.T) {
 	require.Empty(t, d.ended)
 }
 
+func TestCreateManagedAdminWithConsoleAdmission(t *testing.T) {
+	r, directory := newIdentityTestRuntime(t)
+	r.cfg.RequireCompanyAdmission = true
+	ctx := context.Background()
+	user := model.SysUser{Username: " Alice ", Password: "temporary-password", NickName: "运维小组", AuthorityId: 17, Enable: 1}
+	options := ManagedAdminOptions{FirstName: "丽", LastName: "李", ConsoleAdmission: true}
+
+	created, err := r.CreateManagedAdmin(ctx, user, options)
+	require.NoError(t, err)
+	require.Equal(t, "alice", created.Username)
+	account, err := r.managedAdminAccount(r.db, created.ID)
+	require.NoError(t, err)
+	require.NoError(t, r.checkConsoleAdmission(ctx, account.ID))
+	remote := directory.users[account.Subject]
+	require.Equal(t, "丽", remote.FirstName)
+	require.Equal(t, "李", remote.LastName)
+
+	require.NoError(t, r.syncIdentityProfile(ctx, account, remote))
+	require.NoError(t, r.db.First(&created, created.ID).Error)
+	require.Equal(t, "运维小组", created.NickName)
+	created.NickName = "平台运维"
+	require.NoError(t, r.UpdateManagedAdmin(ctx, 0, created))
+	require.Equal(t, "丽", directory.users[account.Subject].FirstName)
+
+	require.NoError(t, r.SetCompanyConsoleAdmission(ctx, created.ID, false))
+	require.ErrorIs(t, r.checkConsoleAdmission(ctx, account.ID), ErrIdentityDenied)
+	require.True(t, directory.users[account.Subject].Enabled)
+}
+
+func TestCreateManagedAdminRejectsLegacyUsernameConflict(t *testing.T) {
+	r, directory := newIdentityTestRuntime(t)
+	require.NoError(t, r.db.Create(&model.SysUser{Username: "\tÄnne ", Enable: 1}).Error)
+	user := model.SysUser{Username: "änne", Password: "temporary-password", NickName: "新版用户", AuthorityId: 17, Enable: 1}
+	_, err := r.CreateManagedAdmin(context.Background(), user, ManagedAdminOptions{})
+	require.ErrorIs(t, err, ErrIdentityUsernameTaken)
+	require.Empty(t, directory.users)
+}
+
+func TestCreateManagedAdminRollsBackWhenAdmissionCannotBeSaved(t *testing.T) {
+	r, directory := newIdentityTestRuntime(t)
+	r.cfg.RequireCompanyAdmission = true
+	require.NoError(t, r.db.Migrator().DropTable(&model.ConsoleAdmission{}))
+	user := model.SysUser{Username: "rollback", Password: "temporary-password", NickName: "运维人员", AuthorityId: 17, Enable: 1}
+	_, err := r.CreateManagedAdmin(context.Background(), user, ManagedAdminOptions{ConsoleAdmission: true})
+	require.Error(t, err)
+	var count int64
+	require.NoError(t, r.db.Model(&model.SysUser{}).Count(&count).Error)
+	require.Zero(t, count)
+	require.NoError(t, r.db.Model(&model.IdentityAccount{}).Count(&count).Error)
+	require.Zero(t, count)
+	require.Len(t, directory.users, 1)
+	for _, remote := range directory.users {
+		require.False(t, remote.Enabled)
+	}
+}
+
 func TestIdentityRefreshRotationReplayAndAbsoluteLifetime(t *testing.T) {
 	r, d := newIdentityTestRuntime(t)
 	ctx := context.Background()
@@ -422,7 +478,7 @@ func TestManagedDisableRemainsClosedWhenKeycloakIsUnavailable(t *testing.T) {
 	require.ErrorIs(t, err, ErrIdentityDenied)
 
 	// A provider response from before the disable cannot reopen the local account.
-	require.NoError(t, r.syncIdentityProfile(ctx, user.ID, d.users[user.Username]))
+	require.NoError(t, r.syncIdentityProfile(ctx, model.IdentityAccount{AdminUserID: user.ID}, d.users[user.Username]))
 	var current model.SysUser
 	require.NoError(t, r.db.First(&current, user.ID).Error)
 	require.Equal(t, 2, current.Enable)

@@ -1,0 +1,66 @@
+services:
+  edge:
+    networks:
+      default:
+        aliases:
+          - ${KC_HOST:?Set KC_HOST to the HTTPS issuer hostname}
+    volumes:
+      - ${KC_TLS_CERT:?Set KC_TLS_CERT}:/run/company-tls/auth.crt:ro
+      - ${KC_TLS_KEY:?Set KC_TLS_KEY}:/run/company-tls/auth.key:ro
+
+  keycloak-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: ${KC_POSTGRES_PASSWORD:?Set KC_POSTGRES_PASSWORD}
+    volumes:
+      - keycloak-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U keycloak -d keycloak"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: [start]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://keycloak-db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KC_POSTGRES_PASSWORD:?Set KC_POSTGRES_PASSWORD}
+      KC_HOSTNAME: ${KC_PUBLIC_URL:?Set KC_PUBLIC_URL to the canonical HTTPS origin}
+      KC_HOSTNAME_STRICT: 'true'
+      KC_HTTP_ENABLED: 'true'
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: 'true'
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:?Set KC_BOOTSTRAP_ADMIN_USERNAME}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:?Set KC_BOOTSTRAP_ADMIN_PASSWORD}
+    depends_on:
+      keycloak-db:
+        condition: service_healthy
+    ports:
+      - '127.0.0.1:${KC_ADMIN_LOCAL_PORT:-18081}:8080'
+    volumes:
+      - ../keycloak/themes/gva-console:/opt/keycloak/themes/gva-console:ro
+      - ../keycloak/themes/nightingale-ops:/opt/keycloak/themes/nightingale-ops:ro
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -ec
+        - |
+          exec 3<>/dev/tcp/127.0.0.1/9000
+          printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3
+          read -r status <&3
+          [[ "$$status" == 'HTTP/1.1 200 '* ]]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 30s
+    restart: unless-stopped
+
+volumes:
+  keycloak-postgres:

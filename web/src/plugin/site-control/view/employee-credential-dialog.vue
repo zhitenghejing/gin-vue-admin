@@ -27,8 +27,14 @@
             <el-option v-for="tenant in tenants" :key="tenant.id" :value="tenant.id" :label="tenant.name" />
           </el-select>
         </el-form-item>
-        <el-form-item label="登录账号" required>
-          <el-input v-model.trim="form.username" :disabled="Boolean(openingRecord)" maxlength="120" autocomplete="off" />
+        <el-form-item label="登录账号" :error="usernameError" required>
+          <el-input
+            v-model.trim="form.username"
+            :disabled="Boolean(openingRecord)"
+            maxlength="120"
+            autocomplete="off"
+            @input="usernameError = ''"
+          />
         </el-form-item>
         <div class="grid grid-cols-2 gap-3">
           <el-form-item label="姓" required>
@@ -90,6 +96,7 @@ const form = ref({
 })
 const latestOpening = ref(props.opening)
 const password = ref('')
+const usernameError = ref('')
 const saving = ref(false)
 const openingRecord = computed(() => latestOpening.value ?? props.openings.find((row) => row.id === form.value.id))
 const needsPassword = computed(() => Boolean(props.employee) || openingRecord.value?.needsPassword !== false)
@@ -131,7 +138,7 @@ function close() {
 }
 
 async function submit() {
-  if (saving.value) return
+  if (saving.value || usernameError.value) return
   const { id, tenantId, username, firstName, lastName } = form.value
   if (!tenantId || (!props.employee && (!username || !firstName || !lastName))) {
     ElMessage.warning('请选择客户并填写登录账号和姓名')
@@ -154,7 +161,14 @@ async function submit() {
       close()
       return
     }
-    if (!props.employee && res.data?.id === id) latestOpening.value = res.data
+    if (!props.employee && res.data?.usernameConflict === true) {
+      // A new username belongs to a new request; the failed request is immutable.
+      form.value.id = openingID()
+      latestOpening.value = null
+      usernameError.value = '该用户名已被使用'
+    } else if (!props.employee && res.data?.id === id) {
+      latestOpening.value = res.data
+    }
     emit('changed', props.employee?.id)
   } catch {
     emit('changed', props.employee?.id)

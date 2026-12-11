@@ -56,6 +56,9 @@ func (r *identityRuntime) checkConsoleAdmission(ctx context.Context, accountID u
 // console revocation does not disable the account or end its Keycloak sessions.
 func (r *identityRuntime) SetCompanyConsoleAdmission(ctx context.Context, userID uint, active bool) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if _, err := lockManagedAdmin(tx, userID); err != nil {
+			return err
+		}
 		var account model.IdentityAccount
 		if err := tx.First(&account, "admin_user_id = ? AND issuer = ?", userID, r.cfg.Issuer).Error; err != nil {
 			return err

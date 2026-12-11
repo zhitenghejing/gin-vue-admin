@@ -41,6 +41,21 @@ func TestIdentitySecretEnvironment(t *testing.T) {
 	require.Equal(t, "environment-secret", c.WithEnvironment().ClientSecret)
 }
 
+func TestIdentityDirectoryBaseURLStaysBoundToIssuerRealm(t *testing.T) {
+	c := validIdentityConfig()
+	t.Setenv("GVA_IDENTITY_DIRECTORY_BASE_URL", "http://keycloak:8080/admin/realms/test")
+	c = c.WithEnvironment()
+	require.NoError(t, c.Validate(strings.Repeat("s", 32)))
+	for _, address := range []string{
+		"https://admin.example/admin/realms/another",
+		"https://admin.example/admin/realms/test?unexpected=1",
+		"https://owner@admin.example/admin/realms/test",
+	} {
+		c.DirectoryBaseURL = address
+		require.Error(t, c.Validate(strings.Repeat("s", 32)))
+	}
+}
+
 func TestIdentityLANHTTPRequiresExplicitPrivateHost(t *testing.T) {
 	c := validIdentityConfig()
 	c.Issuer = "http://192.168.0.152:18080/realms/test"

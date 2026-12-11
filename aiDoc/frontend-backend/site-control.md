@@ -7,7 +7,7 @@
 ## 开通顺序
 
 1. 为运行环境设置 致慧 的 Keycloak Client、回调及管理服务账号。在 Keycloak 的浏览器流程中配置实际 MFA，给应用启用与该流程对应的 ACR。站点中控使用 `identity.require-company-admission: true`、`identity.console-mfa-acr` 和 `GVA_SITE_CONTROL_ENABLED=true`。
-2. 迁移身份表后，用 `go run ./cmd/identity -config <private.yaml> -user-id <id> -console-admit` 准入已显式绑定的公司后台账号。具有中控准入且处于启用状态的绑定账号可在「工程师派工」中选择，也可查看「我的客户」。设置 `GVA_SITE_CONTROL_ADMIN_USER_IDS` 指定有权配置客户和站点的管理员。退出公司中控可用同一命令的 `-console-deny`。
+2. 迁移身份表后，用 `go run ./cmd/identity -config <private.yaml> -user-id <id> -console-admit` 准入首个已绑定的公司管理员。设置 `GVA_SITE_CONTROL_ADMIN_USER_IDS` 指定中控管理员。具备用户管理权限的中控管理员可在「新增用户」同时开通准入，也可在「用户管理」开通或撤销已有绑定账号的准入。启用且获准入的公司账号可用于工程师派工。管理命令的 `-console-deny` 也可撤销准入。
 3. 配置额外的机器 mTLS 入口。环境变量为 `GVA_SITE_CONTROL_TLS_BIND`、`GVA_SITE_CONTROL_TLS_CERT_FILE`、`GVA_SITE_CONTROL_TLS_KEY_FILE` 和 `GVA_SITE_CONTROL_TLS_CLIENT_CA_FILE`。客户端 TLS 证书按站点登记 SHA-256 指纹。机器入口只允许指定同步或远程网关接口。管理员使用普通 致慧 Web 入口。
 4. 在「客户与站点」建档，填写固定远程 HTTPS origin、院方线下约定，登记站点同步、远程网关证书指纹。夜莺同步业务组后，可选院方允许的范围。空选项表示开通时允许全部当前同步的业务组。续期保留原批准范围，勾选范围更新后才加入已获批准的新组。授权历史逐版本保存时间、范围、操作人和院方约定。
 5. 在「工程师派工」选客户并一次选择多名现有公司人员。派工可在建站前或建站后进行。站点就绪后另开通有有效期的 Web 授权。从客户派工名单移除人员时会结束该关系并撤销其在该客户的各渠道授权。

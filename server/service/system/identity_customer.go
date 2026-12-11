@@ -76,7 +76,7 @@ func (r *identityRuntime) PrepareCustomerEmployee(ctx context.Context, data Cust
 			return identity, lookupErr
 		}
 		if status == http.StatusConflict {
-			return CustomerEmployeeIdentity{}, ErrCustomerIdentityConflict
+			return CustomerEmployeeIdentity{}, ErrIdentityUsernameTaken
 		}
 	}
 	return CustomerEmployeeIdentity{}, ErrIdentityUnavailable
@@ -92,8 +92,11 @@ func (r *identityRuntime) findCustomerEmployee(ctx context.Context, directory *k
 		return CustomerEmployeeIdentity{}, false, nil
 	}
 	user := matches[0]
-	if len(matches) != 1 || !strings.EqualFold(user.Username, username) || !customerOwnsDirectoryUser(user, businessID) {
+	if len(matches) != 1 || !strings.EqualFold(user.Username, username) {
 		return CustomerEmployeeIdentity{}, false, ErrCustomerIdentityConflict
+	}
+	if !customerOwnsDirectoryUser(user, businessID) {
+		return CustomerEmployeeIdentity{}, false, ErrIdentityUsernameTaken
 	}
 	if err := requireNotCompanyIdentity(r.db.WithContext(ctx), r.cfg.Issuer, user.ID); err != nil {
 		return CustomerEmployeeIdentity{}, false, err

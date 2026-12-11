@@ -50,6 +50,8 @@ func errBrief(err error) string {
 		return err.Error()
 	case errors.Is(err, system.ErrCustomerIdentityConflict):
 		return system.ErrCustomerIdentityConflict.Error()
+	case errors.Is(err, system.ErrIdentityUsernameTaken):
+		return system.ErrIdentityUsernameTaken.Error()
 	case errors.Is(err, system.ErrCustomerProfileRejected):
 		return system.ErrCustomerProfileRejected.Error()
 	case errors.Is(err, system.ErrCustomerPasswordRejected):
@@ -345,7 +347,11 @@ func (a API) openEmployee(c *gin.Context) {
 	opening, err := a.service.OpenEmployee(c.Request.Context(), actor.ID, input, runtime)
 	if err != nil && opening.ID != "" {
 		c.Header("Cache-Control", "no-store")
-		response.FailWithDetailed(opening, errBrief(err), c)
+		detail := struct {
+			EmployeeOpening
+			UsernameConflict bool `json:"usernameConflict,omitempty"`
+		}{EmployeeOpening: opening, UsernameConflict: errors.Is(err, system.ErrIdentityUsernameTaken)}
+		response.FailWithDetailed(detail, errBrief(err), c)
 		return
 	}
 	writeResult(c, opening, err)

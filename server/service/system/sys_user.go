@@ -26,13 +26,13 @@ type UserService struct{}
 
 var UserServiceApp = new(UserService)
 
-func (userService *UserService) Register(u system.SysUser) (userInter system.SysUser, err error) {
+func (userService *UserService) Register(ctx context.Context, u system.SysUser, options ManagedAdminOptions) (userInter system.SysUser, err error) {
 	if identityEnabled() {
 		r, e := (&IdentityService{}).Runtime()
 		if e != nil {
 			return u, e
 		}
-		return r.CreateManagedAdmin(context.Background(), u)
+		return r.CreateManagedAdmin(ctx, u, options)
 	}
 	var user system.SysUser
 	if !errors.Is(global.GVA_DB.Where("username = ?", u.Username).First(&user).Error, gorm.ErrRecordNotFound) { // 判断用户名是否注册
@@ -94,7 +94,7 @@ func (userService *UserService) ChangePassword(u *system.SysUser, newPassword st
 //@param: info request.PageInfo
 //@return: err error, list interface{}, total int64
 
-func (userService *UserService) GetUserInfoList(info systemReq.GetUserList) (list interface{}, total int64, err error) {
+func (userService *UserService) GetUserInfoList(info systemReq.GetUserList) (list []system.SysUser, total int64, err error) {
 	limit := info.PageSize
 	offset := info.PageSize * (info.Page - 1)
 	db := global.GVA_DB.Model(&system.SysUser{})
