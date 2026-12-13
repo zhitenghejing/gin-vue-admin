@@ -61,7 +61,7 @@ const states = {
   syncing: { label: '等待站点同步', tone: 'warning', action: '授权待同步' },
   offline: { label: '站点不可用', tone: 'danger', action: '站点暂不可用' }
 }
-const status = (state) => Object.hasOwn(states, state) ? states[state] : states.unauthorized
+const status = (state) => Object.prototype.hasOwnProperty.call(states, state) ? states[state] : states.unauthorized
 const sites = ref([])
 const loading = ref(false)
 const opening = ref('')

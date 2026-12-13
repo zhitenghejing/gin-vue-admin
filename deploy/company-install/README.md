@@ -5,19 +5,23 @@
 ## 新建共享 Keycloak
 
 1. 把 `company.env.example` 复制到源码之外，填写致慧和 Keycloak 的固定 HTTPS 域名、证书文件、致慧管理网段和首个公司管理员账号。两个域名指向公司网关。客户浏览器和夜莺后端需要可达认证域名。
-2. 从仓库运行下列命令。安装器生成并保存独立数据库凭据，创建带统一登录主题的致慧客户端，初始化致慧数据并为首个管理员绑定身份和准入。
+2. 从仓库运行下列命令。安装器生成并保存独立数据库凭据，挂载登录主题并为致慧客户端默认启用 `gva-console`，初始化致慧数据并为首个管理员绑定身份和准入。
 
    ```bash
    python3 deploy/company-install/install.py --env-file /path/to/company.env
    ```
 
-3. 打开致慧 HTTPS 地址，使用安装目录私有 `credentials.json` 中的 `GVA_INITIAL_ADMIN_PASSWORD` 首次登录。新建 Realm 关闭邮箱验证。致慧客户端使用密码和 TOTP 对应的 `company-mfa` 认证等级，首登按 Keycloak 提示配置第二因素并修改临时密码。
+3. 打开致慧 HTTPS 地址，使用安装目录私有 `credentials.json` 中的 `GVA_INITIAL_ADMIN_PASSWORD` 首次登录，并按提示修改临时密码。新建 Realm 关闭邮箱验证。首个管理员拥有超级管理员角色 `888`、中控准入，以及本实例已启用的管理菜单和数据权限。
+
+全新安装默认使用 `GVA_IDENTITY_CONSOLE_AUTH_MODE=password`，致慧客户端只使用密码登录。需要二次认证的安装可设为 `mfa`，新建 Keycloak 时会要求密码和 TOTP。安装目录会记录所选模式，重跑时沿用该模式。旧版本安装记录按原有的 `mfa` 模式读取。
 
 ## 接入已有 Keycloak
 
-在配置中选择 `KEYCLOAK_MODE=existing`，填写既有 Realm 的 `KC_ISSUER`、有管理权限的短期令牌文件、现有公司认证流程与对应 ACR，以及要绑定的已启用公司账号。使用同一安装命令。需要单独访问管理 API 时，`KEYCLOAK_ADMIN_URL` 用于安装器，`GVA_IDENTITY_DIRECTORY_BASE_URL` 用于致慧的后台目录操作。既有 Realm 和账号遵循原有认证策略。
+在配置中选择 `KEYCLOAK_MODE=existing`，填写共享 Realm 的 `KC_ISSUER`、有管理权限的短期令牌文件，以及要绑定的已启用公司账号。用 `KEYCLOAK_BROWSER_FLOW` 指定该 Realm 中供致慧客户端使用的浏览器流程。默认密码模式要求流程在 LoA 1 执行账号密码验证，安装器会在致慧客户端配置对应的 ACR。选用 `mfa` 时，提供要求二次验证的流程及 Realm 已配置的 LoA 2 或更高 ACR。使用同一安装命令。
 
-已有服务可在自己的 Keycloak 安装 [致慧登录主题](../keycloak/SHARED.md#致慧预览登录主题)，仅为致慧客户端选择 `gva-console`。夜莺客户端继续使用同一 issuer 和自己的回调地址。
+需要单独访问管理 API 时，`KEYCLOAK_ADMIN_URL` 用于安装器，`GVA_IDENTITY_DIRECTORY_BASE_URL` 用于致慧的后台目录操作。
+
+安装前，在外部 Keycloak 挂载[致慧登录主题](../keycloak/SHARED.md#致慧预览登录主题)。安装器会为新建的致慧客户端默认选择 `gva-console`。客户站点的夜莺使用独立的 OIDC 客户端，可选用 `nightingale-ops`。
 
 ## 运行边界
 

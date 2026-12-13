@@ -54,6 +54,7 @@ def main():
     secrets = json.loads(credentials.read_text())
     if (home / 'compose.yaml').exists():
         raise RuntimeError('shared service already configured; use its independent compose/systemd commands')
+    shutil.copytree(ROOT / 'themes/gva-console', home / 'themes/gva-console', dirs_exist_ok=True)
     subprocess.run(['docker', 'stop', args.adopt_container], check=True, stdout=subprocess.DEVNULL)
     backup = home / ('backup-' + datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ'))
     backup.mkdir(mode=0o700)

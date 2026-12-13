@@ -60,9 +60,9 @@ python3 -B deploy/keycloak/customer_policy.py --issuer "$KEYCLOAK_ISSUER" --toke
 
 ## 致慧预览登录主题
 
-将仓库内的 `deploy/keycloak/themes/gva-console` 安装到 Keycloak 的 `/opt/keycloak/themes/gva-console`。运行中的预览容器可复制主题目录。重新创建容器时应从受控的主机目录只读挂载主题，或在启用该预览前重新安装。
+新建共享认证服务时，`shared.py` 将 `gva-console` 主题复制到共享状态目录，并在容器中只读挂载。接入先前搭建的认证服务时，确认 `deploy/keycloak/themes/gva-console` 已持久挂载到 Keycloak 的 `/opt/keycloak/themes/gva-console`。
 
-在 Keycloak 中打开致慧预览专属客户端的「登录设置」，将 Login theme 设为 `gva-console`。管理 API 对应的客户端属性为 `login_theme`，清空后恢复 Realm 默认主题。共享 Realm 和客户夜莺客户端沿用各自已配置的主题。
+`preview_identity.py` 为新建预览客户端默认设置 `login_theme=gva-console`。重新配置时，已有的客户端主题设置优先。Keycloak 管理台的对应入口为致慧预览客户端的「登录设置 → Login theme」。
 
 ## 新 preview 接入
 

@@ -16,6 +16,8 @@ import tempfile
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent
+CONSOLE_AUTH_MODE = 'GVA_IDENTITY_CONSOLE_AUTH_MODE'
+CONSOLE_AUTH_ACR = 'GVA_IDENTITY_CONSOLE_MFA_ACR'
 
 
 def required(values, key):
@@ -108,8 +110,7 @@ def prepare(config):
     if values.get('KEYCLOAK_ADMIN_TOKEN_FILE'):
         checked_file(values, 'KEYCLOAK_ADMIN_TOKEN_FILE')
     for key, default in [('GVA_IDENTITY_CLIENT_ID', 'gva-console'),
-                         ('GVA_IDENTITY_SERVICE_CLIENT_ID', 'gva-directory'),
-                         ('GVA_IDENTITY_CONSOLE_MFA_ACR', 'company-mfa')]:
+                         ('GVA_IDENTITY_SERVICE_CLIENT_ID', 'gva-directory')]:
         values.setdefault(key, default)
         if not re.fullmatch(r'[A-Za-z0-9_.-]{1,120}', values[key]):
             raise ValueError(f'{key} 含无效的标识字符')
@@ -123,6 +124,28 @@ def prepare(config):
     if not re.fullmatch('[a-z0-9][a-z0-9_-]{0,45}', name):
         raise ValueError('COMPANY_PROJECT_NAME 含无效的 Compose 项目名字符')
     return values, state, cidrs
+
+
+def resolve_install_plan(values, existing):
+    if existing is None:
+        default_mode = 'password'
+    else:
+        # The earlier installer only supported MFA and did not record a mode.
+        existing = {CONSOLE_AUTH_MODE: 'mfa', **existing}
+        default_mode = existing[CONSOLE_AUTH_MODE]
+    auth_mode = values.setdefault(CONSOLE_AUTH_MODE, default_mode)
+    if auth_mode not in ('password', 'mfa'):
+        raise ValueError(f'{CONSOLE_AUTH_MODE} 只能是 password 或 mfa')
+    acr = values.setdefault(CONSOLE_AUTH_ACR, (existing or {}).get(CONSOLE_AUTH_ACR, f'company-{auth_mode}'))
+    if not re.fullmatch(r'[A-Za-z0-9_.-]{1,120}', acr):
+        raise ValueError(f'{CONSOLE_AUTH_ACR} 含无效的标识字符')
+    plan = {key: values[key] for key in ('KEYCLOAK_MODE', 'KC_ISSUER', 'GVA_PUBLIC_URL',
+                                        'COMPANY_PROJECT_NAME', 'GVA_INITIAL_ADMIN_USERNAME',
+                                        'GVA_IDENTITY_CLIENT_ID', 'GVA_IDENTITY_SERVICE_CLIENT_ID',
+                                        CONSOLE_AUTH_MODE, CONSOLE_AUTH_ACR)}
+    if existing is not None and existing != plan:
+        raise ValueError('此安装目录已绑定另一套身份配置，迁移身份需保留原账号映射和 OAuth 客户端')
+    return plan
 
 
 def write_nginx(values, state, cidrs):
@@ -208,7 +231,7 @@ def bootstrap_keycloak(values, state, environment):
                '--admin-username', values['GVA_INITIAL_ADMIN_USERNAME'], '--output', str(path),
                '--client-id', values['GVA_IDENTITY_CLIENT_ID'],
                '--directory-client-id', values['GVA_IDENTITY_SERVICE_CLIENT_ID'],
-               '--acr', values['GVA_IDENTITY_CONSOLE_MFA_ACR']]
+               '--auth-mode', values[CONSOLE_AUTH_MODE], '--acr', values[CONSOLE_AUTH_ACR]]
         if values.get('KEYCLOAK_ADMIN_URL'):
             cmd += ['--admin-url', values['KEYCLOAK_ADMIN_URL']]
         if token_file:
@@ -227,19 +250,19 @@ def install(config, prebuilt=False):
 
 
 def run_install(values, state, cidrs, prebuilt):
-    for folder in ('edge', 'gva'):
-        (state / folder).mkdir(exist_ok=True, mode=0o700)
     mode = values['KEYCLOAK_MODE']
     if mode == 'existing' and not (state / 'keycloak-client.json').exists():
         required(values, 'KEYCLOAK_ADMIN_TOKEN_FILE')
         required(values, 'KEYCLOAK_BROWSER_FLOW')
-    plan = {key: values[key] for key in ('KEYCLOAK_MODE', 'KC_ISSUER', 'GVA_PUBLIC_URL',
-                                        'COMPANY_PROJECT_NAME', 'GVA_INITIAL_ADMIN_USERNAME',
-                                        'GVA_IDENTITY_CLIENT_ID', 'GVA_IDENTITY_SERVICE_CLIENT_ID',
-                                        'GVA_IDENTITY_CONSOLE_MFA_ACR')}
     plan_file = state / 'installation.json'
-    if plan_file.exists() and json.loads(plan_file.read_text()) != plan:
-        raise ValueError('此安装目录已绑定另一套身份配置，迁移身份需保留原账号映射和 OAuth 客户端')
+    existing = None
+    if plan_file.exists():
+        existing = json.loads(plan_file.read_text())
+        if not isinstance(existing, dict):
+            raise ValueError('现有安装记录无效')
+    plan = resolve_install_plan(values, existing)
+    for folder in ('edge', 'gva'):
+        (state / folder).mkdir(exist_ok=True, mode=0o700)
     private_write(plan_file, json.dumps(plan, indent=2) + '\n')
     secrets_file = state / 'credentials.json'
     credentials = json.loads(secrets_file.read_text()) if secrets_file.exists() else {}
@@ -276,15 +299,16 @@ def run_install(values, state, cidrs, prebuilt):
         services += ['keycloak-db', 'keycloak']
     compose('up', '-d', '--wait', '--wait-timeout', '180', *services)
     client = bootstrap_keycloak(values, state, environment)
-    if any(client.get(k) != values[v] for k, v in (
-            ('issuer', 'KC_ISSUER'), ('clientId', 'GVA_IDENTITY_CLIENT_ID'),
-            ('serviceClientId', 'GVA_IDENTITY_SERVICE_CLIENT_ID'), ('consoleMfaAcr', 'GVA_IDENTITY_CONSOLE_MFA_ACR'))):
+    if client.get('consoleAuthMode', 'mfa') != values[CONSOLE_AUTH_MODE] or any(
+            client.get(k) != values[v] for k, v in (
+                ('issuer', 'KC_ISSUER'), ('clientId', 'GVA_IDENTITY_CLIENT_ID'),
+                ('serviceClientId', 'GVA_IDENTITY_SERVICE_CLIENT_ID'), ('consoleMfaAcr', CONSOLE_AUTH_ACR))):
         raise ValueError('Keycloak 客户端初始化结果与安装配置不一致')
     environment.update(GVA_IDENTITY_CLIENT_SECRET=client['clientSecret'],
                        GVA_IDENTITY_SERVICE_CLIENT_SECRET=client['serviceClientSecret'])
     injected = ['GVA_PUBLIC_URL', 'GVA_POSTGRES_PASSWORD', 'KC_ISSUER', 'GVA_IDENTITY_CLIENT_ID',
                 'GVA_IDENTITY_CLIENT_SECRET', 'GVA_IDENTITY_SERVICE_CLIENT_ID', 'GVA_IDENTITY_SERVICE_CLIENT_SECRET',
-                'GVA_IDENTITY_CONSOLE_MFA_ACR']
+                CONSOLE_AUTH_ACR]
     flags = [arg for key in injected for arg in ('-e', key)]
     cli = ['run', '--rm', '-T', '--no-deps', *flags]
     command = ['--entrypoint', '/app/gva-identity', 'gva']

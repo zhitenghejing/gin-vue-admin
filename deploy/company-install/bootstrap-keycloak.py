@@ -19,8 +19,10 @@ from customer_policy import BUSINESS_ID_ATTRIBUTE, bootstrap_profile
 REALM_OWNER = "gva.company-install.origin"
 CLIENT_OWNER = "gva.company-install.origin"
 MFA_FLOW = "gva-console-mfa"
+PASSWORD_FLOW = "gva-console-password"
 DIRECTORY_ROLES = {"query-users", "view-users", "manage-users"}
 LOA_PROVIDER = "conditional-level-of-authentication"
+PASSWORD_PROVIDER = "auth-username-password-form"
 SECOND_FACTOR_PROVIDERS = {"auth-otp-form", "webauthn-authenticator", "auth-recovery-code-form"}
 SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\Z")
 SAFE_PREFIX = r"(?:/[A-Za-z0-9_-]+)*"
@@ -126,10 +128,11 @@ def level_config(level):
             "config": {"loa-condition-level": str(level), "loa-max-age": "1800"}}
 
 
-def flow_definition():
-    forms = MFA_FLOW + " forms"
-    password = MFA_FLOW + " password"
-    otp = MFA_FLOW + " otp"
+def flow_definition(auth_mode="mfa"):
+    alias = PASSWORD_FLOW if auth_mode == "password" else MFA_FLOW
+    forms = alias + " forms"
+    password = alias + " password"
+    otp = alias + " otp"
 
     def link(alias, requirement, priority):
         return {"flowAlias": alias, "authenticatorFlow": True, "requirement": requirement,
@@ -143,36 +146,45 @@ def flow_definition():
         return {"alias": alias, "providerId": "basic-flow", "topLevel": top_level,
                 "builtIn": False, "authenticationExecutions": executions}
 
-    return [
-        flow(MFA_FLOW, True, [execution("auth-cookie", "ALTERNATIVE", 10),
-                              link(forms, "ALTERNATIVE", 20)]),
-        flow(forms, False, [link(password, "CONDITIONAL", 10), link(otp, "CONDITIONAL", 20)]),
+    steps = [link(password, "CONDITIONAL", 10)]
+    if auth_mode == "mfa":
+        steps.append(link(otp, "CONDITIONAL", 20))
+    flows = [
+        flow(alias, True, [execution("auth-cookie", "ALTERNATIVE", 10),
+                           link(forms, "ALTERNATIVE", 20)]),
+        flow(forms, False, steps),
         flow(password, False, [
             execution(LOA_PROVIDER, "REQUIRED", 10, authenticatorConfig=level_config(1)["alias"]),
-            execution("auth-username-password-form", "REQUIRED", 20),
-        ]),
-        flow(otp, False, [
-            execution(LOA_PROVIDER, "REQUIRED", 10, authenticatorConfig=level_config(2)["alias"]),
-            execution("auth-otp-form", "REQUIRED", 20),
+            execution(PASSWORD_PROVIDER, "REQUIRED", 20),
         ]),
     ]
+    if auth_mode == "mfa":
+        flows.append(flow(otp, False, [
+            execution(LOA_PROVIDER, "REQUIRED", 10, authenticatorConfig=level_config(2)["alias"]),
+            execution("auth-otp-form", "REQUIRED", 20),
+        ]))
+    return flows
 
 
-def ensure_realm(kc, realm, origin, acr, mode):
+def ensure_realm(kc, realm, origin, acr, mode, auth_mode="mfa"):
     try:
         current = kc.handle()
     except APIError as error:
         if error.status != 404 or mode != "new":
             raise
+        attributes = {REALM_OWNER: origin}
+        levels = [level_config(1)]
+        if auth_mode == "mfa":
+            attributes["acr.loa.map"] = json.dumps({acr: 2})
+            levels.append(level_config(2))
         kc.request("/admin/realms", "POST", {
             "realm": realm, "enabled": True, "sslRequired": "external",
             "registrationAllowed": False, "registrationEmailAsUsername": False,
             "loginWithEmailAllowed": False, "resetPasswordAllowed": False,
             "verifyEmail": False, "bruteForceProtected": True,
             "accessTokenLifespan": 300, "ssoSessionIdleTimeout": 1800, "ssoSessionMaxLifespan": 28800,
-            "attributes": {REALM_OWNER: origin, "acr.loa.map": json.dumps({acr: 2})},
-            "authenticatorConfig": [level_config(1), level_config(2)],
-            "authenticationFlows": flow_definition(),
+            "attributes": attributes, "authenticatorConfig": levels,
+            "authenticationFlows": flow_definition(auth_mode),
             "components": {"org.keycloak.userprofile.UserProfileProvider": [{
                 "name": "declarative-user-profile", "providerId": "declarative-user-profile",
                 "config": {"kc.user.profile.config": [json.dumps(bootstrap_profile())]},
@@ -182,6 +194,8 @@ def ensure_realm(kc, realm, origin, acr, mode):
     attributes = current.get("attributes", {})
     if mode == "new" and attributes.get(REALM_OWNER) != origin:
         raise ValueError("已有 Realm 不属于当前公司安装，请使用 existing 模式接入")
+    if auth_mode == "password":
+        return 1
     levels = json.loads(attributes.get("acr.loa.map", "{}"))
     required_level = levels.get(acr)
     if type(required_level) is not int or required_level < 2:
@@ -189,7 +203,38 @@ def ensure_realm(kc, realm, origin, acr, mode):
     return required_level
 
 
-def effective_flow(kc, alias, required_level):
+def validate_password_flow(kc, rows):
+    active = []
+    disabled_depth = None
+    for row in rows:
+        level = row["level"]
+        if disabled_depth is not None and level > disabled_depth:
+            continue
+        disabled_depth = None
+        if row["requirement"] == "DISABLED":
+            disabled_depth = level
+            continue
+        active.append(row)
+    # Match the password flow's entire enabled structure. A password step by
+    # itself does not rule out a parallel path or an extra authentication step.
+    structure = [(row["level"], row.get("providerId"), row["requirement"]) for row in active]
+    if structure != [
+        (0, "auth-cookie", "ALTERNATIVE"),
+        (0, None, "ALTERNATIVE"),
+        (1, None, "CONDITIONAL"),
+        (2, LOA_PROVIDER, "REQUIRED"),
+        (2, PASSWORD_PROVIDER, "REQUIRED"),
+    ] or not all(active[i].get("authenticationFlow") for i in (1, 2)):
+        raise ValueError("密码模式需要专用浏览器流程，使用必需的用户名密码和 LoA 1，不启用其他验证步骤")
+    condition = active[3].get("authenticationConfig")
+    if not condition:
+        raise ValueError("密码浏览器流程缺少 LoA 1 条件配置")
+    config = kc.handle("/authentication/config/" + quote(condition, safe=""))
+    if str(config["config"].get("loa-condition-level")) != "1":
+        raise ValueError("密码浏览器流程的认证等级必须为 LoA 1")
+
+
+def effective_flow(kc, alias, required_level, auth_mode="mfa"):
     flows = [
         flow for flow in kc.handle("/authentication/flows")
         if flow.get("alias") == alias and flow.get("topLevel")
@@ -197,6 +242,9 @@ def effective_flow(kc, alias, required_level):
     if len(flows) != 1:
         raise ValueError("未找到指定的顶层 Keycloak 浏览器流程")
     rows = kc.handle("/authentication/flows/" + quote(alias, safe="") + "/executions")
+    if auth_mode == "password":
+        validate_password_flow(kc, rows)
+        return flows[0]["id"]
     stack = []
     conditions = {}
     factors = set()
@@ -247,6 +295,17 @@ def ensure_client(kc, client_id, origin, attributes, **configuration):
         if actual != expected:
             raise ValueError(f"已管理的 Keycloak 客户端配置发生变化，请核对字段 {key}")
     return current["id"]
+
+
+def ensure_acr_scope(kc, client_id):
+    scope = next((item for item in kc.handle("/client-scopes") if item["name"] == "acr"), None)
+    if scope is None or not any(mapper.get("protocolMapper") == "oidc-acr-mapper"
+            and mapper.get("config", {}).get("id.token.claim") == "true"
+            for mapper in scope.get("protocolMappers", [])):
+        raise ValueError("Keycloak Realm 需要在 acr 客户端范围中启用 ID Token 的 ACR 映射")
+    path = "/clients/" + quote(client_id, safe="") + "/default-client-scopes"
+    if not any(item["id"] == scope["id"] for item in kc.handle(path)):
+        kc.handle(path + "/" + quote(scope["id"], safe=""), "PUT", expected=204)
 
 
 def ensure_directory_permissions(kc, directory_id):
@@ -321,20 +380,27 @@ def configure(args):
     else:
         raise ValueError("接入已有 Keycloak 需要 --token-file")
     if args.mode == "existing" and not args.browser_flow:
-        raise ValueError("接入已有 Keycloak 需要 --browser-flow 指定已有 MFA 浏览器流程")
-    required_level = ensure_realm(kc, realm, origin, args.acr, args.mode)
-    flow_id = effective_flow(kc, args.browser_flow or MFA_FLOW, required_level)
+        raise ValueError("接入已有 Keycloak 需要 --browser-flow 指定对应认证模式的浏览器流程")
+    default_flow = PASSWORD_FLOW if args.auth_mode == "password" else MFA_FLOW
+    required_level = ensure_realm(kc, realm, origin, args.acr, args.mode, args.auth_mode)
+    flow_id = effective_flow(kc, args.browser_flow or default_flow, required_level, args.auth_mode)
     admin = ensure_admin(kc, args.admin_username, args.mode)
-    browser_id = ensure_client(kc, args.client_id, origin, {
+    attributes = {
         "pkce.code.challenge.method": "S256", "login_theme": "gva-console",
         "post.logout.redirect.uris": origin + "/",
         "backchannel.logout.url": origin + "/api/admin/auth/backchannel-logout",
         "backchannel.logout.session.required": "true",
         "backchannel.logout.revoke.offline.tokens": "true",
         "default.acr.values": args.acr, "minimum.acr.value": args.acr,
-    }, standardFlowEnabled=True, serviceAccountsEnabled=False,
+    }
+    if args.auth_mode == "password":
+        attributes["acr.loa.map"] = json.dumps({args.acr: required_level})
+    browser_id = ensure_client(kc, args.client_id, origin, attributes,
+        standardFlowEnabled=True, serviceAccountsEnabled=False,
         redirectUris=[origin + "/api/admin/auth/callback"], webOrigins=[origin],
         authenticationFlowBindingOverrides={"browser": flow_id})
+    if args.auth_mode == "password":
+        ensure_acr_scope(kc, browser_id)
     directory_id = ensure_client(kc, args.directory_client_id, origin, {},
         standardFlowEnabled=False, serviceAccountsEnabled=True, fullScopeAllowed=False,
         defaultClientScopes=["roles", "profile", "email", "kc-admin-api", "service_account"],
@@ -345,7 +411,7 @@ def configure(args):
         "clientSecret": kc.handle("/clients/" + quote(browser_id, safe="") + "/client-secret")["value"],
         "serviceClientId": args.directory_client_id,
         "serviceClientSecret": kc.handle("/clients/" + quote(directory_id, safe="") + "/client-secret")["value"],
-        "adminSubject": admin, "consoleMfaAcr": args.acr,
+        "adminSubject": admin, "consoleMfaAcr": args.acr, "consoleAuthMode": args.auth_mode,
     })
     print("Keycloak 客户端及首个管理员已就绪，凭据已写入私有文件。")
 
@@ -360,10 +426,13 @@ def main():
     parser.add_argument("--admin-username", required=True)
     parser.add_argument("--client-id", default="gva-console")
     parser.add_argument("--directory-client-id", default="gva-directory")
-    parser.add_argument("--acr", default="company-mfa")
+    parser.add_argument("--auth-mode", choices=("password", "mfa"), default="mfa")
+    parser.add_argument("--acr")
     parser.add_argument("--browser-flow")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
+    if args.acr is None:
+        args.acr = "company-password" if args.auth_mode == "password" else "company-mfa"
     try:
         configure(args)
     except (KeyError, TypeError, ValueError, OSError) as error:
