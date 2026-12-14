@@ -1,0 +1,127 @@
+.gva-login-content:has(> .nightingale-services) {
+  grid-template-rows: 1fr auto;
+  row-gap: 36px;
+  padding-bottom: 18px;
+}
+
+.nightingale-local {
+  margin-top: 20px;
+  text-align: center;
+  font-size: 14px;
+}
+
+.nightingale-services {
+  position: relative;
+  grid-column: 2;
+  display: grid;
+  width: min(490px, 94%);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-right: 1.5vw;
+}
+
+.nightingale-service {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  color: var(--login-muted);
+  background: var(--login-input);
+  border: 1px solid var(--login-line);
+  border-radius: 10px;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.nightingale-service[aria-pressed="false"]:not(:hover, :focus-visible) {
+  opacity: 0.84;
+}
+
+:is(.pf-v5-theme-dark, .gva-login[data-theme="dark"]) .nightingale-service[aria-pressed="false"]:not(:hover, :focus-visible) {
+  opacity: 0.75;
+}
+
+.nightingale-service:hover {
+  border-color: var(--login-edge);
+  background: var(--login-track);
+}
+
+.nightingale-service[aria-pressed="true"] {
+  color: color-mix(in srgb, var(--login-link) 60%, var(--login-ink));
+  background: color-mix(in srgb, var(--login-link) 18%, var(--login-bg));
+  border-color: color-mix(in srgb, var(--login-link) 82%, var(--login-bg));
+}
+
+.nightingale-service svg {
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+
+.nightingale-service-copy {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.nightingale-service-copy strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nightingale-service-notice {
+  grid-column: 1 / -1;
+  min-height: 20px;
+  margin: 0;
+  color: var(--login-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+@media (max-width: 1060px) {
+  .nightingale-service {
+    flex-direction: column;
+    justify-content: center;
+    text-align: center;
+    gap: 4px;
+    padding: 10px 2px;
+  }
+
+  .nightingale-service-copy strong { font-size: 13px; }
+}
+
+@media (max-width: 750px) {
+  .gva-login-content:has(> .nightingale-services) {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    row-gap: 28px;
+    padding-bottom: 6px;
+  }
+
+  .nightingale-services {
+    width: min(100%, 386px);
+    margin: 0 auto;
+    gap: 6px;
+  }
+}
+
+@media (max-width: 380px) {
+  .nightingale-service-copy strong { font-size: 12px; }
+  .nightingale-service svg { width: 19px; height: 19px; }
+}
+
+@media (max-width: 345px) {
+  .gva-login-content:has(> .nightingale-services) { padding-inline: 12px; }
+}
+
+@media (min-width: 751px) and (max-height: 760px) {
+  .gva-login-content:has(> .nightingale-services) {
+    padding-bottom: 4px;
+    row-gap: 24px;
+  }
+  .gva-login { --login-title-gap: 24px; --login-gap: 16px; }
+}

@@ -41,6 +41,21 @@ class LoginSceneTest(unittest.TestCase):
                 digest = sha256((LOGIN / 'resources' / resource).read_bytes()).hexdigest()
                 self.assertIn(f'{resource}?v={digest[:12]}', properties)
 
+    def test_nightingale_uses_console_scene_with_its_own_brand_and_services(self):
+        site = DEPLOY / 'themes/nightingale-ops/login'
+        for path in KEYCLOAK.iterdir():
+            self.assertEqual(path.read_bytes(), (site / 'resources/scene' / path.name).read_bytes())
+        for messages in (site / 'messages').glob('*.properties'):
+            self.assertIn('loginTitleHtml=致慧平台', messages.read_text(encoding='utf-8'))
+        footer = (site / 'footer.ftl').read_text(encoding='utf-8')
+        self.assertIn('/login?admin', footer)
+        self.assertEqual(footer.count('<@service '), 3)
+        self.assertEqual(footer.count('available=true'), 1)
+        properties = (site / 'theme.properties').read_text(encoding='utf-8')
+        for resource in ('scene/scene.css', 'css/nightingale-ops.css', 'css/services.css', 'js/nightingale-ops.js'):
+            digest = sha256((site / 'resources' / resource).read_bytes()).hexdigest()
+            self.assertIn(f'{resource}?v={digest[:12]}', properties)
+
     def test_shared_service_keeps_independent_read_only_themes(self):
         spec = importlib.util.spec_from_file_location('shared', DEPLOY / 'shared.py')
         shared = importlib.util.module_from_spec(spec)

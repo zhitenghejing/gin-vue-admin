@@ -72,12 +72,14 @@ func TestOpenCustomerEmployeeWithoutEmailAndScopeByTenant(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, person.Active)
 	require.Equal(t, Employee, person.Kind)
-	require.Equal(t, "张 三", person.Name)
+	require.Equal(t, "张三", person.Name)
 	require.Equal(t, site.TenantID, person.TenantID)
 	snapshot, err := s.Snapshot(ctx, site.ID)
 	require.NoError(t, err)
 	require.Equal(t, site.Version+1, snapshot.Version)
 	require.Len(t, snapshot.People, 1)
+	require.Equal(t, "ward.employee", snapshot.People[0].Username)
+	require.Empty(t, snapshot.People[0].LocalUsername)
 	require.Empty(t, snapshot.Grants)
 	otherSnapshot, err := s.Snapshot(ctx, other.ID)
 	require.NoError(t, err)
@@ -92,6 +94,17 @@ func TestOpenCustomerEmployeeWithoutEmailAndScopeByTenant(t *testing.T) {
 	require.NotContains(t, string(payload), input.Password)
 	require.NotContains(t, string(payload), directory.profile.Subject)
 	require.False(t, s.DB.Migrator().HasColumn(&EmployeeOpening{}, "password"))
+}
+
+func TestNewEmployeeReservesSiteAccountNames(t *testing.T) {
+	s := openService(t)
+	input, directory, _ := newEmployeeOpening(t, s)
+	for _, name := range []string{"Root", "admin", "ZT_Engineer", "zt_工程师", "two words", strings.Repeat("x", 65)} {
+		input.Username = name
+		_, err := s.OpenEmployee(context.Background(), 100, input, directory)
+		require.Error(t, err, name)
+	}
+	require.Zero(t, directory.prepareCalls)
 }
 
 func TestEmployeeOpeningRetriesUnconfirmedEnableWithoutOverwritingCredentials(t *testing.T) {

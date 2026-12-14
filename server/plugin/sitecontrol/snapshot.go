@@ -62,6 +62,17 @@ func (s Service) Snapshot(ctx context.Context, siteID string) (Snapshot, error) 
 			Order("id").Find(&people).Error; err != nil {
 			return err
 		}
+		// Only send the approved login name. LocalUsername remains exclusively
+		// for a verified binding to a pre-existing account at this site.
+		var openings []EmployeeOpening
+		if err := tx.Select("id", "issuer", "subject", "username").
+			Where("tenant_id = ? AND state = ?", site.TenantID, openingReady).Find(&openings).Error; err != nil {
+			return err
+		}
+		byID := make(map[string]EmployeeOpening, len(openings))
+		for _, opening := range openings {
+			byID[opening.ID] = opening
+		}
 		peopleByID := make(map[string]Person, len(people))
 		for _, p := range people {
 			entry := SnapshotPerson{ID: p.ID, Issuer: p.Issuer, Subject: p.Subject, Name: p.Name, Kind: p.Kind,
@@ -74,6 +85,8 @@ func (s Service) Snapshot(ctx context.Context, siteID string) (Snapshot, error) 
 					return err
 				}
 				entry.Username, entry.Name = profile.Username, profile.Name
+			} else if opening, found := byID[p.ID]; found && opening.Issuer == p.Issuer && opening.Subject == p.Subject {
+				entry.Username = opening.Username
 			}
 			peopleByID[p.ID] = p
 			result.People = append(result.People, entry)
