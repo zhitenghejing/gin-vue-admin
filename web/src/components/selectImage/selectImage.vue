@@ -567,7 +567,7 @@ const onPasteFile = async(file) => {
 }
 
 .selected {
-  border: 3px solid #409eff;
+  border: 3px solid var(--gva-accent);
 }
 
 .selected:before {
@@ -575,7 +575,7 @@ const onPasteFile = async(file) => {
   position: absolute;
   left: 0;
   top: 0;
-  border: 10px solid #409eff;
+  border: 10px solid var(--gva-accent);
 }
 
 .selected:after {
@@ -585,7 +585,7 @@ const onPasteFile = async(file) => {
   position: absolute;
   left: 6px;
   top: 0;
-  border: 3px solid #fff;
+  border: 3px solid var(--gva-on-accent);
   border-top-color: transparent;
   border-left-color: transparent;
   transform: rotate(45deg);
@@ -593,17 +593,17 @@ const onPasteFile = async(file) => {
 
 .ghost-item {
   opacity: 0.5;
-  background: #c8ebfb;
-  border: 1px dashed #409eff;
+  background: var(--gva-active-bg);
+  border: 1px dashed var(--gva-accent);
 }
 
 .drag-handle {
-  background-color: rgba(64, 158, 255, 0.1);
+  background-color: var(--gva-active-bg);
   border-radius: 4px;
   transition: opacity 0.3s;
 }
 
 .drag-handle:hover {
-  background-color: rgba(64, 158, 255, 0.2);
+  background-color: var(--el-color-primary-light-8);
 }
 </style>

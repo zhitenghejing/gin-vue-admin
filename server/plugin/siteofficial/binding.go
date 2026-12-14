@@ -164,11 +164,16 @@ var bindingPage = template.Must(template.New("siteOfficial").Parse(`<!doctype ht
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>公众号告警接收</title>
 <style>
-  body{margin:0;color:#151923;background:#f4f6fa;font:1rem/1.65 system-ui,sans-serif}
+  :root{color-scheme:light;accent-color:var(--accent);--canvas:#fcfcfd;--surface:#fff;--text:#0c1018;--border:#e5e7eb;--accent:#6c53b1;--on-accent:#fff}
+  @media(prefers-color-scheme:dark){
+    :root{color-scheme:dark;--canvas:#0c0c0e;--surface:#161618;--text:#f2f2f2;--border:#333337;--accent:#9470ff;--on-accent:#130c24}
+  }
+  body{margin:0;color:var(--text);background:var(--canvas);font:1rem/1.65 system-ui,sans-serif}
   main{max-width:34rem;margin:auto;padding:2rem 1.25rem}
-  form{margin:1.2rem 0;padding:1.05rem;background:#fff;border:1px solid #c6cbd7;border-radius:.5rem}
+  form{margin:1.2rem 0;padding:1.05rem;background:var(--surface);border:1px solid var(--border);border-radius:.5rem}
   input[type=text]{display:block;font:inherit;padding:.45rem;width:100%;box-sizing:border-box;margin:.4rem 0}
-  button{font:inherit;padding:.55rem .85rem;background:#214d85;color:#fff;border:0;border-radius:.3rem;margin-top:.5rem}
+  button{font:inherit;padding:.55rem .85rem;background:var(--accent);color:var(--on-accent);border:0;border-radius:.5rem;margin-top:.5rem}
+  :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 </style>
 <main><h1>公众号告警接收</h1><p>{{.Label}}</p>
 <dl><dt>绑定状态</dt><dd>{{.Binding}}</dd><dt>接收状态</dt><dd>{{.Consent}}</dd></dl>

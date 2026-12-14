@@ -1,0 +1,224 @@
+/* 同步到独立部署的 gva-console/login/resources/scene。机柜羽化已在图中定稿。 */
+.gva-login {
+  --login-bg: #fcfcfd;
+  --login-ink: #10131d;
+  --login-muted: #505766;
+  --login-label: #1e2330;
+  --login-primary: #6c53b1;
+  --login-hover: #5c449e;
+  --login-link: #6844b7;
+  --login-hint: #646d7f;
+  --login-icon: #737c8d;
+  --login-edge: #ccd0da;
+  --login-input: #fff;
+  --login-track: #f2f3f6;
+  --login-active: #fff;
+  --login-line: #e5e6eb;
+  --login-error: #b42318;
+  --login-gap: 24px;
+  --login-action-gap: 32px;
+  --login-title-gap: 36px;
+  --login-brand-size: 26px;
+  --login-logo-height: 38px;
+  --login-rack: url('./rack-wide-light.webp');
+  color-scheme: light;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 100svh;
+  background: var(--login-bg);
+  color: var(--login-ink);
+  font: 15px/1.5 Inter, 'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+:is(.dark, .pf-v5-theme-dark) .gva-login {
+  --login-bg: #0c0d12;
+  --login-ink: #f8f9fc;
+  --login-muted: #aaaab9;
+  --login-label: #e3e3eb;
+  --login-primary: #785ac9;
+  --login-hover: #6f51bd;
+  --login-link: #b59afb;
+  --login-hint: #92929f;
+  --login-icon: #a3a4b3;
+  --login-edge: #474854;
+  --login-input: #181920;
+  --login-track: #181920;
+  --login-active: #30313c;
+  --login-line: #30303b;
+  --login-error: #ff9797;
+  --login-rack: url('./rack-wide-dark.webp');
+  color-scheme: dark;
+}
+
+.gva-login::before {
+  position: absolute;
+  inset: 0;
+  content: '';
+  pointer-events: none;
+  background: var(--login-rack) center / 100% max(100%, 62.5vw) no-repeat;
+}
+
+.gva-login-content {
+  flex: 1 0 auto;
+  display: grid;
+  grid-template-columns: 53% minmax(0, 1fr);
+  place-items: center;
+  padding: 114px 0;
+}
+
+.gva-login-content > header {
+  position: absolute;
+  top: 50px;
+  right: 58px;
+  left: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.gva-login-content > header > :first-child {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  color: var(--login-ink);
+  font-size: var(--login-brand-size);
+  line-height: var(--login-logo-height);
+  font-weight: 700;
+  letter-spacing: .04em;
+  white-space: nowrap;
+}
+
+.gva-login-content > header img {
+  height: var(--login-logo-height);
+  width: auto;
+}
+
+.gva-login .gva-theme-mode-selector {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  background: var(--login-track);
+  border: 1px solid var(--login-line);
+  border-radius: 10px;
+}
+
+.gva-login .gva-theme-mode-item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 31px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  color: var(--login-muted);
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.gva-login .gva-theme-mode-item :is(svg, i) {
+  width: 16px;
+  height: 16px;
+}
+
+.gva-login .gva-theme-mode-item:hover {
+  color: var(--login-link);
+}
+
+.gva-login .gva-theme-mode-item[aria-pressed='true'] {
+  color: var(--login-link);
+  background: var(--login-active);
+  font-weight: 500;
+  box-shadow: 0 1px 3px #15113217, 0 0 1px #15113209;
+}
+
+.gva-login :is(button, a):focus-visible {
+  outline: 2px solid var(--login-link);
+  outline-offset: 2px;
+}
+
+.gva-login-form {
+  position: relative;
+  grid-column: 2;
+  width: min(384px, 79%);
+  min-width: 0;
+  margin: -8px 1.5vw 0 0;
+  overflow-wrap: anywhere;
+}
+
+.gva-login-form h1 {
+  margin: 0 0 8px;
+  color: var(--login-ink);
+  font: inherit;
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.45;
+  letter-spacing: .02em;
+}
+
+.gva-login-subtitle {
+  margin: 0;
+  color: var(--login-muted);
+  line-height: 24px;
+}
+
+@media (max-aspect-ratio: 11/10) {
+  .gva-login { --login-rack: url('./rack-portrait-light.webp'); }
+  :is(.dark, .pf-v5-theme-dark) .gva-login { --login-rack: url('./rack-portrait-dark.webp'); }
+  .gva-login::before { background-size: 100% 100%; }
+}
+
+@media (max-width: 1000px) {
+  .gva-login-content > header { top: 34px; left: 36px; right: 36px; }
+  .gva-login-form { width: 82%; }
+}
+
+@media (max-width: 750px) {
+  .gva-login {
+    --login-rack: url('./rack-mobile-light.webp');
+    --login-title-gap: 30px;
+    --login-brand-size: 22px;
+    --login-logo-height: 32px;
+    font-size: 14px;
+  }
+
+  :is(.dark, .pf-v5-theme-dark) .gva-login { --login-rack: url('./rack-mobile-dark.webp'); }
+
+  .gva-login::before {
+    position: relative;
+    flex: none;
+    height: clamp(176px, 35svh, 332px);
+    background-size: 100% 100%;
+  }
+
+  .gva-login-content {
+    display: block;
+    padding: 6px clamp(22px, 7vw, 32px) 32px;
+  }
+
+  .gva-login-content > header { top: 23px; inset-inline: clamp(16px, 6.6vw, 30px); }
+  .gva-login-content > header > :first-child { gap: 10px; }
+  .gva-login .gva-theme-mode-item { width: 38px; height: 33px; padding: 0; }
+  .gva-login .gva-theme-mode-item span { display: none; }
+  .gva-login .gva-theme-mode-item :is(svg, i) { width: 18px; height: 18px; }
+  .gva-login-form { width: min(100%, 386px); margin: 0 auto; }
+  .gva-login-form h1 { margin-bottom: 6px; font-size: 27px; }
+}
+
+@media (max-width: 750px) and (max-height: 680px) {
+  .gva-login {
+    --login-gap: 16px;
+    --login-action-gap: 22px;
+    --login-title-gap: 18px;
+  }
+  .gva-login::before { height: max(136px, 28svh); }
+}
+
+@media (max-width: 750px) and (max-height: 580px) {
+  .gva-login::before { height: max(136px, 25svh); }
+}

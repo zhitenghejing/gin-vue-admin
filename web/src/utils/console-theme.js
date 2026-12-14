@@ -1,4 +1,5 @@
-export const LEGACY_PRIMARY_COLOR = '#3b82f6'
+// 仅用于识别未标记颜色模式的历史默认值。
+const LEGACY_PRIMARY_COLOR = '#3b82f6'
 export const PRODUCT_PRIMARY_COLOR = '#6c53b1'
 
 export const consoleAppearanceDefaults = {
@@ -88,6 +89,7 @@ export function customConsoleColors(accent, isDark) {
   }
   return {
     '--gva-custom-accent': accent,
+    '--gva-custom-accent-rgb': rgb(accent).join(', '),
     '--gva-custom-on-accent': contrast(accent, '#ffffff') >= 4.5 ? '#ffffff' : '#000000',
     '--gva-custom-link': link,
     '--gva-custom-active-bg': activeBackground

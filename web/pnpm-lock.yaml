@@ -59,9 +59,6 @@ importers:
       element-plus:
         specifier: ^2.13.6
         version: 2.14.8(vue@3.5.46)
-      gva-vite-svg:
-        specifier: ^2.10.1
-        version: 2.10.1
       highlight.js:
         specifier: ^11.10.0
         version: 11.12.0
@@ -195,9 +192,6 @@ importers:
       vite:
         specifier: ^8.0.10
         version: 8.4.0(@types/node@26.6.11)(jiti@2.7.0)(sass@1.108.2)(terser@5.51.4)
-      vite-check-multiple-dom:
-        specifier: 0.2.3
-        version: 0.2.3(vite@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(sass@1.108.2)(terser@5.51.4))(vue@3.5.46)
       vite-plugin-banner:
         specifier: ^0.8.0
         version: 0.8.1
@@ -3039,9 +3033,6 @@ packages:
   graphemer@1.4.0:
     resolution: {integrity: sha512-EtKwoO6kxCL9WO5xipiHTZlSzBm7WLT627TqC/uVRd0HKmq8NXyebnNYxDoBi7wt8eTWrUrKXCOVaFq9x1kgag==}
 
-  gva-vite-svg@2.10.1:
-    resolution: {integrity: sha512-GhBc9lXFKJny+Ej5EcQXf8E4b/NCwtIREAP75y+YPlB8EB2fZ6+h17PQrLE76v6m7k6hFg0LEIookHIr9ZUxRw==}
-
   gzip-size@6.0.0:
     resolution: {integrity: sha512-ax7ZYomf6jqPTQ4+XCpUGyXKHk5WweS+e05MBO4/y3WJ5RkmPXNKvX+bx1behVILVwr6JSQvZAku021CHPXG3Q==}
     engines: {node: '>=10'}
@@ -5094,12 +5085,6 @@ packages:
 
   vform3-builds@3.0.10:
     resolution: {integrity: sha512-sULNk72Z6NG94X9MMgpBwinaIOYjtl7Bn5jZbV9iZaglSYr2SHm/wpXPAjl8F8OW6SzOOJgIpRek+NvOvN7wsg==}
-
-  vite-check-multiple-dom@0.2.3:
-    resolution: {integrity: sha512-g7V/rUHAIC/rwk448Veq9Bt79+TIGygJxwfktsQbIfqsSV5luIBGSggmK/U9bTKCdx6/Swvt2vfTlgqQh5saHQ==}
-    peerDependencies:
-      vite: '>=4.0.0'
-      vue: '>=3.0.0'
 
   vite-dev-rpc@2.0.0:
     resolution: {integrity: sha512-yKwbTwdHKSD2k/aGqyWpPHepo45OQc8lH3/6IfT4ZqeKE26ooKvi4WIEKzqWav8v+9Is8u1k8q54hvOmqASazA==}
@@ -8795,8 +8780,6 @@ snapshots:
 
   graphemer@1.4.0: {}
 
-  gva-vite-svg@2.10.1: {}
-
   gzip-size@6.0.0:
     dependencies:
       duplexer: 0.1.2
@@ -10565,11 +10548,6 @@ snapshots:
   vary@1.1.2: {}
 
   vform3-builds@3.0.10: {}
-
-  vite-check-multiple-dom@0.2.3(vite@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(sass@1.108.2)(terser@5.51.4))(vue@3.5.46):
-    dependencies:
-      vite: 8.4.0(@types/node@26.6.11)(jiti@2.7.0)(sass@1.108.2)(terser@5.51.4)
-      vue: 3.5.46
 
   vite-dev-rpc@2.0.0(vite@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(sass@1.108.2)(terser@5.51.4)):
     dependencies:

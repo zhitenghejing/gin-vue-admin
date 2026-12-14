@@ -1,0 +1,15 @@
+services:
+  gva:
+    labels:
+      gva.company.machine-tls: ${COMPANY_MACHINE_TLS_DIGEST:?Run the installer to validate site TLS}
+    ports:
+      - "${GVA_SITE_CONTROL_TLS_BIND:?Set an explicit host address and port}:9443"
+    environment:
+      GVA_SITE_CONTROL_TLS_BIND: "0.0.0.0:9443"
+      GVA_SITE_CONTROL_TLS_CERT_FILE: /run/site-control/server.crt
+      GVA_SITE_CONTROL_TLS_KEY_FILE: /run/site-control/server.key
+      GVA_SITE_CONTROL_TLS_CLIENT_CA_FILE: /run/site-control/clients.pem
+    volumes:
+      - ${GVA_SITE_CONTROL_TLS_CERT_FILE:?Set site listener certificate}:/run/site-control/server.crt:ro
+      - ${GVA_SITE_CONTROL_TLS_KEY_FILE:?Set site listener private key}:/run/site-control/server.key:ro
+      - ${GVA_SITE_CONTROL_TLS_CLIENT_CA_FILE:?Set site client CA}:/run/site-control/clients.pem:ro

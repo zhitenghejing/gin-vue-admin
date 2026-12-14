@@ -16,9 +16,9 @@
   }
 
   .is-active {
-    @apply rounded text-white;
-    background: var(--el-color-primary);
-    color: #ffffff !important;
+    @apply rounded;
+    background: var(--gva-active-bg);
+    color: var(--gva-active-text) !important;
   }
 }
 
@@ -28,8 +28,7 @@
   max-width: 100%;
 
   .el-drawer__footer {
-    // 为右下角的固定页脚标识留出空间。
-    padding-block-end: calc(48px + env(safe-area-inset-bottom, 0px));
+    padding-block-end: calc(var(--el-drawer-padding-primary, 20px) + env(safe-area-inset-bottom, 0px));
   }
 
   .el-pagination,
@@ -124,32 +123,12 @@
     @apply my-1;
   }
 }
-.el-menu--vertical {
-  .el-menu-item {
-    border-radius: 2px;
-    &.is-active {
-      background-color: var(--el-color-primary) !important;
-      color: #fff !important;
-    }
-  }
-}
-
 .el-sub-menu.el-sub-menu__hide-arrow {
   height: 44px;
 }
 
 .el-tabs__header {
   margin: 0 0 1px !important;
-}
-
-.el-sub-menu.is-active {
-  > .el-sub-menu__title {
-    color: var(--el-color-primary) !important;
-  }
-}
-
-.el-menu-item.is-active{
-  color: var(--el-color-primary)!important;
 }
 
 .el-sub-menu__title.el-tooltip__trigger,
@@ -159,12 +138,4 @@
 
 .el-menu--horizontal .el-menu .el-sub-menu__title {
   justify-content: flex-start;
-}
-
-html.dark {
-  /* 自定义深色背景颜色 */
-  --el-bg-color: rgb(30, 41, 59);
-  --el-bg-color-overlay: rgb(40, 51, 69);
-  --el-fill-color-light: rgb(15, 23, 42);
-  --el-fill-color: rgb(15, 23, 42);
 }

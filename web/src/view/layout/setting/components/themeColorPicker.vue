@@ -58,7 +58,6 @@ const emit = defineEmits(['update:modelValue', 'use-product'])
 const customColor = ref(props.modelValue)
 
 const presetColors = [
-  { color: '#3b82f6', name: '经典蓝' },
   { color: '#8bb5d1', name: '晨雾蓝' },
   { color: '#a8c8a8', name: '薄荷绿' },
   { color: '#d4a5a5', name: '玫瑰粉' },

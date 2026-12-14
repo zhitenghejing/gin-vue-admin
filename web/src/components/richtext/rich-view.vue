@@ -1,5 +1,5 @@
 <template>
-  <div class="richtext-wrapper border border-solid border-gray-100 h-full">
+  <div class="richtext-wrapper border border-solid border-[var(--gva-border)] h-full">
     <Editor
       v-model="valueHtml"
       class="overflow-y-hidden mt-0.5"
@@ -107,7 +107,7 @@
       }
 
       a {
-        color: var(--el-color-primary, #409eff);
+        color: var(--gva-link);
         text-decoration: underline;
       }
     }

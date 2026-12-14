@@ -80,7 +80,7 @@ func ackReady(t *testing.T, s Service, siteID string, groups []int64, grantIDs .
 	}))
 	site, err := siteByID(s.DB, siteID)
 	require.NoError(t, err)
-	require.NoError(t, s.ReportGatewayHealth(ctx, site.ID, site.GatewayFingerprint, true))
+	require.NoError(t, s.ReportGatewayHealth(ctx, site.ID, site.GatewayFingerprint, true, false))
 }
 
 func TestEmployeeRosterHasOnlyOnePrimarySitePerTenant(t *testing.T) {
@@ -110,6 +110,7 @@ func TestLaunchBoundToIdentitySiteAndGrant(t *testing.T) {
 	ackReady(t, s, site.ID, []int64{7, 8})
 	_, err = s.SaveGrant(ctx, actor.ID, input)
 	require.ErrorIs(t, err, ErrDenied)
+	require.Contains(t, errBrief(err), "其他管理员")
 	grant, err := s.SaveGrant(ctx, 1, input)
 	require.NoError(t, err)
 	list, err := s.MySites(ctx, actor)
@@ -164,7 +165,7 @@ func TestLaunchBoundToIdentitySiteAndGrant(t *testing.T) {
 	require.ErrorIs(t, s.Check(ctx, site.ID, decision), ErrDenied)
 	require.NoError(t, s.DB.Model(&identity.AuthSession{}).Where("id = ?", actor.SessionID).Update("revoked_at", nil).Error)
 
-	require.NoError(t, s.ReportGatewayHealth(ctx, site.ID, site.GatewayFingerprint, false))
+	require.NoError(t, s.ReportGatewayHealth(ctx, site.ID, site.GatewayFingerprint, false, false))
 	require.ErrorIs(t, s.Check(ctx, site.ID, decision), ErrUnavailable)
 	ackReady(t, s, site.ID, []int64{7, 8, 99}, grant.ID)
 
@@ -226,6 +227,116 @@ func TestRenewalPreservesScopeAndRecordsImmutableHistory(t *testing.T) {
 	require.Equal(t, []int64{7, 8}, history[1].GroupIDs)
 	require.Equal(t, []int64{7}, history[3].GroupIDs)
 	require.True(t, history[3].EndsAt.Before(history[2].EndsAt))
+}
+
+func TestSiteLocalWebGrantRequiresGatewayAndGrantAcknowledgements(t *testing.T) {
+	s := openService(t)
+	ctx := context.Background()
+	site := newSite(t, s, strings.Repeat("a", 64), strings.Repeat("b", 64))
+	person, actor := newEngineer(t, s)
+	require.NoError(t, s.DB.Model(&identity.SysUser{}).Where("id = ?", actor.ID).Update("nick_name", "张三").Error)
+	require.NoError(t, s.SaveCustomerAssignments(ctx, 1, CustomerAssignmentsInput{
+		TenantID: site.TenantID, AdminUserIDs: []uint{actor.ID}, ExpectedAdminUserIDs: []uint{},
+	}))
+	snapshot, err := s.Snapshot(ctx, site.ID)
+	require.NoError(t, err)
+	require.Len(t, snapshot.People, 1)
+	require.Equal(t, "engineer", snapshot.People[0].Username)
+	require.Equal(t, "张三", snapshot.People[0].Name)
+	require.Equal(t, person.Subject, snapshot.People[0].Subject)
+	require.NoError(t, s.Acknowledge(ctx, site.ID, Ack{Version: snapshot.Version, Healthy: true, LocalWebScope: true}))
+	now := time.Now()
+	input := GrantInput{PersonID: person.ID, SiteID: site.ID, Channel: Web, WebScope: SiteLocalWebScope,
+		StartsAt: now.Add(-time.Minute), EndsAt: now.Add(time.Hour)}
+	_, err = s.SaveGrant(ctx, 1, input)
+	require.ErrorIs(t, err, ErrUnavailable)
+	require.NoError(t, s.ReportGatewayHealth(ctx, site.ID, site.GatewayFingerprint, true, true))
+	// The first grant defaults to site-local once both peers are ready.
+	input.WebScope = ""
+	grant, err := s.SaveGrant(ctx, 1, input)
+	require.NoError(t, err)
+	require.Equal(t, SiteLocalWebScope, grant.WebScope)
+	require.Empty(t, grant.GroupIDs)
+	_, err = s.StartLaunch(ctx, actor, site.ID)
+	require.ErrorIs(t, err, ErrUnavailable)
+	snapshot, err = s.Snapshot(ctx, site.ID)
+	require.NoError(t, err)
+	require.Len(t, snapshot.Grants, 1)
+	require.Equal(t, SiteLocalWebScope, snapshot.Grants[0].WebScope)
+	require.NoError(t, s.Acknowledge(ctx, site.ID, Ack{Version: snapshot.Version, Healthy: true, LocalWebScope: true}))
+	_, err = s.StartLaunch(ctx, actor, site.ID)
+	require.ErrorIs(t, err, ErrUnavailable)
+	require.NoError(t, s.Acknowledge(ctx, site.ID, Ack{Version: snapshot.Version, Healthy: true, LocalWebScope: true,
+		FailedPersonIDs: []string{person.ID}, ReadyGrantIDs: []string{grant.ID}}))
+	sites, err := s.MySites(ctx, actor)
+	require.NoError(t, err)
+	require.Len(t, sites, 1)
+	require.Equal(t, "mapping-error", sites[0].State)
+	_, err = s.StartLaunch(ctx, actor, site.ID)
+	require.ErrorIs(t, err, ErrUnavailable)
+	require.NoError(t, s.Acknowledge(ctx, site.ID, Ack{Version: snapshot.Version, Healthy: true, LocalWebScope: true, ReadyGrantIDs: []string{grant.ID}}))
+	launch, err := s.StartLaunch(ctx, actor, site.ID)
+	require.NoError(t, err)
+	target, err := url.Parse(launch.URL)
+	require.NoError(t, err)
+	decision, err := s.Consume(ctx, site.ID, ConsumeInput{SiteID: site.ID, Launch: target.Query().Get("launch"),
+		Issuer: actor.Issuer, Subject: actor.Subject})
+	require.NoError(t, err)
+	require.Equal(t, SiteLocalWebScope, decision.WebScope)
+	require.NoError(t, s.Check(ctx, site.ID, decision))
+	_, err = s.SaveSite(ctx, 1, SiteInput{ID: site.ID, TenantID: site.TenantID, Name: site.Name, RemoteOrigin: site.RemoteOrigin,
+		Consent: site.Consent, AgentFingerprint: site.AgentFingerprint, GatewayFingerprint: site.GatewayFingerprint, ApprovedGroupIDs: []int64{7}})
+	require.NoError(t, err)
+	require.NoError(t, s.Check(ctx, site.ID, decision))
+	require.NoError(t, s.ReportGatewayHealth(ctx, site.ID, site.GatewayFingerprint, true, false))
+	require.ErrorIs(t, s.Check(ctx, site.ID, decision), ErrUnavailable)
+	require.NoError(t, s.ReportGatewayHealth(ctx, site.ID, site.GatewayFingerprint, true, true))
+	require.NoError(t, s.Check(ctx, site.ID, decision))
+	require.NoError(t, s.Revoke(ctx, 1, grant.ID))
+	require.ErrorIs(t, s.Check(ctx, site.ID, decision), ErrDenied)
+}
+
+func TestLegacyWebGrantKeepsItsGroupsUntilExplicitConversion(t *testing.T) {
+	s := openService(t)
+	ctx := context.Background()
+	site := newSite(t, s, strings.Repeat("a", 64), strings.Repeat("b", 64))
+	person, actor := newEngineer(t, s)
+	require.NoError(t, s.SaveCustomerAssignments(ctx, 1, CustomerAssignmentsInput{
+		TenantID: site.TenantID, AdminUserIDs: []uint{actor.ID}, ExpectedAdminUserIDs: []uint{},
+	}))
+	ackReady(t, s, site.ID, []int64{7})
+	input := GrantInput{PersonID: person.ID, SiteID: site.ID, Channel: Web,
+		StartsAt: time.Now().Add(-time.Minute), EndsAt: time.Now().Add(time.Hour)}
+	original, err := s.SaveGrant(ctx, 1, input)
+	require.NoError(t, err)
+	require.Empty(t, original.WebScope)
+	snapshot, err := s.Snapshot(ctx, site.ID)
+	require.NoError(t, err)
+	require.NoError(t, s.Acknowledge(ctx, site.ID, Ack{Version: snapshot.Version, GroupIDs: []int64{7, 8}, Healthy: true,
+		LocalWebScope: true, ReadyGrantIDs: []string{original.ID}}))
+	require.NoError(t, s.ReportGatewayHealth(ctx, site.ID, site.GatewayFingerprint, true, true))
+	input.GrantID, input.ExpectedVersion = original.ID, original.Version
+	renewed, err := s.SaveGrant(ctx, 1, input)
+	require.NoError(t, err)
+	require.Empty(t, renewed.WebScope)
+	require.Equal(t, []int64{7}, renewed.GroupIDs)
+	input.ExpectedVersion, input.WebScope = renewed.Version, SiteLocalWebScope
+	converted, err := s.SaveGrant(ctx, 1, input)
+	require.NoError(t, err)
+	require.Equal(t, SiteLocalWebScope, converted.WebScope)
+	require.Empty(t, converted.GroupIDs)
+	history, total, err := s.GrantHistory(ctx, original.ID, 1, 10)
+	require.NoError(t, err)
+	require.EqualValues(t, 3, total)
+	require.Equal(t, SiteLocalWebScope, history[0].WebScope)
+	require.Empty(t, history[1].WebScope)
+	require.Equal(t, []int64{7}, history[1].GroupIDs)
+
+	input.GrantID, input.ExpectedVersion, input.WebScope, input.Channel = "", 0, "", Mobile
+	mobile, err := s.SaveGrant(ctx, 1, input)
+	require.NoError(t, err)
+	require.Empty(t, mobile.WebScope)
+	require.Equal(t, []int64{7, 8}, mobile.GroupIDs)
 }
 
 func TestLegacyNameCorrectionRequiresCurrentMappingFailure(t *testing.T) {

@@ -85,6 +85,16 @@ func RegisterTables() {
 		os.Exit(1)
 	}
 
+	// Older seeds gave the built-in administrator the ordinary-user label.
+	// Preserve custom names, role assignments and permission sets.
+	err = db.Model(&system.SysAuthority{}).
+		Where("authority_id = ? AND parent_id = 0 AND authority_name = ? AND deleted_at IS NULL", system.SuperAdminAuthorityID, "普通用户").
+		Update("authority_name", system.SuperAdminAuthorityName).Error
+	if err != nil {
+		global.GVA_LOG.Error("upgrade administrator role name failed", zap.Error(err))
+		os.Exit(1)
+	}
+
 	err = bizModel()
 
 	if err != nil {

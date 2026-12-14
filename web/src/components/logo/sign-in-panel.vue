@@ -1,38 +1,34 @@
 <template>
-  <aside class="sign-in-brand-panel">
-    <div class="sign-in-brand-mark">
-      <Logo :size="6" />
-    </div>
-  </aside>
+  <div class="gva-login-content">
+    <header>
+      <div>
+        <img :src="CONSOLE_MARK" alt="" />
+        {{ CONSOLE_NAME }}
+      </div>
+      <ThemeModeSelector
+        :model-value="appStore.config.darkMode"
+        @update:model-value="changeLoginTheme"
+      />
+    </header>
+    <slot />
+  </div>
 </template>
 
 <script setup>
-import Logo from './index.vue'
+import { useStorage } from '@vueuse/core'
+import { CONSOLE_MARK, CONSOLE_NAME } from '@/core/console-brand'
+import { useAppStore } from '@/pinia/modules/app'
+import ThemeModeSelector from '@/view/layout/setting/components/themeModeSelector.vue'
+import '@/assets/login/scene.css'
 
 defineOptions({ name: 'SignInBrandPanel' })
+
+const appStore = useAppStore()
+const loginTheme = useStorage('zhihui.login.theme', 'auto')
+appStore.toggleDarkMode(['light', 'dark'].includes(loginTheme.value) ? loginTheme.value : 'auto')
+
+function changeLoginTheme(mode) {
+  loginTheme.value = mode
+  appStore.toggleDarkMode(mode)
+}
 </script>
-
-<style scoped>
-.sign-in-brand-panel {
-  display: none;
-  height: 100%;
-  width: 50%;
-  flex: 0 0 50%;
-  place-items: center;
-  background: #152737 url('@/assets/brand/operations-background.webp') center / cover no-repeat;
-}
-
-.sign-in-brand-mark {
-  display: grid;
-  place-items: center;
-  padding: 16px;
-  border-radius: 16px;
-  background: #f7f7f8;
-}
-
-@media (min-width: 768px) {
-  .sign-in-brand-panel {
-    display: grid;
-  }
-}
-</style>

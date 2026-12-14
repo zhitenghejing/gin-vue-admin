@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -36,6 +37,51 @@ func idSet(raw string) map[uint]bool {
 	return items
 }
 
+type operatorPolicy struct {
+	byRole bool
+	users  map[uint]bool
+}
+
+func configuredOperators() operatorPolicy {
+	raw := strings.TrimSpace(os.Getenv("GVA_SITE_CONTROL_ADMIN_USER_IDS"))
+	// Never turn an invalid explicit list into role-based access.
+	return operatorPolicy{byRole: raw == "", users: idSet(raw)}
+}
+
+func (p operatorPolicy) allows(userID, roleID uint) bool {
+	if p.byRole {
+		return roleID == identity.SuperAdminAuthorityID
+	}
+	return p.users[userID]
+}
+
+func operatorMenu(name string) bool {
+	switch name {
+	case "site-control-manage", "site-control-audit", "site-control-wechat", alertMenuName:
+		return true
+	}
+	return false
+}
+
+// FilterSessionMenus narrows the role menu for a company session. Two users
+// sharing one role may have different access under an explicit operator list.
+func FilterSessionMenus(menus []identity.SysMenu, userID, roleID uint) []identity.SysMenu {
+	if configuredOperators().allows(userID, roleID) {
+		return menus
+	}
+	return withoutOperatorMenus(menus)
+}
+
+func withoutOperatorMenus(menus []identity.SysMenu) []identity.SysMenu {
+	menus = slices.DeleteFunc(menus, func(m identity.SysMenu) bool { return operatorMenu(m.Name) })
+	for i := range menus {
+		if len(menus[i].Children) > 0 {
+			menus[i].Children = withoutOperatorMenus(menus[i].Children)
+		}
+	}
+	return menus
+}
+
 func (Plugin) Register(engine *gin.Engine) {
 	if !strings.EqualFold(os.Getenv("GVA_SITE_CONTROL_ENABLED"), "true") {
 		return
@@ -44,8 +90,8 @@ func (Plugin) Register(engine *gin.Engine) {
 		zap.L().Error("site control requires Keycloak company admission")
 		return
 	}
-	admins := idSet(os.Getenv("GVA_SITE_CONTROL_ADMIN_USER_IDS"))
-	if len(admins) == 0 {
+	admins := configuredOperators()
+	if !admins.byRole && len(admins.users) == 0 {
 		zap.L().Error("site control has no configured administrator")
 		return
 	}
@@ -157,15 +203,19 @@ var adminEndpoints = []endpoint{
 	{http.MethodPost, "/site-control/vpn/hub/sites/delete", "移除站点 VPN 接入"},
 }
 
-func registerAccess(db *gorm.DB, admins, viewers map[uint]bool) ([2]uint, error) {
+func registerAccess(db *gorm.DB, admins operatorPolicy, viewers map[uint]bool) ([2]uint, error) {
 	var companyMenus [2]uint
-	adminIDs := make([]uint, 0, len(admins))
-	for id := range admins {
-		adminIDs = append(adminIDs, id)
-	}
 	var adminRoles []uint
-	if err := db.Model(&identity.SysUser{}).Where("id IN (?) AND enable = ?", adminIDs, 1).Pluck("authority_id", &adminRoles).Error; err != nil {
-		return companyMenus, err
+	if admins.byRole {
+		adminRoles = []uint{identity.SuperAdminAuthorityID}
+	} else {
+		adminIDs := make([]uint, 0, len(admins.users))
+		for id := range admins.users {
+			adminIDs = append(adminIDs, id)
+		}
+		if err := db.Model(&identity.SysUser{}).Where("id IN (?) AND enable = ?", adminIDs, 1).Pluck("authority_id", &adminRoles).Error; err != nil {
+			return companyMenus, err
+		}
 	}
 	if len(adminRoles) == 0 {
 		return companyMenus, ErrDenied
@@ -222,7 +272,7 @@ func registerAccess(db *gorm.DB, admins, viewers map[uint]bool) ([2]uint, error)
 			}
 			menuID := strconv.FormatUint(uint64(menu.ID), 10)
 			roles := viewers
-			if i >= 2 {
+			if operatorMenu(menu.Name) {
 				roles = managers
 			}
 			for roleID := range roles {

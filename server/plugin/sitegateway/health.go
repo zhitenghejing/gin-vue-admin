@@ -30,8 +30,9 @@ func (g *Gateway) reportHealthOnce(ctx context.Context) {
 	// The receiver expires reports when this gateway or the connection to the console
 	// disappears, so stale successful probes cannot open the site indefinitely.
 	_ = g.control.call(reportCtx, "/api/site-control/gateway/health", struct {
-		Healthy bool `json:"healthy"`
-	}{Healthy: healthy}, http.StatusNoContent, nil)
+		Healthy       bool `json:"healthy"`
+		LocalWebScope bool `json:"localWebScope"`
+	}{Healthy: healthy, LocalWebScope: true}, http.StatusNoContent, nil)
 }
 
 func (g *Gateway) nightHealthy(ctx context.Context) bool {

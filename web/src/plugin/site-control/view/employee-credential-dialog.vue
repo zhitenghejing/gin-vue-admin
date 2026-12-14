@@ -31,7 +31,8 @@
           <el-input
             v-model.trim="form.username"
             :disabled="Boolean(openingRecord)"
-            maxlength="120"
+            maxlength="64"
+            placeholder="与夜莺用户名一致，ZT_ 前缀保留给工程师"
             autocomplete="off"
             @input="usernameError = ''"
           />
@@ -143,6 +144,17 @@ async function submit() {
   if (!tenantId || (!props.employee && (!username || !firstName || !lastName))) {
     ElMessage.warning('请选择客户并填写登录账号和姓名')
     return
+  }
+  if (!props.employee && !openingRecord.value) {
+    if (/^(root$|admin$|zt_)|\s/i.test(username) || Array.from(username).length > 64) {
+      usernameError.value = '账号最多 64 个字符，不能含空白、使用 root、admin 或以 ZT_ 开头'
+      return
+    }
+    const separator = /\p{Script=Han}/u.test(lastName) ? '' : ' '
+    if (Array.from(lastName + separator + firstName).length > 64) {
+      ElMessage.warning('夜莺显示名最多 64 个字符')
+      return
+    }
   }
   if (needsPassword.value && (Array.from(password.value).length < 8 || new TextEncoder().encode(password.value).length > 256)) {
     ElMessage.warning('临时密码须至少 8 个字符，且不超过 256 字节')

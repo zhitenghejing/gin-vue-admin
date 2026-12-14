@@ -12,8 +12,6 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-const companySuperAdminRoleID = 888
-
 // BootstrapCompanyConsole installs the platform seed in a dedicated empty
 // PostgreSQL schema, then explicitly binds and admits the selected account.
 // It must be run before serving a new deployment.
@@ -79,7 +77,7 @@ func (r *identityRuntime) BootstrapCompanyConsole(ctx context.Context, adminID u
 		var admission model.ConsoleAdmission
 		switch err := tx.First(&admission, "identity_account_id = ?", account.ID).Error; {
 		case errors.Is(err, gorm.ErrRecordNotFound):
-			if user.AuthorityId != companySuperAdminRoleID {
+			if user.AuthorityId != model.SuperAdminAuthorityID {
 				return errors.New("初次启用公司中控准入需要选择致慧超级管理员")
 			}
 			return bootstrap.SetCompanyConsoleAdmission(ctx, adminID, true)

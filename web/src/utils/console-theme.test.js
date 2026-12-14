@@ -3,10 +3,11 @@ import { test } from 'node:test'
 import {
   consoleAppearanceDefaults,
   customConsoleColors,
-  LEGACY_PRIMARY_COLOR,
   PRODUCT_PRIMARY_COLOR,
   restoreConsoleAppearance
 } from './console-theme.js'
+
+const LEGACY_PRIMARY_COLOR = '#3b82f6'
 
 test('historical defaults migrate to the console palette and compact layout', () => {
   assert.deepEqual(restoreConsoleAppearance({
