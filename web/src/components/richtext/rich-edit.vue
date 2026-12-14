@@ -1,5 +1,5 @@
 <template>
-  <div class="richtext-wrapper border border-solid border-gray-100 h-full z-10">
+  <div class="richtext-wrapper border border-solid border-[var(--gva-border)] h-full z-10">
     <Toolbar
       :editor="editorRef"
       :default-config="toolbarConfig"
@@ -140,7 +140,7 @@
       }
 
       a {
-        color: var(--el-color-primary, #409eff);
+        color: var(--gva-link);
         text-decoration: underline;
       }
     }

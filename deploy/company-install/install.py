@@ -73,6 +73,24 @@ def private_write(path, value):
             temp.unlink(missing_ok=True)
 
 
+def console_theme_digest(login):
+    """Fail early on an incomplete theme and refresh Keycloak's cache when it changes."""
+    required_files = ['theme.properties', 'footer.ftl', 'resources/css/gva-console.css',
+                      'resources/js/gva-console.js', 'resources/scene/scene.css']
+    required_files.extend(f'resources/scene/rack-{layout}-{mode}.webp'
+                          for layout in ('wide', 'portrait', 'mobile') for mode in ('light', 'dark'))
+    for name in required_files:
+        path = login / name
+        if not path.is_file() or not path.stat().st_size:
+            raise ValueError(f'致慧登录主题文件缺失或为空 {name}')
+    digest = hashlib.sha256()
+    for path in sorted(login.rglob('*')):
+        if path.is_file():
+            digest.update(path.relative_to(login).as_posix().encode() + b'\0')
+            digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
 def prepare(config):
     values = load_env(config)
     mode = required(values, 'KEYCLOAK_MODE')
@@ -90,6 +108,8 @@ def prepare(config):
     checked_file(values, 'GVA_TLS_KEY')
     required(values, 'GVA_INITIAL_ADMIN_USERNAME')
     if mode == 'new':
+        values['COMPANY_LOGIN_THEME_DIGEST'] = console_theme_digest(
+            ROOT.parent / 'keycloak/themes/gva-console/login')
         auth = https(required(values, 'KC_PUBLIC_URL'))
         if auth.hostname == gva.hostname or (auth.port or 443) != port:
             raise ValueError('同一 HTTPS 网关的认证与致慧须使用不同域名和相同端口')

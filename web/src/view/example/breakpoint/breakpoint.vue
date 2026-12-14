@@ -3,23 +3,19 @@
     <div class="gva-table-box">
       <el-divider content-position="left">大文件上传</el-divider>
       <form id="fromCont" method="post">
-        <!-- 新增按钮容器，使用 Flexbox 对齐按钮 -->
         <div class="button-container">
-          <div class="fileUpload" @click="inputChange">
-            <span class="takeFile">选择文件</span>
-            <input
-              v-show="false"
-              id="file"
-              ref="FileInput"
-              multiple="multiple"
-              type="file"
-              @change="choseFile"
-            />
-          </div>
+          <input
+            v-show="false"
+            id="file"
+            ref="FileInput"
+            multiple="multiple"
+            type="file"
+            @change="choseFile"
+          />
+          <el-button type="primary" plain @click="inputChange">选择文件</el-button>
           <el-button
             :disabled="limitFileSize"
             type="primary"
-            class="uploadBtn"
             @click="getFile"
           >上传文件</el-button>
         </div>
@@ -217,20 +213,6 @@ const inputChange = () => {
 </script>
 
 <style lang="scss" scoped>
-h3 {
-  margin: 40px 0 0;
-}
-ul {
-  list-style-type: none;
-  padding: 0;
-}
-li {
-  display: inline-block;
-  margin: 0 10px;
-}
-a {
-  color: #42b983;
-}
 #fromCont {
   display: inline-block;
 }
@@ -244,71 +226,11 @@ a {
   align-items: center;
 }
 
-.fileUpload,
-.uploadBtn {
-  width: 90px;
-  height: 35px;
-  line-height: 35px;
-  font-size: 14px;
-  display: inline-flex;
-  justify-content: center;
-  align-items: center;
-  border-radius: 5px;
-  cursor: pointer;
-}
-
-.fileUpload {
-  padding: 0 15px;
-  background-color: #007bff;
-  color: #ffffff;
-  font-weight: 500;
-  transition: all 0.3s ease-in-out;
-  margin-right: 5px;
-}
-
-.uploadBtn {
-  background-color: #007bff;
-  color: #fff;
-  margin-left: 10px;
-}
-
-.fileUpload:hover {
-  background-color: #0056b3;
-}
-
-.uploadBtn:hover {
-  background-color: #0056b3;
-}
-
-
-.fileUpload:active,
-.uploadBtn:active {
-  transform: translateY(2px);
-}
-
-.fileUpload input {
-  position: relative;
-  font-size: 100px;
-  right: 0;
-  top: 0;
-  opacity: 0;
-  cursor: pointer;
-  width: 100%;
-  height: 100%;
-}
-
-
-
-.fileName {
-  display: inline-block;
-  vertical-align: top;
-  margin: 6px 15px 0 15px;
-}
 .tips {
   margin-top: 30px;
   font-size: 14px;
   font-weight: 400;
-  color: #606266;
+  color: var(--gva-text-secondary);
 }
 .el-divider {
   margin: 0 0 30px 0;
@@ -320,7 +242,7 @@ a {
 .list-item {
   display: block;
   margin-right: 10px;
-  color: #606266;
+  color: var(--gva-text-secondary);
   line-height: 25px;
   margin-bottom: 5px;
   width: 40%;

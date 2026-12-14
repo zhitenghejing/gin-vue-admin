@@ -29,7 +29,6 @@
               </transition>
             </div>
           </router-view>
-          <BottomInfo class="gva-console-footer" />
         </main>
       </div>
     </div>
@@ -41,7 +40,6 @@
   import GvaHeader from '@/view/layout/header/index.vue'
   import useResponsive from '@/hooks/responsive'
   import GvaTabs from './tabs/index.vue'
-  import BottomInfo from '@/components/bottomInfo/bottomInfo.vue'
   import { emitter } from '@/utils/bus.js'
   import { ref, onMounted, onUnmounted, nextTick, watch } from 'vue'
   import { useRouter, useRoute } from 'vue-router'

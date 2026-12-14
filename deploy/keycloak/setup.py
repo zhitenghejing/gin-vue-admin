@@ -51,6 +51,7 @@ realm = {
             'redirectUris': [origin+'/api/admin/auth/callback'],
             'webOrigins': [origin],
             'attributes': {
+                'login_theme': 'gva-console',
                 'pkce.code.challenge.method': 'S256',
                 'post.logout.redirect.uris': origin+'/*',
                 'backchannel.logout.url': 'http://host.docker.internal:18888/admin/auth/backchannel-logout',

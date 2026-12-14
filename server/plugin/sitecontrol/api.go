@@ -125,12 +125,15 @@ func (a API) overview(c *gin.Context) {
 	for i := range data.Sites {
 		site := &data.Sites[i]
 		site.Healthy, site.GatewayHealthy = siteFresh(*site, now), gatewayFresh(*site, now)
+		site.LocalWebScopeReady = localWebScopeReady(*site, now)
 		sites[site.ID] = *site
 	}
 	for i := range data.Grants {
 		grant := &data.Grants[i]
 		site := sites[grant.SiteID]
-		grant.Synced = site.ReadyVersion >= grant.SiteVersion && slices.Contains(site.ReadyGrantIDs, grant.ID)
+		grant.Synced = site.ReadyVersion >= grant.SiteVersion && slices.Contains(site.ReadyGrantIDs, grant.ID) &&
+			(grant.WebScope != SiteLocalWebScope || site.LocalWebScopeReady)
+		grant.MappingFailed = siteFresh(site, now) && grantMappingFailed(site, *grant)
 	}
 	writeResult(c, data, nil)
 }
@@ -606,7 +609,8 @@ func (a API) check(c *gin.Context) {
 }
 
 type healthInput struct {
-	Healthy bool `json:"healthy"`
+	Healthy       bool `json:"healthy"`
+	LocalWebScope bool `json:"localWebScope,omitempty"`
 }
 
 // gatewayHealth godoc
@@ -620,7 +624,7 @@ func (a API) gatewayHealth(c *gin.Context) {
 	err := readJSON(c, &input)
 	if err == nil {
 		err = a.service.ReportGatewayHealth(c.Request.Context(), c.GetString("siteControlSiteID"),
-			c.GetString("siteControlGatewayFingerprint"), input.Healthy)
+			c.GetString("siteControlGatewayFingerprint"), input.Healthy, input.LocalWebScope)
 	}
 	if err != nil {
 		machineError(c, err)

@@ -15,6 +15,7 @@ services:
     volumes:
       - identity-data:/opt/keycloak/data
       - ./themes/gva-console:/opt/keycloak/themes/gva-console:ro
+      - ./themes/nightingale-ops:/opt/keycloak/themes/nightingale-ops:ro
     restart: unless-stopped
 volumes:
   identity-data:

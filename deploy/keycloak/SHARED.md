@@ -60,7 +60,13 @@ python3 -B deploy/keycloak/customer_policy.py --issuer "$KEYCLOAK_ISSUER" --toke
 
 ## 致慧预览登录主题
 
-新建共享认证服务时，`shared.py` 将 `gva-console` 主题复制到共享状态目录，并在容器中只读挂载。接入先前搭建的认证服务时，确认 `deploy/keycloak/themes/gva-console` 已持久挂载到 Keycloak 的 `/opt/keycloak/themes/gva-console`。
+共享预览的致慧登录页默认使用 `gva-console` 机柜主题。`shared.py` 把 `gva-console` 和 `nightingale-ops` 复制到共享状态目录，`compose.shared.yaml` 分别只读挂载到 `/opt/keycloak/themes/` 下的同名目录。主题随共享服务保留，归档或销毁某个工作树不会删除它们。两者由各自的客户端选择，保留 Realm 及其他客户端原有的主题设置。
+
+升级仅在容器内复制过主题的旧服务时，先备份当前主题、Compose 配置和账号库，再把主题放到共享状态目录的 `themes/` 下。核对共享 Compose 的数据卷和环境配置，补齐与 `compose.shared.yaml` 相同的只读挂载，然后重建 Keycloak 容器。保持原有外部卷，已有 Realm 无需重新导入。
+
+更新已挂载的致慧主题时，将 `deploy/keycloak/themes/gva-console/` 的内容同步到 `~/.local/state/gva-keycloak/themes/gva-console/`。单独执行 `make preview-refresh` 只刷新当前工作树的应用。验收时从实际预览地址进入登录页，确认浏览器加载 `gva-console/scene/scene.css` 及对应机柜图，再运行 `make preview-check` 验证登录流程。
+
+本地登录和统一登录独立打包。修改 `web/src/assets/login/` 后同步到 `gva-console/login/resources/scene/`。更新 `theme.properties` 中自定义 CSS 和 JS 的 `v` 参数，取文件 SHA-256 的前 12 位，以便浏览器获取新版本。`make verify` 检查两套资源和版本号。
 
 `preview_identity.py` 为新建预览客户端默认设置 `login_theme=gva-console`。重新配置时，已有的客户端主题设置优先。Keycloak 管理台的对应入口为致慧预览客户端的「登录设置 → Login theme」。
 

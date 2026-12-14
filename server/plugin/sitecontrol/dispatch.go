@@ -71,6 +71,25 @@ func currentEngineer(db *gorm.DB, person Person, requireAdmission bool) error {
 	return nil
 }
 
+func currentEngineerProfile(db *gorm.DB, person Person) (EngineerCandidate, error) {
+	if person.Kind != Engineer || person.AdminUserID == nil || !person.Active {
+		return EngineerCandidate{}, ErrDenied
+	}
+	var profiles []EngineerCandidate
+	err := companyIdentities(db).
+		Where("account.admin_user_id = ? AND account.issuer = ? AND account.subject = ?",
+			*person.AdminUserID, person.Issuer, person.Subject).
+		Select("usr.id AS admin_user_id, COALESCE(NULLIF(usr.nick_name, ''), usr.username) AS name, usr.username").
+		Limit(2).Scan(&profiles).Error
+	if err != nil {
+		return EngineerCandidate{}, err
+	}
+	if len(profiles) != 1 {
+		return EngineerCandidate{}, ErrDenied
+	}
+	return profiles[0], nil
+}
+
 type CustomerAssignmentsInput struct {
 	TenantID             string `json:"tenantId"`
 	AdminUserIDs         []uint `json:"adminUserIds"`

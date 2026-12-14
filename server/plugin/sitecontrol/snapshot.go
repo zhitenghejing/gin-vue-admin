@@ -64,16 +64,19 @@ func (s Service) Snapshot(ctx context.Context, siteID string) (Snapshot, error) 
 		}
 		peopleByID := make(map[string]Person, len(people))
 		for _, p := range people {
+			entry := SnapshotPerson{ID: p.ID, Issuer: p.Issuer, Subject: p.Subject, Name: p.Name, Kind: p.Kind,
+				Active: p.Active && !p.PasswordResetPending, LocalUsername: p.LocalUsername, SessionVersion: p.SessionVersion}
 			if p.Kind == Engineer {
-				if err := currentEngineer(tx, p, false); errors.Is(err, ErrDenied) {
+				profile, err := currentEngineerProfile(tx, p)
+				if errors.Is(err, ErrDenied) {
 					continue
 				} else if err != nil {
 					return err
 				}
+				entry.Username, entry.Name = profile.Username, profile.Name
 			}
 			peopleByID[p.ID] = p
-			result.People = append(result.People, SnapshotPerson{ID: p.ID, Issuer: p.Issuer, Subject: p.Subject,
-				Name: p.Name, Kind: p.Kind, Active: p.Active && !p.PasswordResetPending, LocalUsername: p.LocalUsername, SessionVersion: p.SessionVersion})
+			result.People = append(result.People, entry)
 		}
 		var grants []Grant
 		if err := tx.Where("site_id = ? AND active = ?", site.ID, true).Order("id").Find(&grants).Error; err != nil {
@@ -82,7 +85,7 @@ func (s Service) Snapshot(ctx context.Context, siteID string) (Snapshot, error) 
 		for _, g := range grants {
 			if person, exists := peopleByID[g.PersonID]; exists && person.Active && !person.PasswordResetPending {
 				result.Grants = append(result.Grants, SnapshotGrant{ID: g.ID, PersonID: g.PersonID, Channel: g.Channel,
-					Version: g.Version, StartsAt: g.StartsAt, EndsAt: g.EndsAt, GroupIDs: g.GroupIDs, Active: g.Active})
+					Version: g.Version, StartsAt: g.StartsAt, EndsAt: g.EndsAt, GroupIDs: g.GroupIDs, WebScope: g.WebScope, Active: g.Active})
 			}
 		}
 		return nil
@@ -149,13 +152,15 @@ func (s Service) Acknowledge(ctx context.Context, id string, ack Ack) error {
 		site.ReadyVersion = ack.Version
 		site.Healthy = ack.Healthy
 		site.EmployeeSessionRevocation = ack.EmployeeSessionRevocation
-		return tx.Select("ObservedAt", "GroupIDs", "ReadyGrantIDs", "FailedPersonIDs", "ReadyVersion", "Healthy", "EmployeeSessionRevocation").Updates(&site).Error
+		site.LocalWebScope = ack.LocalWebScope
+		return tx.Select("ObservedAt", "GroupIDs", "ReadyGrantIDs", "FailedPersonIDs", "ReadyVersion", "Healthy", "EmployeeSessionRevocation", "LocalWebScope").Updates(&site).Error
 	})
 }
 
-func (s Service) ReportGatewayHealth(ctx context.Context, siteID, fingerprint string, healthy bool) error {
+func (s Service) ReportGatewayHealth(ctx context.Context, siteID, fingerprint string, healthy, localWebScope bool) error {
 	result := s.DB.WithContext(ctx).Model(&Site{}).Where("id = ? AND gateway_fingerprint = ?", siteID, fingerprint).
-		Updates(map[string]any{"gateway_healthy": healthy, "gateway_observed_at": time.Now().UTC()})
+		Updates(map[string]any{"gateway_healthy": healthy, "gateway_observed_at": time.Now().UTC(),
+			"gateway_local_web_scope": localWebScope})
 	if result.Error != nil {
 		return result.Error
 	}

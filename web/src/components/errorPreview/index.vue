@@ -26,7 +26,7 @@
     <div v-if="displayData.tips" class="mt-6">
       <div class="gva-error-caption text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">提示</div>
       <div class="flex items-center gap-2">
-        <idea class="gva-error-idea text-blue-500 dark:text-blue-400 w-5 h-5" />
+        <idea class="gva-error-idea w-5 h-5" />
         <p class="gva-error-tips text-sm text-gray-600 dark:text-gray-300">{{ displayData.tips }}</p>
       </div>
     </div>
@@ -136,7 +136,7 @@ const handleConfirm = () => {
   background: var(--gva-fill-hover);
 }
 
-.gva-console-theme .gva-error-idea {
+.gva-error-idea {
   color: var(--gva-link);
 }
 </style>

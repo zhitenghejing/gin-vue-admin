@@ -256,7 +256,7 @@
     font-size: 0;
     label {
       width: 90px;
-      color: #99a9bf;
+      color: var(--gva-text-muted);
       .el-form-item {
         margin-right: 0;
         margin-bottom: 0;
@@ -265,8 +265,8 @@
     }
   }
   .popover-box {
-    background: #112435;
-    color: #f08047;
+    background: var(--gva-fill-hover);
+    color: var(--gva-text);
     height: 600px;
     width: 420px;
     overflow: auto;

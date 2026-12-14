@@ -138,6 +138,9 @@
           <el-table-column label="渠道" width="100">
             <template #default="{ row }">{{ channels[row.channel] }}</template>
           </el-table-column>
+          <el-table-column label="数据授权" min-width="135">
+            <template #default="{ row }">{{ row.webScope === SITE_LOCAL_WEB_SCOPE ? '夜莺本地分配' : '中控业务组' }}</template>
+          </el-table-column>
           <el-table-column label="有效至" min-width="175">
             <template #default="{ row }">{{ row.endsAt ? formatDate(row.endsAt) : '—' }}</template>
           </el-table-column>
@@ -184,11 +187,13 @@
         <template v-if="kind === 'site'">
           <el-form-item label="固定 HTTPS 远程地址" required><el-input v-model.trim="form.remoteOrigin" placeholder="https://site.example.com" /></el-form-item>
           <el-form-item label="院方线下约定" required><el-input v-model.trim="form.consent" type="textarea" :rows="3" /></el-form-item>
-          <el-form-item v-if="form.id" label="院方允许的业务组">
+          <el-form-item v-if="showSiteGroupControl" label="院方允许的业务组">
             <el-select v-model="form.approvedGroupIds" multiple filterable placeholder="留空表示允许本站点当前同步的全部业务组">
               <el-option v-for="id in form.groupIds ?? []" :key="id" :value="id" :label="'业务组 #' + id" />
             </el-select>
-            <div v-if="!form.groupIds?.length" class="site-control-note site-control-note--field">等待站点同步业务组后可配置细分范围。</div>
+            <div class="site-control-note site-control-note--field">
+              适用于旧版 Web、小程序和告警通知。按夜莺本地权限分配的 Web 授权不受此项影响。
+            </div>
           </el-form-item>
           <el-form-item label="站点同步证书 SHA-256 指纹" required><el-input v-model.trim="form.agentFingerprint" maxlength="64" /></el-form-item>
           <el-form-item label="远程入口证书 SHA-256 指纹" required><el-input v-model.trim="form.gatewayFingerprint" maxlength="64" /></el-form-item>
@@ -240,13 +245,26 @@
           <el-form-item label="生效与到期" required>
             <el-date-picker v-model="form.period" type="datetimerange" start-placeholder="生效时间" end-placeholder="到期时间" />
           </el-form-item>
-          <el-form-item v-if="form.id" label="业务组范围">
+          <el-form-item v-if="form.id && form.channel === 'web' && !form.webScope && selectedSite?.localWebScopeReady" label="授权模式">
+            <el-checkbox v-model="form.convertToLocal">改为由夜莺本地分配权限</el-checkbox>
+            <div class="site-control-note site-control-note--field">
+              切换后，原 Web 会话失效。工程师重新进入后使用夜莺本地分配的角色与业务组权限。
+            </div>
+          </el-form-item>
+          <el-form-item v-if="form.id && !localWebGrant" label="业务组范围">
             <el-checkbox v-model="form.updateScope">更新为站点当前批准的全部业务组</el-checkbox>
           </el-form-item>
           <el-alert
-            v-if="form.channel === 'web'"
-            :title="'站点运维权限 · ' + grantGroups.length + ' 个业务组'"
-            :description="'可查看告警和监控对象、修改单台设备备注。拥有相应夜莺本地权限时，可在获准业务组内维护告警规则。获准业务组 ' + (grantGroups.join('、') || '尚未同步')"
+            v-if="localWebGrant"
+            title="角色和业务组由夜莺本地管理员分配"
+            :description="selectedSite?.localWebScopeReady ? '中控授权指定人员、站点和可访问时段。' : '等待站点和远程网关就绪后再保存。'"
+            :type="selectedSite?.localWebScopeReady ? 'info' : 'warning'"
+            :closable="false"
+          />
+          <el-alert
+            v-else-if="form.channel === 'web'"
+            :title="'旧版 Web 授权 · ' + grantGroups.length + ' 个业务组'"
+            :description="'旧版 Web 授权按中控登记范围限制访问。获准业务组 ' + (grantGroups.join('、') || '尚未同步')"
             type="info"
             :closable="false"
           />
@@ -264,7 +282,7 @@
         <el-table-column label="时间" min-width="145"><template #default="{ row }">{{ formatDate(row.at) }}</template></el-table-column>
         <el-table-column label="状态" width="80"><template #default="{ row }">{{ row.active ? '已开通' : '已撤销' }}</template></el-table-column>
         <el-table-column prop="actorId" label="操作人 ID" width="100" />
-        <el-table-column label="范围" min-width="110"><template #default="{ row }">{{ row.groupIds.join('、') }}</template></el-table-column>
+        <el-table-column label="范围" min-width="110"><template #default="{ row }">{{ row.webScope === SITE_LOCAL_WEB_SCOPE ? '夜莺本地分配' : row.groupIds?.join('、') }}</template></el-table-column>
         <el-table-column prop="consent" label="院方约定" min-width="150" show-overflow-tooltip />
         <el-table-column label="有效至" min-width="145"><template #default="{ row }">{{ formatDate(row.endsAt) }}</template></el-table-column>
       </el-table>
@@ -290,6 +308,7 @@ import {
 defineOptions({ name: 'SiteControlManage' })
 
 const channels = { web: 'Web', mobile: '小程序', notify: '告警通知' }
+const SITE_LOCAL_WEB_SCOPE = 'site-local'
 const rosterLabels = { synced: '已同步', syncing: '待同步', 'no-site': '尚未登记站点', 'mapping-error': '账号关联失败' }
 const INVITATION_LABELS = { pending: '待发送', invited: '已发送', 'delivery-failed': '发送失败' }
 const EMPLOYEE_ACTIVATION = {
@@ -386,6 +405,15 @@ const assignmentChanged = computed(() => {
   return adminUserIds.length !== expectedAdminUserIds.length || adminUserIds.some((id) => !expectedAdminUserIds.includes(id))
 })
 const selectedSite = computed(() => records.value.sites.find((site) => site.id === form.value.siteId))
+const showSiteGroupControl = computed(() => Boolean(form.value.id && (
+  !form.value.localWebScopeReady || form.value.mobileEnabled || form.value.notifyEnabled ||
+  records.value.grants.some((grant) => grant.siteId === form.value.id && grant.webScope !== SITE_LOCAL_WEB_SCOPE)
+)))
+const localWebGrant = computed(() => form.value.channel === 'web' && (
+  form.value.webScope === SITE_LOCAL_WEB_SCOPE ||
+  form.value.convertToLocal ||
+  !form.value.id && selectedSite.value?.localWebScopeReady
+))
 const grantGroups = computed(() => {
   const site = selectedSite.value
   if (!site?.groupIds) return []
@@ -401,7 +429,8 @@ const availablePeople = computed(() => records.value.people.filter((person) => {
 }))
 const grantPersonAvailable = computed(() => availablePeople.value.some((person) => person.id === form.value.personId))
 const saveDisabled = computed(() => (kind.value === 'assignment' && !assignmentChanged.value) ||
-  (kind.value === 'grant' && Boolean(form.value.id) && !grantPersonAvailable.value))
+  (kind.value === 'grant' && ((Boolean(form.value.id) && !grantPersonAvailable.value) ||
+    (localWebGrant.value && !selectedSite.value?.localWebScopeReady))))
 
 function nameOf(type, id) {
   return records.value[type].find((item) => item.id === id)?.name ?? (id || '—')
@@ -477,6 +506,7 @@ function grantStatus(row) {
   if (!row.active) return { tone: 'info', label: '已撤销' }
   if (new Date(row.endsAt) <= new Date()) return { tone: 'info', label: '已过期' }
   if (new Date(row.startsAt) > new Date()) return { tone: 'warning', label: '未生效' }
+  if (row.mappingFailed) return { tone: 'danger', label: '夜莺账号关联失败' }
   if (row.synced === false) return { tone: 'warning', label: '待同步' }
   return { tone: 'success', label: '有效' }
 }
@@ -574,7 +604,7 @@ const fields = {
   person: ['id', 'name', 'kind', 'tenantId', 'issuer', 'subject', 'localUsername', 'active'],
   localPerson: ['personId', 'tenantId', 'localUsername', 'active'],
   assignment: ['tenantId', 'adminUserIds', 'expectedAdminUserIds'],
-  grant: ['personId', 'siteId', 'channel', 'startsAt', 'endsAt', 'grantId', 'expectedVersion', 'updateScope']
+  grant: ['personId', 'siteId', 'channel', 'startsAt', 'endsAt', 'grantId', 'expectedVersion', 'updateScope', 'webScope']
 }
 
 async function submit() {
@@ -591,6 +621,7 @@ async function submit() {
     const [start, end] = values.period
     Object.assign(values, { startsAt: start.toISOString(), endsAt: end.toISOString() })
     if (values.id) Object.assign(values, { grantId: values.id, expectedVersion: values.version })
+    if (localWebGrant.value) Object.assign(values, { webScope: SITE_LOCAL_WEB_SCOPE, updateScope: false })
     delete values.period
   }
   if (['person', 'localPerson'].includes(action) && !values.tenantId) {

@@ -887,13 +887,13 @@
   .form-tip {
     margin-top: 8px;
     font-size: 12px;
-    color: #909399;
+    color: var(--gva-text-muted);
     display: flex;
     align-items: center;
     gap: 8px;
     
     .el-icon {
-      color: #409eff;
+      color: var(--gva-link);
     }
   }
   
@@ -903,28 +903,28 @@
     gap: 6px;
     
     .el-icon {
-      color: #909399;
+      color: var(--gva-text-muted);
       cursor: help;
       
       &:hover {
-        color: #409eff;
+        color: var(--gva-link);
       }
     }
   }
   
   .parameter-table,
   .button-table {
-    border: 1px solid #ebeef5;
+    border: 1px solid var(--gva-border);
     border-radius: 6px;
     
     :deep(.el-table__header) {
-      background-color: #fafafa;
+      background-color: var(--gva-fill-hover);
     }
     
     :deep(.el-table__body) {
       .el-table__row {
         &:hover {
-          background-color: #f5f7fa;
+          background-color: var(--gva-fill-hover);
         }
       }
     }

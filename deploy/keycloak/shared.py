@@ -23,6 +23,12 @@ def private(path, value):
     os.chmod(path, 0o600)
 
 
+def install_themes(home):
+    """Keep both client themes available when the shared container is recreated."""
+    for name in ('gva-console', 'nightingale-ops'):
+        shutil.copytree(ROOT / 'themes' / name, home / 'themes' / name, dirs_exist_ok=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--home', type=Path, default=Path.home() / '.local/state/gva-keycloak')
@@ -54,7 +60,7 @@ def main():
     secrets = json.loads(credentials.read_text())
     if (home / 'compose.yaml').exists():
         raise RuntimeError('shared service already configured; use its independent compose/systemd commands')
-    shutil.copytree(ROOT / 'themes/gva-console', home / 'themes/gva-console', dirs_exist_ok=True)
+    install_themes(home)
     subprocess.run(['docker', 'stop', args.adopt_container], check=True, stdout=subprocess.DEVNULL)
     backup = home / ('backup-' + datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ'))
     backup.mkdir(mode=0o700)

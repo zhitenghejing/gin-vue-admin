@@ -26,6 +26,8 @@ services:
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.2
     command: [start]
+    labels:
+      gva.company.login-theme: ${COMPANY_LOGIN_THEME_DIGEST:-gva-console}
     environment:
       KC_DB: postgres
       KC_DB_URL: jdbc:postgresql://keycloak-db:5432/keycloak

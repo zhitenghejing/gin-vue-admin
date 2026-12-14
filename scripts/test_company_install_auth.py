@@ -3,6 +3,7 @@ import importlib.util
 from io import StringIO
 import json
 from pathlib import Path
+import shutil
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -80,6 +81,19 @@ class CompanyInstallAuthTest(unittest.TestCase):
         self.assertEqual(plan[AUTH_ACR], 'company-password')
         self.assertEqual(self.values[AUTH_MODE], 'password')
         self.assertEqual(self.values[AUTH_ACR], 'company-password')
+
+    def test_company_theme_update_and_missing_background(self):
+        with tempfile.TemporaryDirectory() as temp:
+            login = Path(temp) / 'login'
+            shutil.copytree(INSTALL_DIR.parent / 'keycloak/themes/gva-console/login', login)
+            initial = installer.console_theme_digest(login)
+            self.assertEqual(initial, installer.console_theme_digest(login))
+            image = login / 'resources/scene/rack-wide-dark.webp'
+            image.write_bytes(b'updated')
+            self.assertNotEqual(initial, installer.console_theme_digest(login))
+            image.unlink()
+            with self.assertRaisesRegex(ValueError, 'rack-wide-dark.webp'):
+                installer.console_theme_digest(login)
 
     def test_fresh_install_can_explicitly_require_mfa(self):
         self.values[AUTH_MODE] = 'mfa'

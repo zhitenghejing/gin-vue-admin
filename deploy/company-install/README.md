@@ -5,7 +5,7 @@
 ## 新建共享 Keycloak
 
 1. 把 `company.env.example` 复制到源码之外，填写致慧和 Keycloak 的固定 HTTPS 域名、证书文件、致慧管理网段和首个公司管理员账号。两个域名指向公司网关。客户浏览器和夜莺后端需要可达认证域名。
-2. 从仓库运行下列命令。安装器生成并保存独立数据库凭据，挂载登录主题并为致慧客户端默认启用 `gva-console`，初始化致慧数据并为首个管理员绑定身份和准入。
+2. 从仓库运行下列命令。安装器生成并保存独立数据库凭据，只读挂载登录主题，默认给致慧客户端启用 `gva-console` 机柜主题，并为首个管理员绑定身份和准入。
 
    ```bash
    python3 deploy/company-install/install.py --env-file /path/to/company.env
@@ -14,6 +14,8 @@
 3. 打开致慧 HTTPS 地址，使用安装目录私有 `credentials.json` 中的 `GVA_INITIAL_ADMIN_PASSWORD` 首次登录，并按提示修改临时密码。新建 Realm 关闭邮箱验证。首个管理员拥有超级管理员角色 `888`、中控准入，以及本实例已启用的管理菜单和数据权限。
 
 全新安装默认使用 `GVA_IDENTITY_CONSOLE_AUTH_MODE=password`，致慧客户端只使用密码登录。需要二次认证的安装可设为 `mfa`，新建 Keycloak 时会要求密码和 TOTP。安装目录会记录所选模式，重跑时沿用该模式。旧版本安装记录按原有的 `mfa` 模式读取。
+
+`KEYCLOAK_MODE=new` 时，安装器会检查登录主题及深浅色背景资源。更新主题后再次执行安装命令，主题文件摘要变化会触发 Compose 重建 Keycloak 容器以刷新缓存，数据库卷和客户端标识保持不变。主题目录应随部署文件一同保留。
 
 ## 接入已有 Keycloak
 

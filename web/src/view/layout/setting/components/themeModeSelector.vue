@@ -1,18 +1,20 @@
 <template>
   <div class="flex justify-center">
-    <div class="gva-theme-mode-selector">
+    <div class="gva-theme-mode-selector" role="group" aria-label="切换主题">
       <button
         v-for="mode in themeModes"
         :key="mode.value"
         type="button"
         class="gva-theme-mode-item"
         :aria-pressed="modelValue === mode.value"
+        :aria-label="mode.label"
+        :title="mode.label"
         @click="handleModeChange(mode.value)"
       >
         <el-icon>
           <component :is="mode.icon" />
         </el-icon>
-        {{ mode.label }}
+        <span>{{ mode.label }}</span>
       </button>
     </div>
   </div>

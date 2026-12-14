@@ -202,7 +202,60 @@ const resetForm = () => {
   }
 </script>
 
-<style scoped>
+<style lang="scss">
+// 设计器自带局部主色，调整范围限于工具栏、属性面板和拖拽控件。
+.form-designer-container ._fc-designer {
+  --fc-tool-border-color: var(--gva-accent);
 
+  ._fc-r {
+    --el-color-primary: var(--gva-accent);
+  }
+
+  &, ._fc-l, ._fc-m, ._fc-r, ._fc-l-close, ._fc-r-close,
+  ._fc-m-drag, ._fd-draggable-drag, ._fc-l-item {
+    background-color: var(--gva-surface);
+    color: var(--gva-text);
+  }
+
+  ._fc-m-con { background-color: var(--gva-fill-hover); }
+
+  ._fc-l, ._fc-m, ._fc-r, ._fc-l-group, ._fc-l-menu, ._fc-l-tabs, ._fc-r-tabs, ._fc-m-tools {
+    border-color: var(--gva-border);
+  }
+
+  ._fc-l-tab, ._fc-r-tab, ._fc-r .fc-form-title, ._fc-r-tools-close,
+  ._fc-r .el-form-item__label, ._fc-r-title, ._fd-config-item, ._fd-ci-label {
+    color: var(--gva-text-secondary);
+  }
+
+  ._fd-drag-tool:is(.active, :hover) { outline-color: var(--gva-accent); }
+
+  ._fc-r :is(._fd-plain-button, ._fd-validate-btn, ._fd-event .el-button, ._fd-fn-list .el-button) {
+    border-color: var(--gva-accent);
+    color: var(--gva-link);
+
+    &:hover { background-color: var(--gva-active-bg); }
+  }
+
+  :is(._fc-l-tab, ._fc-r-tab, ._fc-l-menu-item, ._fc-m-tools .fc-icon):is(.active, :hover) {
+    color: var(--gva-link);
+    border-color: var(--gva-accent);
+  }
+
+  ._fc-l-item:hover {
+    color: var(--gva-active-text);
+    background-color: var(--gva-active-bg);
+  }
+
+  ._fd-drag-btn:not(._fd-drag-danger) {
+    color: var(--gva-on-accent);
+    background-color: var(--gva-accent);
+  }
+
+  .icon-ai.bright {
+    background-image: none;
+    -webkit-text-fill-color: var(--gva-link);
+  }
+}
 </style>
 

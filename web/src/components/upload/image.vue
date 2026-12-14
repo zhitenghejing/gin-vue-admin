@@ -76,19 +76,20 @@
 
 <style lang="scss" scoped>
   .image-uploader {
-    border: 1px dashed #d9d9d9;
+    border: 1px dashed var(--gva-border-strong);
     width: 180px;
     border-radius: 6px;
     cursor: pointer;
     position: relative;
     overflow: hidden;
   }
-  .image-uploader {
-    border-color: #409eff;
+  .image-uploader:hover,
+  .image-uploader:focus-within {
+    border-color: var(--gva-accent);
   }
   .image-uploader-icon {
     font-size: 28px;
-    color: #8c939d;
+    color: var(--gva-text-muted);
     width: 178px;
     height: 178px;
     line-height: 178px;
