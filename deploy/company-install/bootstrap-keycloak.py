@@ -15,6 +15,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "keycloak"))
 from customer_policy import BUSINESS_ID_ATTRIBUTE, bootstrap_profile
+from nightingale_clients import lan_clients
 
 REALM_OWNER = "gva.company-install.origin"
 CLIENT_OWNER = "gva.company-install.origin"
@@ -369,6 +370,8 @@ def configure(args):
             raise ValueError("客户端 ID、用户名和 ACR 必须使用有效标识")
     if args.client_id == args.directory_client_id:
         raise ValueError("登录客户端与目录客户端必须使用不同 ID")
+    site_clients = lan_clients(args.nightingale_lan_client, origin, args.issuer,
+                               (args.client_id, args.directory_client_id))
     if args.token_file:
         if not stat.S_ISREG(args.token_file.stat().st_mode) or args.token_file.stat().st_mode & 0o077:
             raise ValueError("Keycloak 管理令牌文件须为仅所有者可访问的普通文件")
@@ -406,6 +409,16 @@ def configure(args):
         defaultClientScopes=["roles", "profile", "email", "kc-admin-api", "service_account"],
         optionalClientScopes=[])
     ensure_directory_permissions(kc, directory_id)
+    for name, site in site_clients.items():
+        callback = site + "/callback"
+        lan_id = ensure_client(kc, name, origin, {
+            "login_theme": "nightingale-ops", "pkce.code.challenge.method": "S256",
+        }, standardFlowEnabled=True, serviceAccountsEnabled=False, fullScopeAllowed=False,
+            baseUrl=site, redirectUris=[callback], webOrigins=[site])
+        private_file(args.output.parent / f"nightingale-{name}.json", {
+            "SsoAddr": args.issuer, "ClientId": name, "RedirectURL": callback,
+            "ClientSecret": kc.handle("/clients/" + quote(lan_id, safe="") + "/client-secret")["value"],
+        })
     private_file(args.output, {
         "issuer": args.issuer, "clientId": args.client_id,
         "clientSecret": kc.handle("/clients/" + quote(browser_id, safe="") + "/client-secret")["value"],
@@ -426,6 +439,8 @@ def main():
     parser.add_argument("--admin-username", required=True)
     parser.add_argument("--client-id", default="gva-console")
     parser.add_argument("--directory-client-id", default="gva-directory")
+    parser.add_argument("--nightingale-lan-client", action="append", nargs=2, default=[],
+                        metavar=("CLIENT_ID", "HTTPS_ORIGIN"))
     parser.add_argument("--auth-mode", choices=("password", "mfa"), default="mfa")
     parser.add_argument("--acr")
     parser.add_argument("--browser-flow")

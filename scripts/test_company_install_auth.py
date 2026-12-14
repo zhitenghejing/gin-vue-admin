@@ -55,6 +55,7 @@ def keycloak_with_browser_flow(alias, with_otp=False):
         '/clients/browser/default-client-scopes': [{'id': 'acr-id', 'name': 'acr'}],
         '/clients/browser/client-secret': {'value': 'test-browser-secret'},
         '/clients/directory/client-secret': {'value': 'test-directory-secret'},
+        '/clients/nightingale/client-secret': {'value': 'test-site-secret'},
     }
     kc = Mock()
     kc.handle.side_effect = lambda path='': responses[path]
@@ -82,18 +83,101 @@ class CompanyInstallAuthTest(unittest.TestCase):
         self.assertEqual(self.values[AUTH_MODE], 'password')
         self.assertEqual(self.values[AUTH_ACR], 'company-password')
 
+    def test_existing_install_must_not_silently_skip_new_site_registration(self):
+        with tempfile.TemporaryDirectory() as temp:
+            state = Path(temp)
+            (state / 'keycloak-client.json').write_text('{}')
+            self.values['NIGHTINGALE_LAN_CLIENTS'] = 'site-lan=https://site.example.test'
+            with self.assertRaisesRegex(ValueError, 'KEYCLOAK_ADMIN_TOKEN_FILE'):
+                installer.bootstrap_keycloak(self.values, state, {})
+            (state / 'nightingale-site-lan.json').write_text(json.dumps({
+                'ClientId': 'site-lan', 'RedirectURL': 'https://site.example.test/callback',
+                'ClientSecret': 'client-test', 'SsoAddr': self.values['KC_ISSUER'],
+            }))
+            with patch.object(installer.subprocess, 'run') as run:
+                self.assertEqual(installer.bootstrap_keycloak(self.values, state, {}), {})
+                run.assert_not_called()
+            self.values['NIGHTINGALE_LAN_CLIENTS'] = 'site-lan=https://other.example.test'
+            with self.assertRaisesRegex(ValueError, 'KEYCLOAK_ADMIN_TOKEN_FILE'):
+                installer.bootstrap_keycloak(self.values, state, {})
+
+    def test_lan_clients_must_have_distinct_ids_and_https_origins(self):
+        def parse(raw):
+            return installer.nightingale_lan_clients(dict(self.values, NIGHTINGALE_LAN_CLIENTS=raw))
+
+        self.assertEqual(parse(''), {})
+        self.assertEqual(parse('one=https://a.example.test,two=https://b.example.test:8443'),
+                         {'one': 'https://a.example.test', 'two': 'https://b.example.test:8443'})
+        for item in ('test-console=https://a.example.test', 'test-directory=https://b.example.test',
+                     'one=https://a.example.test,one=https://b.example.test',
+                     'one=https://a.example.test,two=https://A.example.test:443',
+                     'one=https://gva.example.test:443', 'one=https://auth.example.test',
+                     'one=http://a.example.test', 'one=https://a.example.test/',
+                     'one=https://a.example.test:0', 'one=https://a.example.test:65536',
+                     'one=https://@a.example.test', 'one=https://a.example.test/callback'):
+            with self.subTest(item=item), self.assertRaises(ValueError):
+                parse(item)
+
+    def test_machine_listener_needs_an_explicit_address_and_all_three_files(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            config = root / 'company.env'
+            cert = root / 'test.pem'
+            cert.write_text('test')
+            values = dict(self.values, COMPANY_STATE_DIR=root / 'state', GVA_ALLOWED_CIDRS='127.0.0.1/32',
+                          GVA_TLS_KEY=cert, GVA_TLS_CERT=cert)
+
+            def prepare():
+                config.write_text(''.join(f'{k}={v}\n' for k, v in values.items()))
+                return installer.prepare(config)[0]
+
+            self.assertNotIn('COMPANY_MACHINE_TLS_DIGEST', prepare())
+            values['GVA_SITE_CONTROL_TLS_BIND'] = '127.0.0.1:9443'
+            with self.assertRaisesRegex(ValueError, 'TLS_CERT_FILE'):
+                prepare()
+            values.update(GVA_SITE_CONTROL_TLS_CERT_FILE=cert, GVA_SITE_CONTROL_TLS_KEY_FILE=cert,
+                          GVA_SITE_CONTROL_TLS_CLIENT_CA_FILE=cert)
+            before = prepare()['COMPANY_MACHINE_TLS_DIGEST']
+            cert.write_text('rotated')
+            self.assertNotEqual(prepare()['COMPANY_MACHINE_TLS_DIGEST'], before)
+            values['GVA_SITE_CONTROL_TLS_BIND'] = '0.0.0.0:9443'
+            with self.assertRaisesRegex(ValueError, 'TLS_BIND'):
+                prepare()
+
     def test_company_theme_update_and_missing_background(self):
         with tempfile.TemporaryDirectory() as temp:
             login = Path(temp) / 'login'
             shutil.copytree(INSTALL_DIR.parent / 'keycloak/themes/gva-console/login', login)
-            initial = installer.console_theme_digest(login)
-            self.assertEqual(initial, installer.console_theme_digest(login))
+            initial = installer.login_theme_digest(login, 'gva-console')
+            self.assertEqual(initial, installer.login_theme_digest(login, 'gva-console'))
             image = login / 'resources/scene/rack-wide-dark.webp'
             image.write_bytes(b'updated')
-            self.assertNotEqual(initial, installer.console_theme_digest(login))
+            self.assertNotEqual(initial, installer.login_theme_digest(login, 'gva-console'))
             image.unlink()
             with self.assertRaisesRegex(ValueError, 'rack-wide-dark.webp'):
-                installer.console_theme_digest(login)
+                installer.login_theme_digest(login, 'gva-console')
+
+    def test_nightingale_theme_alone_refreshes_the_managed_keycloak(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            deploy = root / 'source/deploy'
+            themes = deploy / 'keycloak/themes'
+            shutil.copytree(INSTALL_DIR.parent / 'keycloak/themes', themes)
+            tls = root / 'test.pem'
+            tls.touch()
+            config = root / 'company.env'
+            values = dict(self.values, KEYCLOAK_MODE='new', KC_PUBLIC_URL='https://auth.example.test',
+                          COMPANY_STATE_DIR=root / 'state', GVA_ALLOWED_CIDRS='127.0.0.1/32',
+                          GVA_TLS_KEY=tls, GVA_TLS_CERT=tls, KC_TLS_KEY=tls, KC_TLS_CERT=tls)
+            config.write_text(''.join(f'{k}={v}\n' for k, v in values.items()))
+            with patch.object(installer, 'ROOT', deploy / 'company-install'):
+                before = installer.prepare(config)[0]['COMPANY_LOGIN_THEME_DIGEST']
+                services = themes / 'nightingale-ops/login/resources/css/services.css'
+                services.write_text('/* updated */')
+                self.assertNotEqual(before, installer.prepare(config)[0]['COMPANY_LOGIN_THEME_DIGEST'])
+                services.unlink()
+                with self.assertRaisesRegex(ValueError, 'services.css'):
+                    installer.prepare(config)
 
     def test_fresh_install_can_explicitly_require_mfa(self):
         self.values[AUTH_MODE] = 'mfa'
@@ -123,6 +207,13 @@ class CompanyInstallAuthTest(unittest.TestCase):
 
 
 class CompanyKeycloakAuthTest(unittest.TestCase):
+    def test_existing_client_owned_by_another_installation_is_never_reassigned(self):
+        kc = Mock()
+        kc.named.return_value = {'attributes': {bootstrap.CLIENT_OWNER: 'https://other.example.test'}}
+        with self.assertRaisesRegex(ValueError, '占用'):
+            bootstrap.ensure_client(kc, 'lan', 'https://gva.example.test', {'login_theme': 'nightingale-ops'})
+        kc.handle.assert_not_called()
+
     def test_new_password_browser_flow_contains_only_the_password_factor(self):
         providers = {
             execution['authenticator']
@@ -147,10 +238,11 @@ class CompanyKeycloakAuthTest(unittest.TestCase):
                 gva_url='https://gva.example.test', admin_url=None, token_file=token_file,
                 admin_username='company-admin', client_id='test-console', directory_client_id='test-directory',
                 acr='company-password', browser_flow='gva-console-password', output=output,
+                nightingale_lan_client=[('site-lan', 'https://site.example.test')],
             )
             kc = keycloak_with_browser_flow('gva-console-password')
             with (patch.object(bootstrap, 'Keycloak', return_value=kc),
-                  patch.object(bootstrap, 'ensure_client', side_effect=['browser', 'directory']) as ensure,
+                  patch.object(bootstrap, 'ensure_client', side_effect=['browser', 'directory', 'nightingale']) as ensure,
                   patch.object(bootstrap, 'ensure_directory_permissions'), redirect_stdout(StringIO())):
                 bootstrap.configure(args)
 
@@ -166,6 +258,21 @@ class CompanyKeycloakAuthTest(unittest.TestCase):
             result = json.loads(output.read_text())
             self.assertEqual(result['consoleAuthMode'], 'password')
             self.assertEqual(result['consoleMfaAcr'], 'company-password')
+            self.assertEqual(len(ensure.call_args_list), 3)
+            lan = ensure.call_args_list[2]
+            self.assertEqual(lan.args[1], 'site-lan')
+            self.assertEqual(lan.args[3]['login_theme'], 'nightingale-ops')
+            self.assertEqual(lan.args[3]['pkce.code.challenge.method'], 'S256')
+            self.assertEqual(lan.kwargs['baseUrl'], 'https://site.example.test')
+            self.assertEqual(lan.kwargs['redirectUris'], ['https://site.example.test/callback'])
+            self.assertFalse(lan.kwargs['serviceAccountsEnabled'])
+            self.assertNotIn('test-site-secret', output.read_text())
+            client = root / 'nightingale-site-lan.json'
+            self.assertEqual(client.stat().st_mode & 0o077, 0)
+            self.assertEqual(json.loads(client.read_text()), {
+                'SsoAddr': args.issuer, 'ClientId': 'site-lan', 'ClientSecret': 'test-site-secret',
+                'RedirectURL': 'https://site.example.test/callback',
+            })
 
     def test_password_mode_rejects_a_flow_that_requires_otp(self):
         kc = keycloak_with_browser_flow('with-otp', with_otp=True)

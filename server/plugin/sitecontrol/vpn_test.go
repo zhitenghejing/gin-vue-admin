@@ -376,14 +376,14 @@ func TestVPNPublicHTTPContractAndExpiredCode(t *testing.T) {
 	site := newSite(t, service, strings.Repeat("a", 64), strings.Repeat("b", 64))
 	cfg := vpnConfigForTest(t, map[string]string{site.ID: "10.253.17.10"})
 	_, operator := newEngineer(t, service)
-	api := API{service: service, vpn: cfg, admins: map[uint]bool{operator.ID: true}}
+	api := API{service: service, vpn: cfg, admins: operatorPolicy{users: map[uint]bool{operator.ID: true}}}
 	engine := gin.New()
 	asUser := func(c *gin.Context) {
 		id := operator.ID
 		if c.GetHeader("X-Test-Role") == "viewer" {
 			id++
 		}
-		c.Set("claims", &request.CustomClaims{BaseClaims: request.BaseClaims{ID: id}, SessionID: operator.SessionID})
+		c.Set("claims", &request.CustomClaims{BaseClaims: request.BaseClaims{ID: id, AuthorityId: operator.authorityID}, SessionID: operator.SessionID})
 	}
 	engine.POST("/site-control/vpn/code", asUser, api.createVPNCode)
 	engine.POST("/site-vpn/enroll", api.vpnEnroll)

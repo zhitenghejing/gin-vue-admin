@@ -13,10 +13,11 @@ import (
 )
 
 type Actor struct {
-	ID        uint
-	SessionID string
-	Issuer    string
-	Subject   string
+	ID          uint
+	SessionID   string
+	Issuer      string
+	Subject     string
+	authorityID uint
 }
 
 func (s Service) Actor(ctx context.Context, userID uint, sessionID string) (Actor, error) {
@@ -40,10 +41,13 @@ func loadActor(db *gorm.DB, userID uint, sessionID string) (Actor, error) {
 		return Actor{}, ErrDenied
 	}
 	var linked identity.IdentityAccount
-	if err := db.First(&linked, "id = ? AND admin_user_id = ?", session.IdentityAccountID, userID).Error; err != nil {
+	if err := db.Joins("JOIN console_admissions AS admission ON admission.identity_account_id = identity_accounts.id AND admission.active = ?", true).
+		Joins("JOIN sys_users AS usr ON usr.id = identity_accounts.admin_user_id AND usr.enable = ? AND usr.deleted_at IS NULL", 1).
+		First(&linked, "identity_accounts.id = ? AND identity_accounts.admin_user_id = ?", session.IdentityAccountID, userID).Error; err != nil ||
+		linked.CustomerEmployee || linked.AdminDisablePending {
 		return Actor{}, ErrDenied
 	}
-	return Actor{ID: userID, SessionID: sessionID, Issuer: linked.Issuer, Subject: linked.Subject}, nil
+	return Actor{ID: userID, SessionID: sessionID, Issuer: linked.Issuer, Subject: linked.Subject, authorityID: session.AuthorityID}, nil
 }
 
 func personForActor(db *gorm.DB, actor Actor) (Person, error) {

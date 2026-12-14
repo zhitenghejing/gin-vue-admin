@@ -61,7 +61,7 @@ func (i *initUser) InitializeData(ctx context.Context) (next context.Context, er
 			Password:    adminPassword,
 			NickName:    "Mr.奇淼",
 			HeaderImg:   "https://qmplusimg.henrongyi.top/gva_header.jpg",
-			AuthorityId: 888,
+			AuthorityId: sysModel.SuperAdminAuthorityID,
 			Phone:       "17611111111",
 			Email:       "333333333@qq.com",
 		},
@@ -86,7 +86,8 @@ func (i *initUser) InitializeData(ctx context.Context) (next context.Context, er
 	if err = db.Model(&entities[0]).Association("Authorities").Replace(authorityEntities); err != nil {
 		return next, err
 	}
-	if err = db.Model(&entities[1]).Association("Authorities").Replace(authorityEntities[:1]); err != nil {
+	// A demo user may only switch to its own test role.
+	if err = db.Model(&entities[1]).Association("Authorities").Replace(&sysModel.SysAuthority{AuthorityId: entities[1].AuthorityId}); err != nil {
 		return next, err
 	}
 	return next, err
@@ -98,9 +99,6 @@ func (i *initUser) DataInserted(ctx context.Context) bool {
 		return false
 	}
 	var record sysModel.SysUser
-	if errors.Is(db.Where("username = ?", "a303176530").
-		Preload("Authorities").First(&record).Error, gorm.ErrRecordNotFound) { // 判断是否存在数据
-		return false
-	}
-	return len(record.Authorities) > 0 && record.Authorities[0].AuthorityId == 888
+	// Role assignments can change after installation. Never seed a second set of users.
+	return db.Where("username = ?", "a303176530").First(&record).Error == nil
 }

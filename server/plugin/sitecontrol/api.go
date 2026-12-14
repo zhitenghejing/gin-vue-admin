@@ -20,7 +20,7 @@ import (
 
 type API struct {
 	service Service
-	admins  map[uint]bool
+	admins  operatorPolicy
 	vpn     *vpnConfig
 	hub     *vpnHub
 }
@@ -82,10 +82,17 @@ func writeResult(c *gin.Context, value any, err error) {
 
 func (a API) actor(c *gin.Context, admin bool) (Actor, error) {
 	claims, err := utils.GetClaims(c)
-	if err != nil || claims == nil || admin && !a.admins[claims.BaseClaims.ID] {
+	if err != nil || claims == nil {
 		return Actor{}, ErrDenied
 	}
-	return a.service.Actor(c.Request.Context(), claims.BaseClaims.ID, claims.SessionID)
+	actor, err := a.service.Actor(c.Request.Context(), claims.BaseClaims.ID, claims.SessionID)
+	if err != nil || !admin {
+		return actor, err
+	}
+	if actor.authorityID != claims.AuthorityId || !a.admins.allows(actor.ID, actor.authorityID) {
+		return Actor{}, ErrDenied
+	}
+	return actor, nil
 }
 
 // overview godoc
@@ -666,13 +673,12 @@ func (a API) audit(c *gin.Context) {
 	writeResult(c, response.PageResult{List: rows, Total: total, Page: input.Page, PageSize: input.PageSize}, err)
 }
 
-// RequireOperator checks the same named administrator and verified company
-// session as the core site-control management APIs.
+// RequireOperator applies the same operator policy and company session checks as site management.
 func RequireOperator(c *gin.Context, service Service) error {
 	if !strings.EqualFold(os.Getenv("GVA_SITE_CONTROL_ENABLED"), "true") {
 		return ErrDenied
 	}
-	api := API{service: service, admins: idSet(os.Getenv("GVA_SITE_CONTROL_ADMIN_USER_IDS"))}
+	api := API{service: service, admins: configuredOperators()}
 	_, err := api.actor(c, true)
 	return err
 }

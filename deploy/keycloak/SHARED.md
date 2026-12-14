@@ -126,6 +126,8 @@ systemctl --user status gva-shared-auth-egress.service
 
 ### 夜莺站点的账号登录
 
-将 `deploy/keycloak/themes/nightingale-ops` 只读挂载到 `/opt/keycloak/themes/nightingale-ops`。运行中的开发容器也可复制此目录进行预览。只在目标夜莺站点的 LAN OIDC 客户端设置 `attributes.login_theme=nightingale-ops`，并将 `baseUrl` 设为该夜莺站点的 HTTPS 根地址。保留客户端现有回调地址、授权码流程和 PKCE 设置。配置后可在夜莺站点启用 `Center.SiteAccess.LANBrandedLogin`。用户从夜莺登录入口直接看到夜莺样式的账号密码表单，Keycloak 继续执行账号验证和首次改密。
+仓库的本地、共享及公司新建 Keycloak 都只读挂载 `nightingale-ops`。使用[公司安装器](../company-install/README.md#联动夜莺站点)时，`NIGHTINGALE_LAN_CLIENTS` 中登记的站点自动选择该主题并配置本站的本地管理员入口。外部服务需先将 `deploy/keycloak/themes/nightingale-ops` 只读挂载到 `/opt/keycloak/themes/nightingale-ops`。
+
+手工接入已有客户端时，只在目标夜莺站点的 LAN OIDC 客户端设置 `attributes.login_theme=nightingale-ops`，并将 `baseUrl` 设为该夜莺站点的 HTTPS 根地址。保留客户端的 `/callback` 回调、授权码流程和 PKCE 设置。新版夜莺默认启用 `Center.SiteAccess.LANBrandedLogin`。站点登记且登录客户端就绪后，用户从夜莺登录入口直接看到夜莺样式的账号密码表单，Keycloak 继续执行账号验证和首次改密。
 
 回退时先关闭夜莺的 `LANBrandedLogin`，再恢复该客户端原有的 `login_theme` 与 `baseUrl`。

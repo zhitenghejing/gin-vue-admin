@@ -110,6 +110,7 @@ func TestLaunchBoundToIdentitySiteAndGrant(t *testing.T) {
 	ackReady(t, s, site.ID, []int64{7, 8})
 	_, err = s.SaveGrant(ctx, actor.ID, input)
 	require.ErrorIs(t, err, ErrDenied)
+	require.Contains(t, errBrief(err), "其他管理员")
 	grant, err := s.SaveGrant(ctx, 1, input)
 	require.NoError(t, err)
 	list, err := s.MySites(ctx, actor)
@@ -250,6 +251,8 @@ func TestSiteLocalWebGrantRequiresGatewayAndGrantAcknowledgements(t *testing.T) 
 	_, err = s.SaveGrant(ctx, 1, input)
 	require.ErrorIs(t, err, ErrUnavailable)
 	require.NoError(t, s.ReportGatewayHealth(ctx, site.ID, site.GatewayFingerprint, true, true))
+	// The first grant defaults to site-local once both peers are ready.
+	input.WebScope = ""
 	grant, err := s.SaveGrant(ctx, 1, input)
 	require.NoError(t, err)
 	require.Equal(t, SiteLocalWebScope, grant.WebScope)

@@ -16,6 +16,9 @@ import tempfile
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT.parent / 'keycloak'))
+from nightingale_clients import lan_clients
+
 CONSOLE_AUTH_MODE = 'GVA_IDENTITY_CONSOLE_AUTH_MODE'
 CONSOLE_AUTH_ACR = 'GVA_IDENTITY_CONSOLE_MFA_ACR'
 
@@ -62,6 +65,26 @@ def checked_file(values, key):
     return path
 
 
+def prepare_machine_tls(values):
+    prefix = 'GVA_SITE_CONTROL_TLS_'
+    fields = ('CERT_FILE', 'KEY_FILE', 'CLIENT_CA_FILE')
+    if not any(values.get(prefix + key) for key in ('BIND', *fields)):
+        return
+    bind = required(values, prefix + 'BIND')
+    host, _, port = bind.rpartition(':')
+    try:
+        ip = ipaddress.IPv4Address(host)
+        if ip.is_unspecified or ip.is_multicast or not re.fullmatch('[1-9][0-9]{0,4}', port) or int(port) > 65535:
+            raise ValueError
+    except ValueError:
+        raise ValueError('GVA_SITE_CONTROL_TLS_BIND 需要指定本机 IPv4 地址和端口') from None
+    digest = hashlib.sha256()
+    for field in fields:
+        path = checked_file(values, prefix + field)
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    values['COMPANY_MACHINE_TLS_DIGEST'] = digest.hexdigest()
+
+
 def private_write(path, value):
     with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, delete=False) as handle:
         temp = Path(handle.name)
@@ -73,16 +96,21 @@ def private_write(path, value):
             temp.unlink(missing_ok=True)
 
 
-def console_theme_digest(login):
+def login_theme_digest(login, name):
     """Fail early on an incomplete theme and refresh Keycloak's cache when it changes."""
-    required_files = ['theme.properties', 'footer.ftl', 'resources/css/gva-console.css',
-                      'resources/js/gva-console.js', 'resources/scene/scene.css']
+    required_files = ['theme.properties', 'footer.ftl', f'resources/css/{name}.css',
+                      f'resources/js/{name}.js', 'resources/scene/scene.css',
+                      'resources/img/user.svg', 'resources/img/lock.svg']
+    if name == 'nightingale-ops':
+        required_files.extend(['resources/css/services.css', 'resources/img/mark.svg'])
+    else:
+        required_files.append('resources/img/zhiteng-mark.svg')
     required_files.extend(f'resources/scene/rack-{layout}-{mode}.webp'
                           for layout in ('wide', 'portrait', 'mobile') for mode in ('light', 'dark'))
-    for name in required_files:
-        path = login / name
+    for relative in required_files:
+        path = login / relative
         if not path.is_file() or not path.stat().st_size:
-            raise ValueError(f'致慧登录主题文件缺失或为空 {name}')
+            raise ValueError(f'{name} 登录主题文件缺失或为空 {relative}')
     digest = hashlib.sha256()
     for path in sorted(login.rglob('*')):
         if path.is_file():
@@ -106,10 +134,13 @@ def prepare(config):
         raise ValueError('致慧内部入口应限制在实际管理网段')
     checked_file(values, 'GVA_TLS_CERT')
     checked_file(values, 'GVA_TLS_KEY')
+    prepare_machine_tls(values)
     required(values, 'GVA_INITIAL_ADMIN_USERNAME')
     if mode == 'new':
-        values['COMPANY_LOGIN_THEME_DIGEST'] = console_theme_digest(
-            ROOT.parent / 'keycloak/themes/gva-console/login')
+        themes = ROOT.parent / 'keycloak/themes'
+        digests = [login_theme_digest(themes / name / 'login', name)
+                   for name in ('gva-console', 'nightingale-ops')]
+        values['COMPANY_LOGIN_THEME_DIGEST'] = hashlib.sha256(''.join(digests).encode()).hexdigest()
         auth = https(required(values, 'KC_PUBLIC_URL'))
         if auth.hostname == gva.hostname or (auth.port or 443) != port:
             raise ValueError('同一 HTTPS 网关的认证与致慧须使用不同域名和相同端口')
@@ -134,6 +165,7 @@ def prepare(config):
         values.setdefault(key, default)
         if not re.fullmatch(r'[A-Za-z0-9_.-]{1,120}', values[key]):
             raise ValueError(f'{key} 含无效的标识字符')
+    nightingale_lan_clients(values)
     state = Path(required(values, 'COMPANY_STATE_DIR')).expanduser().resolve()
     if state.is_relative_to(ROOT.parents[1]):
         raise ValueError('安装状态应存放在源码目录之外')
@@ -241,10 +273,20 @@ http {{
     return digest.hexdigest()
 
 
+def nightingale_lan_clients(values):
+    raw = values.get('NIGHTINGALE_LAN_CLIENTS', '').strip()
+    if not raw:
+        return {}
+    entries = (entry.strip().partition('=')[::2] for entry in raw.split(','))
+    return lan_clients(entries, values['GVA_PUBLIC_URL'], values['KC_ISSUER'],
+                       (values['GVA_IDENTITY_CLIENT_ID'], values['GVA_IDENTITY_SERVICE_CLIENT_ID']))
+
+
 def bootstrap_keycloak(values, state, environment):
     path = state / 'keycloak-client.json'
     mode = values['KEYCLOAK_MODE']
     token_file = values.get('KEYCLOAK_ADMIN_TOKEN_FILE')
+    sites = nightingale_lan_clients(values)
     if mode == 'new' or token_file or not path.exists():
         cmd = [sys.executable, str(ROOT / 'bootstrap-keycloak.py'), '--mode', mode,
                '--issuer', values['KC_ISSUER'], '--gva-url', values['GVA_PUBLIC_URL'],
@@ -256,7 +298,16 @@ def bootstrap_keycloak(values, state, environment):
             cmd += ['--admin-url', values['KEYCLOAK_ADMIN_URL']]
         if token_file:
             cmd += ['--token-file', token_file, '--browser-flow', required(values, 'KEYCLOAK_BROWSER_FLOW')]
+        for name, origin in sites.items():
+            cmd += ['--nightingale-lan-client', name, origin]
         subprocess.run(cmd, env=environment, check=True)
+    elif sites:
+        for name, origin in sites.items():
+            saved = state / f'nightingale-{name}.json'
+            record = json.loads(saved.read_text()) if saved.is_file() else {}
+            if (record.get('ClientId') != name or record.get('RedirectURL') != origin + '/callback'
+                    or record.get('SsoAddr') != values['KC_ISSUER'] or not record.get('ClientSecret')):
+                raise ValueError('为已有 Keycloak 注册夜莺客户端需要 KEYCLOAK_ADMIN_TOKEN_FILE')
     return json.loads(path.read_text())
 
 
@@ -307,6 +358,8 @@ def run_install(values, state, cidrs, prebuilt):
             '-f', str(ROOT / 'compose.yaml')]
     if mode == 'new':
         base += ['-f', str(ROOT / 'compose.keycloak.yaml')]
+    if values.get('GVA_SITE_CONTROL_TLS_BIND'):
+        base += ['-f', str(ROOT / 'compose.sitecontrol.yaml')]
 
     def compose(*args):
         subprocess.run([*base, *args], env=environment, check=True)

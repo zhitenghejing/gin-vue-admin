@@ -232,10 +232,17 @@
           </el-form-item>
           <el-form-item label="人员" required>
             <el-select v-model="form.personId" filterable :disabled="Boolean(form.id)">
-              <el-option v-if="form.id && !grantPersonAvailable" :value="form.personId" :label="nameOf('people', form.personId)" disabled />
-              <el-option v-for="person in availablePeople" :key="person.id" :value="person.id" :label="person.name" />
+              <el-option v-if="form.id && !selectedGrantPerson" :value="form.personId" :label="nameOf('people', form.personId)" disabled />
+              <el-option
+                v-for="person in availablePeople" :key="person.id" :value="person.id"
+                :label="isCurrentEngineer(person) ? person.name + '（本人）' : person.name"
+                :disabled="isCurrentEngineer(person)"
+              />
             </el-select>
-            <div v-if="form.id && !grantPersonAvailable" class="site-control-note site-control-note--field">当前人员不符合本站点的授权条件。</div>
+            <div v-if="form.id && !selectedGrantPerson" class="site-control-note site-control-note--field">当前人员不符合本站点的授权条件。</div>
+            <div v-else-if="selfGrant || !form.id && availablePeople.some(isCurrentEngineer)" class="site-control-note site-control-note--field">
+              本人的站点访问权限请由其他管理员开通或续期。
+            </div>
           </el-form-item>
           <el-form-item label="渠道" required>
             <el-select v-model="form.channel" :disabled="Boolean(form.id)" @change="form.personId = ''">
@@ -255,7 +262,13 @@
             <el-checkbox v-model="form.updateScope">更新为站点当前批准的全部业务组</el-checkbox>
           </el-form-item>
           <el-alert
-            v-if="localWebGrant"
+            v-if="!selectedSite"
+            title="请选择站点，系统将根据站点和网关状态确定授权方式。"
+            type="info"
+            :closable="false"
+          />
+          <el-alert
+            v-else-if="localWebGrant"
             title="角色和业务组由夜莺本地管理员分配"
             :description="selectedSite?.localWebScopeReady ? '中控授权指定人员、站点和可访问时段。' : '等待站点和远程网关就绪后再保存。'"
             :type="selectedSite?.localWebScopeReady ? 'info' : 'warning'"
@@ -295,7 +308,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { formatDate } from '@/utils/format'
-import { useAppStore } from '@/pinia'
+import { useAppStore, useUserStore } from '@/pinia'
 import EmployeeCredentialDialog from './employee-credential-dialog.vue'
 import SiteVPNDialog from './site-vpn-dialog.vue'
 import VPNHub from './vpn-hub.vue'
@@ -330,6 +343,7 @@ const titles = {
   assignment: '工程师派工', grant: '站点访问授权'
 }
 const appStore = useAppStore()
+const userStore = useUserStore()
 const records = ref({ tenants: [], sites: [], people: [], invites: [], employeeOpenings: [], engineers: [], assignments: [], grants: [] })
 const tab = ref('tenants')
 const localMiniAccount = ref(null)
@@ -427,9 +441,11 @@ const availablePeople = computed(() => records.value.people.filter((person) => {
   return records.value.assignments.some((assignment) => assignment.active && assignment.tenantId === site.tenantId &&
     assignment.personId === person.id && eligibleEngineers.value.has(assignment.adminUserId))
 }))
-const grantPersonAvailable = computed(() => availablePeople.value.some((person) => person.id === form.value.personId))
+const isCurrentEngineer = (person) => person.kind === 'engineer' && person.adminUserId === userStore.userInfo.ID
+const selectedGrantPerson = computed(() => availablePeople.value.find((person) => person.id === form.value.personId))
+const selfGrant = computed(() => selectedGrantPerson.value && isCurrentEngineer(selectedGrantPerson.value))
 const saveDisabled = computed(() => (kind.value === 'assignment' && !assignmentChanged.value) ||
-  (kind.value === 'grant' && ((Boolean(form.value.id) && !grantPersonAvailable.value) ||
+  (kind.value === 'grant' && (selfGrant.value || (Boolean(form.value.id) && !selectedGrantPerson.value) ||
     (localWebGrant.value && !selectedSite.value?.localWebScopeReady))))
 
 function nameOf(type, id) {

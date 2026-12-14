@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/url"
 	"slices"
 	"strings"
@@ -23,6 +24,7 @@ import (
 var (
 	ErrInvalid     = errors.New("站点权限参数无效")
 	ErrDenied      = errors.New("站点访问未授权")
+	errSelfGrant   = fmt.Errorf("%w，请由其他管理员开通或续期本人的站点访问权限", ErrDenied)
 	ErrConflict    = errors.New("站点状态已改变，请刷新后重试")
 	ErrUnavailable = errors.New("站点尚未同步或不可用")
 )
@@ -517,9 +519,11 @@ func (s Service) SaveGrant(ctx context.Context, actor uint, input GrantInput) (G
 			return err
 		}
 		if person.Kind == Engineer {
-			if priorPerson.AdminUserID == nil || person.AdminUserID == nil || *priorPerson.AdminUserID != *person.AdminUserID ||
-				*person.AdminUserID == actor {
+			if priorPerson.AdminUserID == nil || person.AdminUserID == nil || *priorPerson.AdminUserID != *person.AdminUserID {
 				return ErrDenied
+			}
+			if *person.AdminUserID == actor {
+				return errSelfGrant
 			}
 			if err := currentEngineer(tx, person, true); err != nil {
 				return err

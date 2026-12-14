@@ -84,5 +84,7 @@ class LoginSceneTest(unittest.TestCase):
             self.assertEqual(clients['gva-admin']['attributes']['login_theme'], 'gva-console')
             self.assertNotIn('login_theme', clients['gva-directory'].get('attributes', {}))
             self.assertNotIn('loginTheme', realm)
-        for compose in (DEPLOY / 'compose.yaml', DEPLOY.parent / 'company-install/compose.keycloak.yaml'):
-            self.assertIn('/themes/gva-console:/opt/keycloak/themes/gva-console:ro', compose.read_text())
+        for compose in (DEPLOY / 'compose.yaml', DEPLOY / 'compose.shared.yaml',
+                        DEPLOY.parent / 'company-install/compose.keycloak.yaml'):
+            for theme in ('gva-console', 'nightingale-ops'):
+                self.assertIn(f'/themes/{theme}:/opt/keycloak/themes/{theme}:ro', compose.read_text())

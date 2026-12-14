@@ -15,7 +15,16 @@
 
 全新安装默认使用 `GVA_IDENTITY_CONSOLE_AUTH_MODE=password`，致慧客户端只使用密码登录。需要二次认证的安装可设为 `mfa`，新建 Keycloak 时会要求密码和 TOTP。安装目录会记录所选模式，重跑时沿用该模式。旧版本安装记录按原有的 `mfa` 模式读取。
 
-`KEYCLOAK_MODE=new` 时，安装器会检查登录主题及深浅色背景资源。更新主题后再次执行安装命令，主题文件摘要变化会触发 Compose 重建 Keycloak 容器以刷新缓存，数据库卷和客户端标识保持不变。主题目录应随部署文件一同保留。
+公司安装器默认启用托管中控。公司账号须处于启用状态且有中控准入，当前会话选择「超级管理员」角色 `888` 时可管理客户、站点、派工、访问审计和报警消息。无需另填用户 ID。若要将操作限于指定账号，可显式填写 `GVA_SITE_CONTROL_ADMIN_USER_IDS`，例如 `1,12`。已有的显式名单优先。角色权限不替代站点访问审批，管理员本人的工程师访问须由其他管理员开通或续期。
+
+`KEYCLOAK_MODE=new` 时，安装器同时检查并挂载 `gva-console` 和 `nightingale-ops` 及其深浅色背景。更新任一主题后再次执行安装命令，主题文件摘要变化会触发 Compose 重建 Keycloak 容器以刷新缓存，数据库卷和客户端标识保持不变。主题目录应随部署文件一同保留。
+
+## 联动夜莺站点
+
+1. 为客户站点分配独立的 LAN 登录客户端和 HTTPS 根地址。在安装配置里填写 `NIGHTINGALE_LAN_CLIENTS=site-a-lan=https://a.example.org,site-b-lan=https://b.example.org`。安装器为每项配置授权码流程、PKCE、`nightingale-ops` 主题、本站根地址及精确的 `/callback` 回调。未登记的客户端及 Realm 的全局主题保持原样。
+2. 将私有状态目录下各自的 `nightingale-<客户端ID>.json` 中的参数安全填入对应站点「系统配置 → 单点登录 → OIDC」。文件含客户端密钥，只交付给对应站点。远程访问网关和夜莺远程回调另用独立客户端。
+3. 为名册和网关同步，在安装配置中填写 `GVA_SITE_CONTROL_TLS_BIND`（宿主机的具体 IPv4 地址和端口，建议使用 VPN 地址），以及 `GVA_SITE_CONTROL_TLS_CERT_FILE`、`GVA_SITE_CONTROL_TLS_KEY_FILE`、`GVA_SITE_CONTROL_TLS_CLIENT_CA_FILE`。安装器会只读挂载证书并发布指定端口。四项都留空时不发布机器端口，只填部分时停止安装。
+4. 在「托管中控 → 客户与站点」登记站点与证书指纹，按[开通顺序](../../aiDoc/frontend-backend/site-control.md#开通顺序)配置站点和网关。两端确认就绪后，新开工程师 Web 授权默认采用夜莺本地分配。已有授权续期沿用原模式。
 
 ## 接入已有 Keycloak
 
@@ -23,7 +32,7 @@
 
 需要单独访问管理 API 时，`KEYCLOAK_ADMIN_URL` 用于安装器，`GVA_IDENTITY_DIRECTORY_BASE_URL` 用于致慧的后台目录操作。
 
-安装前，在外部 Keycloak 挂载[致慧登录主题](../keycloak/SHARED.md#致慧预览登录主题)。安装器会为新建的致慧客户端默认选择 `gva-console`。客户站点的夜莺使用独立的 OIDC 客户端，可选用 `nightingale-ops`。
+安装前，在外部 Keycloak 挂载[致慧登录主题](../keycloak/SHARED.md#致慧预览登录主题)和所需的夜莺主题。安装器会为新建的致慧客户端选择 `gva-console`，为登记的夜莺客户端选择 `nightingale-ops`。首次登记或新增站点需要有效的管理令牌。重跑时可复用本机已保存、与当前站点及 issuer 一致的客户端配置。外部服务的主题更新与缓存刷新由其管理员负责。
 
 ## 运行边界
 
