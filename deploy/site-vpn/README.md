@@ -2,11 +2,62 @@
 
 OpenVPN 服务端与致慧、Keycloak 和站点网关分别运行。本部署使用专用 Linux 接入主机，站点网关与 OpenVPN 同机并共享主机网络，网关可直接访问每个客户的固定 VPN 地址。医院侧的连接服务主动连接公司 VPN 端点，以固定 TCP 端口转发到本站夜莺的 mTLS 入口。[站点网关配置](../../server/cmd/site-access-gateway/README.md)
 
+## 自动接入与独立网络空间
+
+院端只发起出站连接。先完成下方 OpenVPN 初始化并启用 `managedSubnet`、`managedCCDDir`。每个环境独占 VPN 地址池或显式分配受限子池，固定隧道 IP 与普通院内 IP 独立。中控启用 Keycloak、公司准入、受管 VPN 签发和机器入口，按[客户站点说明](../../aiDoc/frontend-backend/site-control.md#自动接入客户站点)登记站点。手动配置继续使用独立的站点网关。
+
+### 中控参数
+
+设置 `GVA_SITE_AUTOMATION_CONFIG` 指向权限为 0600 的绝对路径 JSON。签发还需 `GVA_SITE_CONTROL_TLS_CLIENT_CA_KEY_FILE`。机器入口证书须由对应 CA 签发且覆盖两个中控地址的主机名。VPN CA 和机器 CA 分别保管。
+
+```json
+{
+  "publicDomain": "sites.example.test",
+  "gatewayListen": "127.0.0.1:30447",
+  "controlOrigin": "https://gva.example.test:30445",
+  "gatewayControlOrigin": "https://127.0.0.1:30445",
+  "ingressPort": 8443,
+  "vpnSocket": "/srv/gva-site-bridge/run/vpn.sock",
+  "bridgeControlPort": 30445,
+  "bridgeIssuerPort": 30446
+}
+```
+
+- `gatewayControlOrigin` 必须精确指向 `GVA_SITE_CONTROL_TLS_BIND`。优先使用固定的 VPN 机器入口地址访问 `controlOrigin`，TLS 始终校验原主机名。使用组织私有 OIDC 根时可配置绝对路径 `oidcRootCaFile`。
+- 在公司侧 HTTPS 终结服务按站点域名转发至 `gatewayListen`，保留原始 Host。为中控生成的每个 `n9e-<站点 UUID 去掉连字符>.<publicDomain>` 配置公网 DNS 与 HTTPS 证书。未登记、未配对或证书过期的域名返回 404。已配对的网关每次请求仍复核授权。若 GVA 可直接到达 VPN 地址和受控入口，则省略 `vpnSocket` 与两个 `bridge` 端口，并独立提供可达的控制和统一登录上游。
+- worktree 预览将私有文件绝对路径放入 `identity.json` 的 `siteControlAutomationConfig`，随后运行 `make preview-refresh`。命名隧道保留中控精确主机名，再将已指向该隧道的子域名交给回环网关。预览工具不会创建 DNS 记录。验收检查拒绝未知 Host 且桥接套接字可用。
+- 若预览主机连接统一登录时偶发 TLS 握手中断，可选用该实例独立的回环代理。在私有 `network.json` 写入 `"identityRelay": true`，并把该文件及 `identity.json` 的 `httpsProxy` 设为相同的 `http://127.0.0.1:<未占用的高位端口>`。运行 `make preview-refresh` 后代理仅允许该预览和登录域名的 443 端口，首个 TLS 响应字节到达前最多尝试三次握手，不重发应用数据。代理随 `make preview-stop` 停止，不修改共享认证服务。调整端口前先停止该预览。
+- 使用可信的 UTC 时钟。续期窗口为到期前 14 天。本站根有效期为 5 年，最后 90 天内安排新码配对和终端换根。移除绑定会撤销本站授权。停机回退前备份数据库、身份加密密钥、证书及 CCD，保留旧手动站点原配置。
+
+### 独立 Docker 网桥
+
+以下步骤针对新建的独立 OpenVPN 实例。沿用 `compose.preview.yaml` 的管理目录与环境变量，并在运行 `prepare.py` 时额外传入 `--control-port 30445 --issuer-port 30446`。该配置只允许来自专用隧道、目标为 VPN 网关的两个 TCP 端口。调整端口时同时更新 `bridgeControlPort`、`bridgeIssuerPort` 和 Compose 对应参数。已有站点须按原登记保留 CCD，升级前核对存量连接，避免覆盖运行中的 VPN 规则。
+
+```bash
+export GVA_SITE_BRIDGE_DIR=/srv/gva-site-bridge
+export GVA_SITE_BRIDGE_UID="$(id -u)"
+export GVA_SITE_BRIDGE_GID="$(id -g)"
+export GVA_SITE_BRIDGE_SUBNET=10.253.17.0/24
+install -d -m 0700 "$GVA_SITE_BRIDGE_DIR/bin" "$GVA_SITE_BRIDGE_DIR/run"
+(cd server && CGO_ENABLED=0 go build -trimpath -o "$GVA_SITE_BRIDGE_DIR/bin/site-vpn-bridge" ./cmd/site-vpn-bridge)
+docker compose -f deploy/site-vpn/compose.preview.yaml -f deploy/site-vpn/compose.bridge.yaml up -d --build
+```
+
+桥接服务以 GVA 的非特权 UID 运行，只共享 OpenVPN 网络空间和私有套接字目录。GVA 只经 `vpn.sock` 拨号已分配的站点 IP 与固定 mTLS 端口。反向连接分别通过 `control.sock` 与 `issuer.sock`，后者只允许既定统一登录域名的 TLS SNI。全部 TLS 端到端校验，桥接服务不挂载私钥、数据库或 Docker 控制接口。
+
+### 院端与验证
+
+使用新版标准离线包后，院端管理员只需打开夜莺「系统配置 → 站点设置 → OpenVPN 客户端」，粘贴「客户站点」签发的新码，点击「保存并连接」。已有纯 VPN 的客户也在原机完成这一步。保留原状态目录，勿删除连接。标准配对无需编辑院端 `.env` 或重启服务。纯 VPN 码继续使用旧格式。
+
+中控从已配置的 HTTPS 管理登录回调地址提取对外地址，不能使用浏览器传入的 Host 或私有机器入口作为签发依据。部署时核对该地址可访问 `/api/site-vpn/enroll` 和 `/api/site-vpn/renew`。接入码只提供连接、证书和同步参数。夜莺登录需在中控「客户站点 → SSO 配置」复制本站 TOML，粘贴至夜莺「单点登录管理 → OIDC」并保存。使用旧版单回调 TOML 时请重新生成。网关注册、站点同步及网关探测不会启用单点登录。启用桥接时，固定目标由 `managedSubnet` 的首个可用地址与桥接端口生成，本例为 `10.253.17.1:30445` 和 `10.253.17.1:30446`。在「接入详情 → 自动下发的连接参数」核对。未启用桥接时，院端须能直接访问中控机器入口和统一登录服务。
+
+标准离线包通过容器内部的 `app:9443` 提供夜莺入口。自建预览环境须由部署方提供相应的私有转发。院内无互联网的终端使用统一登录还需院方安排专用 LAN IP、内网解析和信任根。VPN 拨号地址、站点公网域名、院内解析与终端信任均需在实际网络中单独验收。
+
 ## 初始化
 
 1. 选择医院获准访问的公司 VPN 域名、协议及端口。示例使用 UDP 1194。如果部署选用低于 1024 的监听端口，按主机策略为 VPN 服务加 `NET_BIND_SERVICE`。选择与公司和各医院现有地址均无冲突的专用 RFC 1918 隧道网段，前缀长度在 `/16` 至 `/29` 之间。服务端地址是网段第一个可用地址，每站点分配一个固定的其余可用地址。客户侧只需出站访问公司 VPN 端点和相应的 HTTPS 入口。
 2. 为 OpenVPN 准备专用 CA、服务器证书、服务器私钥和有效的 CRL。服务器证书使用 `serverAuth` 用途，证书名称与 `serverName` 保持一致。VPN CA 的签发私钥交给致慧的站点 VPN 签发配置单独保护。公司 hub 的只读目录包含 `ca.crt`、`server.crt`、`server.key`、`crl.pem`。如果启用 `tlsCryptKeyFile`，同一控制通道密钥还需放在该目录的 `tls-crypt.key`。该目录由 root 拥有，设置 `0700`。私钥和控制通道密钥设置 `0600`。
-3. 在致慧「客户与站点」登记站点，沿用现有致慧和夜莺 mTLS 证书配置。准备 `GVA_SITE_VPN_CONFIG` 指向的私有 JSON，使用站点自身的 UUID 作为 `sites` 的键。这里的 CA 证书和私钥路径是致慧进程内可见的路径。
+3. 手动接入在致慧「客户与站点」登记站点并沿用现有 mTLS 证书配置。自动接入按上节开启受管签发。准备 `GVA_SITE_VPN_CONFIG` 指向的私有 JSON，使用站点自身的 UUID 作为 `sites` 的键。这里的 CA 证书和私钥路径是致慧进程内可见的路径。
 
 ```json
 {
@@ -79,6 +130,31 @@ SkipVerify = false
 启动预览容器时，设置 `GVA_SITE_VPN_HUB_DIR`、`GVA_SITE_VPN_HUB_CONTROL`、`GVA_SITE_VPN_PREVIEW_GID`、`GVA_SITE_VPN_PREVIEW_HOST` 和 `GVA_SITE_VPN_PREVIEW_PORT`。该 UDP 端口也须匹配注册表的 `remotePort`。使用独立项目名运行 `docker compose -p <项目名> -f deploy/site-vpn/compose.preview.yaml up -d --build`。
 
 将同一管理目录的绝对路径传给 GVA 的 `GVA_SITE_VPN_HUB_CONTROL`。使用 worktree 预览时，可在实例私有 `identity.json` 设置 `siteControlVPNHub.controlDir` 和可选的 `siteControlVPNHub.enrollmentFile`。管理套接字通过共享目录提供，仅限该组访问。分支 VPN 证书与公司 VPN 独立。
+
+### 将新环境接入既有服务端
+
+在同一 Linux 主机运行新 GVA，或在该主机上将 OpenVPN 的管理目录只读挂载到 GVA 容器并为 GVA 进程配置管理组权限。该目录包含 `management.sock` 和 `settings.conf`。在 GVA 可读的私有文件中登记允许连接的服务端，例如：
+
+```json
+[
+  {
+    "id": "company-vpn",
+    "label": "公司 OpenVPN",
+    "remoteHost": "vpn.example.com",
+    "remotePort": 1194,
+    "protocol": "udp",
+    "controlDir": "/run/company-vpn-control"
+  }
+]
+```
+
+设置 `GVA_SITE_VPN_SERVER_PROFILES` 为该文件的绝对路径。worktree 预览也可以在私有 `identity.json` 设置 `siteControlVPNHub.profilesFile`。重启 GVA 后，在「托管中控 → 客户与站点 → VPN 配置 → OpenVPN 服务端连接」选择服务端并点击「测试并连接」。GVA 通过 Unix 管理套接字验证连接，成功后将选择保存在本环境数据库。`remoteHost`、`remotePort`、`protocol` 用于显示站点拨号地址，管理连接使用 `controlDir`，无需开放 TCP 管理端口。
+
+共享连接可以查看在线客户端和运行配置。服务端重载和任意客户端的断开由已有管理实例处理。共享连接配置与本地 `GVA_SITE_VPN_HUB_CONTROL`、`GVA_SITE_VPN_CONFIG` 分开启用。
+
+如需在新环境中签发本站接入码，为其中一个服务端选项增加 `enrollmentFile`，指向 GVA 可读的私有 VPN 注册表。注册表的服务端地址、端口和协议应与该选项相同，使用现有 VPN CA，设置与服务端相同的 `managedSubnet` 和 `managedCCDDir`，并以 `managedPool` 登记专属 CIDR，例如 `10.253.17.192/27`。共享登记的 `sites` 保持为空。GVA 进程需有写入 CCD 的权限。
+
+签发前须在同一 VPN 服务的其他签发环境实际限制地址分配，确保 `managedPool` 互不重叠，且避开既有静态和动态地址。CCD 继续使用完整 `managedSubnet` 的掩码。新环境选择该服务端后，可在「新建 VPN 配置」给本环境的客户分配地址并获取 10 分钟有效的单次接入码，夜莺从签发该接入码的 GVA 域名领取证书。
 
 ### 在页面登记 VPN 站点
 

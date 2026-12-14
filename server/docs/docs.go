@@ -7719,6 +7719,44 @@ const docTemplate = `{
                 }
             }
         },
+        "/site-control/onboarding-guide": {
+            "get": {
+                "produces": [
+                    "application/octet-stream"
+                ],
+                "tags": [
+                    "SiteControl"
+                ],
+                "summary": "通过管理员生成的限时链接下载通用站点接入说明",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "到期时间，Unix 秒",
+                        "name": "expires",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "绑定说明文件内容和有效期的签名",
+                        "name": "signature",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "站点接入说明 HTML",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "404": {
+                        "description": "链接无效或已过期"
+                    }
+                }
+            }
+        },
         "/site-control/overview": {
             "get": {
                 "security": [
@@ -8073,6 +8111,12 @@ const docTemplate = `{
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "303": {
+                        "description": "See Other",
                         "schema": {
                             "type": "string"
                         }
@@ -8838,7 +8882,7 @@ const docTemplate = `{
                 }
             }
         },
-        "/site-control/vpn/code": {
+        "/site-control/site/certificates": {
             "post": {
                 "security": [
                     {
@@ -8848,10 +8892,55 @@ const docTemplate = `{
                 "tags": [
                     "SiteControl"
                 ],
+                "summary": "签发夜莺同步及远程网关客户端证书",
+                "parameters": [
+                    {
+                        "description": "客户",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/sitecontrol.SiteCertificateRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/sitecontrol.SiteCertificateBundle"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/site-control/vpn/code": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "自动接入站点签发含 HTTPS 中控地址的 v2 码，夜莺只需提交完整接入码。纯 VPN 站点保留旧格式。",
+                "tags": [
+                    "SiteControl"
+                ],
                 "summary": "授权管理员为站点生成一次性 VPN 接入码",
                 "parameters": [
                     {
-                        "description": "已登记的站点",
+                        "description": "已登记的 VPN 站点，自动接入需先同步 OIDC",
                         "name": "payload",
                         "in": "body",
                         "required": true,
@@ -8888,6 +8977,221 @@ const docTemplate = `{
                 }
             }
         },
+        "/site-control/vpn/hub": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "SiteControl"
+                ],
+                "summary": "查看 OpenVPN 配置文件和在线客户端",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/sitecontrol.vpnHubOverview"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "SiteControl"
+                ],
+                "summary": "保存并应用 OpenVPN 运行设置",
+                "parameters": [
+                    {
+                        "description": "运行设置和配置版本",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/sitecontrol.vpnHubSaveRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/sitecontrol.vpnHubConfig"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/site-control/vpn/hub/disconnect": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "SiteControl"
+                ],
+                "summary": "断开指定 OpenVPN 客户端会话",
+                "parameters": [
+                    {
+                        "description": "在线会话标识",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/sitecontrol.vpnHubDisconnectRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/site-control/vpn/hub/server": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "SiteControl"
+                ],
+                "summary": "测试并保存共享 OpenVPN 服务端连接",
+                "parameters": [
+                    {
+                        "description": "目标服务端和页面当前选项",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/sitecontrol.vpnServerSelectRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/site-control/vpn/hub/sites": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "SiteControl"
+                ],
+                "summary": "登记 VPN 站点并保留固定隧道地址",
+                "parameters": [
+                    {
+                        "description": "客户 UID、固定隧道地址与备注",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/sitecontrol.vpnManagedSiteRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/sitecontrol.vpnManagedSite"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/site-control/vpn/hub/sites/delete": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "SiteControl"
+                ],
+                "summary": "移除站点 VPN 接入、失效接入凭据并断开在线会话",
+                "parameters": [
+                    {
+                        "description": "VPN 站点 ID",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/sitecontrol.vpnCodeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/site-control/vpn/status": {
             "get": {
                 "security": [
@@ -8902,7 +9206,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "站点 ID",
+                        "description": "VPN 站点 ID，自动接入请使用客户站点的 vpnSiteId",
                         "name": "siteId",
                         "in": "query",
                         "required": true
@@ -9001,10 +9305,11 @@ const docTemplate = `{
         },
         "/site-vpn/enroll": {
             "post": {
+                "description": "自动接入需同时提交 VPN、同步代理、站点入口三份独立 CSR。私钥留在本站。桥接模式通过 siteAccess 同时下发 vpnSubnet、controlTarget 和 issuerTarget。",
                 "tags": [
                     "SiteControl"
                 ],
-                "summary": "站点连接服务凭一次性接入码和 CSR 领取 VPN 配置",
+                "summary": "连接服务凭一次性接入码领取 VPN 和已绑定站点的业务配置",
                 "parameters": [
                     {
                         "description": "站点配对凭证，已知站点 ID 时须匹配",
@@ -9040,10 +9345,11 @@ const docTemplate = `{
         },
         "/site-vpn/renew": {
             "post": {
+                "description": "自动站点必须使用配对时的三份原密钥，正常轮换保留站点授权。",
                 "tags": [
                     "SiteControl"
                 ],
-                "summary": "站点连接服务凭本站续期令牌及原密钥的 CSR 续签 VPN 证书",
+                "summary": "连接服务凭续期令牌和原密钥的 CSR 续签 VPN 与站点证书",
                 "parameters": [
                     {
                         "description": "站点续期凭证",
@@ -12371,6 +12677,15 @@ const docTemplate = `{
                         "$ref": "#/definitions/sitecontrol.CustomerAssignment"
                     }
                 },
+                "autoConnect": {
+                    "type": "boolean"
+                },
+                "certificateIssuance": {
+                    "type": "boolean"
+                },
+                "customerPortal": {
+                    "type": "string"
+                },
                 "employeeOpenings": {
                     "type": "array",
                     "items": {
@@ -12394,6 +12709,12 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/sitecontrol.Invitation"
                     }
+                },
+                "officialEnabled": {
+                    "type": "boolean"
+                },
+                "onboardingGuide": {
+                    "type": "string"
                 },
                 "people": {
                     "type": "array",
@@ -12475,6 +12796,9 @@ const docTemplate = `{
         "sitecontrol.Site": {
             "type": "object",
             "properties": {
+                "accessExpiresAt": {
+                    "type": "string"
+                },
                 "agentFingerprint": {
                     "type": "string"
                 },
@@ -12483,6 +12807,9 @@ const docTemplate = `{
                     "items": {
                         "type": "integer"
                     }
+                },
+                "autoConnect": {
+                    "type": "boolean"
                 },
                 "consent": {
                     "type": "string"
@@ -12508,6 +12835,12 @@ const docTemplate = `{
                 "id": {
                     "type": "string"
                 },
+                "ingressCaExpiresAt": {
+                    "type": "string"
+                },
+                "localOrigin": {
+                    "type": "string"
+                },
                 "mobileEnabled": {
                     "type": "boolean"
                 },
@@ -12520,6 +12853,9 @@ const docTemplate = `{
                 "observedAt": {
                     "type": "string"
                 },
+                "oidcReady": {
+                    "type": "boolean"
+                },
                 "readyVersion": {
                     "type": "integer"
                 },
@@ -12529,8 +12865,49 @@ const docTemplate = `{
                 "tenantId": {
                     "type": "string"
                 },
+                "tunnelAddress": {
+                    "type": "string"
+                },
                 "version": {
                     "type": "integer"
+                },
+                "vpnSiteId": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitecontrol.SiteCertificateBundle": {
+            "type": "object",
+            "properties": {
+                "agentFingerprint": {
+                    "type": "string"
+                },
+                "archive": {
+                    "type": "string",
+                    "format": "byte"
+                },
+                "expiresAt": {
+                    "type": "string"
+                },
+                "gatewayFingerprint": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "password": {
+                    "type": "string"
+                },
+                "tenantId": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitecontrol.SiteCertificateRequest": {
+            "type": "object",
+            "properties": {
+                "tenantId": {
+                    "type": "string"
                 }
             }
         },
@@ -12546,6 +12923,9 @@ const docTemplate = `{
                         "type": "integer"
                     }
                 },
+                "autoConnect": {
+                    "type": "boolean"
+                },
                 "consent": {
                     "type": "string"
                 },
@@ -12553,6 +12933,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "id": {
+                    "type": "string"
+                },
+                "localOrigin": {
                     "type": "string"
                 },
                 "mobileEnabled": {
@@ -13145,6 +13528,80 @@ const docTemplate = `{
                 }
             }
         },
+        "sitecontrol.siteAccessProfile": {
+            "type": "object",
+            "properties": {
+                "agentCertPem": {
+                    "type": "string"
+                },
+                "clientId": {
+                    "type": "string"
+                },
+                "clientSecret": {
+                    "type": "string"
+                },
+                "controlCaPem": {
+                    "type": "string"
+                },
+                "controlOrigin": {
+                    "type": "string"
+                },
+                "controlTarget": {
+                    "type": "string"
+                },
+                "expiresAt": {
+                    "type": "string"
+                },
+                "gatewayKey": {
+                    "type": "string"
+                },
+                "ingressCaPem": {
+                    "type": "string"
+                },
+                "ingressCertPem": {
+                    "type": "string"
+                },
+                "issuer": {
+                    "type": "string"
+                },
+                "issuerTarget": {
+                    "type": "string"
+                },
+                "lanClientId": {
+                    "type": "string"
+                },
+                "lanClientSecret": {
+                    "type": "string"
+                },
+                "localOrigin": {
+                    "type": "string"
+                },
+                "mobileKey": {
+                    "type": "string"
+                },
+                "notifyKey": {
+                    "type": "string"
+                },
+                "remoteOrigin": {
+                    "type": "string"
+                },
+                "siteId": {
+                    "type": "string"
+                },
+                "siteName": {
+                    "type": "string"
+                },
+                "tenantId": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "integer"
+                },
+                "vpnSubnet": {
+                    "type": "string"
+                }
+            }
+        },
         "sitecontrol.vpnCode": {
             "type": "object",
             "properties": {
@@ -13167,6 +13624,9 @@ const docTemplate = `{
         "sitecontrol.vpnEnrollRequest": {
             "type": "object",
             "properties": {
+                "agentCsrPem": {
+                    "type": "string"
+                },
                 "code": {
                     "type": "string"
                 },
@@ -13174,6 +13634,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "expectedSiteId": {
+                    "type": "string"
+                },
+                "ingressCsrPem": {
                     "type": "string"
                 }
             }
@@ -13185,6 +13648,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "certificatePem": {
+                    "type": "string"
+                },
+                "customerName": {
                     "type": "string"
                 },
                 "expiresAt": {
@@ -13205,6 +13671,9 @@ const docTemplate = `{
                 "serverName": {
                     "type": "string"
                 },
+                "siteAccess": {
+                    "$ref": "#/definitions/sitecontrol.siteAccessProfile"
+                },
                 "siteId": {
                     "type": "string"
                 },
@@ -13219,7 +13688,13 @@ const docTemplate = `{
         "sitecontrol.vpnRenewRequest": {
             "type": "object",
             "properties": {
+                "agentCsrPem": {
+                    "type": "string"
+                },
                 "csrPem": {
+                    "type": "string"
+                },
+                "ingressCsrPem": {
                     "type": "string"
                 },
                 "renewalToken": {
@@ -13227,14 +13702,246 @@ const docTemplate = `{
                 }
             }
         },
+        "sitecontrol.vpnHubClient": {
+            "type": "object",
+            "properties": {
+                "connectedAt": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "realAddress": {
+                    "type": "string"
+                },
+                "received": {
+                    "type": "integer"
+                },
+                "sent": {
+                    "type": "integer"
+                },
+                "session": {
+                    "type": "string"
+                },
+                "virtualAddress": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitecontrol.vpnHubConfig": {
+            "type": "object",
+            "properties": {
+                "file": {
+                    "type": "string"
+                },
+                "ping": {
+                    "type": "integer"
+                },
+                "revision": {
+                    "type": "string"
+                },
+                "timeout": {
+                    "type": "integer"
+                },
+                "verb": {
+                    "type": "integer"
+                }
+            }
+        },
+        "sitecontrol.vpnHubDisconnectRequest": {
+            "type": "object",
+            "properties": {
+                "session": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitecontrol.vpnHubEnrollment": {
+            "type": "object",
+            "properties": {
+                "managedPool": {
+                    "type": "string"
+                },
+                "managedSites": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/sitecontrol.vpnManagedSite"
+                    }
+                },
+                "managedSubnet": {
+                    "type": "string"
+                },
+                "protocol": {
+                    "type": "string"
+                },
+                "remoteHost": {
+                    "type": "string"
+                },
+                "remotePort": {
+                    "type": "integer"
+                },
+                "siteAddresses": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "siteIds": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "sitecontrol.vpnHubOverview": {
+            "type": "object",
+            "properties": {
+                "clients": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/sitecontrol.vpnHubClient"
+                    }
+                },
+                "config": {
+                    "$ref": "#/definitions/sitecontrol.vpnHubConfig"
+                },
+                "connection": {
+                    "$ref": "#/definitions/sitecontrol.vpnServerConnection"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "enrollment": {
+                    "$ref": "#/definitions/sitecontrol.vpnHubEnrollment"
+                }
+            }
+        },
+        "sitecontrol.vpnHubSaveRequest": {
+            "type": "object",
+            "properties": {
+                "ping": {
+                    "type": "integer"
+                },
+                "revision": {
+                    "type": "string"
+                },
+                "timeout": {
+                    "type": "integer"
+                },
+                "verb": {
+                    "type": "integer"
+                }
+            }
+        },
+        "sitecontrol.vpnManagedSite": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "notes": {
+                    "type": "string"
+                },
+                "tenantId": {
+                    "type": "string"
+                },
+                "tunnelAddress": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitecontrol.vpnManagedSiteRequest": {
+            "type": "object",
+            "properties": {
+                "notes": {
+                    "type": "string"
+                },
+                "tenantId": {
+                    "type": "string"
+                },
+                "tunnelAddress": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitecontrol.vpnServerConnection": {
+            "type": "object",
+            "properties": {
+                "profiles": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/sitecontrol.vpnServerOption"
+                    }
+                },
+                "selectedId": {
+                    "type": "string"
+                },
+                "unavailable": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "sitecontrol.vpnServerOption": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "protocol": {
+                    "type": "string"
+                },
+                "remoteHost": {
+                    "type": "string"
+                },
+                "remotePort": {
+                    "type": "integer"
+                }
+            }
+        },
+        "sitecontrol.vpnServerSelectRequest": {
+            "type": "object",
+            "properties": {
+                "previousId": {
+                    "type": "string"
+                },
+                "profileId": {
+                    "type": "string"
+                }
+            }
+        },
         "sitecontrol.vpnStatus": {
             "type": "object",
             "properties": {
+                "accessExpiresAt": {
+                    "type": "string"
+                },
+                "autoConnect": {
+                    "type": "boolean"
+                },
                 "available": {
                     "type": "boolean"
                 },
+                "codeExpiresAt": {
+                    "type": "string"
+                },
+                "controlTarget": {
+                    "type": "string"
+                },
+                "endpoint": {
+                    "type": "string"
+                },
                 "enrolled": {
                     "type": "boolean"
+                },
+                "enrollmentOrigin": {
+                    "type": "string"
                 },
                 "expiresAt": {
                     "type": "string"
@@ -13243,6 +13950,21 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "healthy": {
+                    "type": "boolean"
+                },
+                "ingressCaExpiresAt": {
+                    "type": "string"
+                },
+                "ingressCaFingerprint": {
+                    "type": "string"
+                },
+                "issuer": {
+                    "type": "string"
+                },
+                "issuerTarget": {
+                    "type": "string"
+                },
+                "privateEndpoint": {
                     "type": "boolean"
                 }
             }

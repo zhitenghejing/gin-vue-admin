@@ -140,11 +140,17 @@ func (Plugin) Register(engine *gin.Engine) {
 		api.GET("/bind", e.startBinding)
 		api.GET("/bind/callback", e.bindingCallback)
 		api.POST("/bind/confirm", e.confirmBinding)
+		if cfg.EnableSSO {
+			api.GET("/bind/handoff", showMiniHandoff)
+			api.GET("/bind/resume", showMiniResume)
+			api.POST("/bind/resume", e.confirmMiniResume)
+		}
 	}
 	api.GET("/mini/auth-options", e.miniAuthOptions)
 	api.POST("/mini/password/login", e.miniPasswordLogin)
 	api.POST("/mini/login", e.miniLogin)
 	api.POST("/mini/sso/start", e.miniSSOStart)
+	api.POST("/mini/sso/resume", e.miniSSOResume)
 	api.POST("/mini/sso/exchange", e.miniSSOExchange)
 	api.POST("/mini/link", e.miniLink)
 	api.POST("/mini/unlink", e.miniUnlink)

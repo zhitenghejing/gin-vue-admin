@@ -11,6 +11,9 @@ import (
 	"encoding/hex"
 	"encoding/pem"
 	"errors"
+	"net"
+	"net/netip"
+	"strconv"
 	"strings"
 	"time"
 
@@ -36,26 +39,38 @@ type vpnCode struct {
 }
 
 type vpnStatus struct {
-	Available      bool       `json:"available"`
-	Enrolled       bool       `json:"enrolled"`
-	ExpiresAt      *time.Time `json:"expiresAt,omitempty"`
-	Healthy        bool       `json:"healthy"`
-	GatewayHealthy bool       `json:"gatewayHealthy"`
+	EnrollmentOrigin     string     `json:"enrollmentOrigin,omitempty"`
+	Endpoint             string     `json:"endpoint,omitempty"`
+	PrivateEndpoint      bool       `json:"privateEndpoint,omitempty"`
+	ControlTarget        string     `json:"controlTarget,omitempty"`
+	IssuerTarget         string     `json:"issuerTarget,omitempty"`
+	Issuer               string     `json:"issuer,omitempty"`
+	IngressCAFingerprint string     `json:"ingressCaFingerprint,omitempty"`
+	IngressCAExpiresAt   *time.Time `json:"ingressCaExpiresAt,omitempty"`
+	AutoConnect          bool       `json:"autoConnect"`
+	AccessExpiresAt      *time.Time `json:"accessExpiresAt,omitempty"`
+	CodeExpiresAt        *time.Time `json:"codeExpiresAt,omitempty"`
+	Available            bool       `json:"available"`
+	Enrolled             bool       `json:"enrolled"`
+	ExpiresAt            *time.Time `json:"expiresAt,omitempty"`
+	Healthy              bool       `json:"healthy"`
+	GatewayHealthy       bool       `json:"gatewayHealthy"`
 }
 
 type vpnProfile struct {
-	SiteID         string    `json:"siteId"`
-	CustomerName   string    `json:"customerName,omitempty"`
-	RemoteHost     string    `json:"remoteHost"`
-	RemotePort     int       `json:"remotePort"`
-	Protocol       string    `json:"protocol"`
-	ServerName     string    `json:"serverName"`
-	TunnelAddress  string    `json:"tunnelAddress"`
-	CAPEM          string    `json:"caPem"`
-	CertificatePEM string    `json:"certificatePem"`
-	ExpiresAt      time.Time `json:"expiresAt"`
-	RenewalToken   string    `json:"renewalToken,omitempty"`
-	TLSCryptKey    string    `json:"tlsCryptKey,omitempty"`
+	SiteAccess     *siteAccessProfile `json:"siteAccess,omitempty"`
+	SiteID         string             `json:"siteId"`
+	CustomerName   string             `json:"customerName,omitempty"`
+	RemoteHost     string             `json:"remoteHost"`
+	RemotePort     int                `json:"remotePort"`
+	Protocol       string             `json:"protocol"`
+	ServerName     string             `json:"serverName"`
+	TunnelAddress  string             `json:"tunnelAddress"`
+	CAPEM          string             `json:"caPem"`
+	CertificatePEM string             `json:"certificatePem"`
+	ExpiresAt      time.Time          `json:"expiresAt"`
+	RenewalToken   string             `json:"renewalToken,omitempty"`
+	TLSCryptKey    string             `json:"tlsCryptKey,omitempty"`
 }
 
 func (c *vpnConfig) profile(row vpnEnrollment, address, customerName string) vpnProfile {
@@ -101,7 +116,36 @@ func (s Service) vpnStatus(ctx context.Context, cfg *vpnConfig, siteID string) (
 	}
 	now := time.Now().UTC()
 	out := vpnStatus{Available: address != ""}
-	if !managed {
+	if managed {
+		var install siteInstallation
+		if err := db.Select("site_id", "expires_at", "root_fingerprint", "root_expires_at").Where("vpn_id = ? AND address = ?", siteID, address).Limit(1).Find(&install).Error; err != nil {
+			return vpnStatus{}, err
+		}
+		if install.SiteID != "" {
+			out.AutoConnect = true
+			out.Issuer = s.Issuer
+			out.Endpoint = net.JoinHostPort(cfg.RemoteHost, strconv.Itoa(cfg.RemotePort)) + "/" + cfg.Protocol
+			ip, _ := netip.ParseAddr(cfg.RemoteHost)
+			out.PrivateEndpoint = ip.IsPrivate() || ip.IsLoopback()
+			if a := s.automation; a != nil {
+				out.EnrollmentOrigin = a.enrollmentOrigin
+				_, out.ControlTarget, out.IssuerTarget = a.bridgeTargets()
+			}
+			if !install.RootExpiresAt.IsZero() {
+				out.IngressCAExpiresAt = &install.RootExpiresAt
+				out.IngressCAFingerprint = install.RootFingerprint
+			}
+			if !install.ExpiresAt.IsZero() {
+				out.AccessExpiresAt = &install.ExpiresAt
+			}
+			out.Available = out.Available && out.EnrollmentOrigin != ""
+			site, err := siteByID(db, install.SiteID)
+			if err != nil {
+				return vpnStatus{}, err
+			}
+			out.Healthy, out.GatewayHealthy = siteFresh(site, now), gatewayFresh(site, now)
+		}
+	} else {
 		site, err := siteByID(db, siteID)
 		if err != nil {
 			return vpnStatus{}, err
@@ -115,6 +159,9 @@ func (s Service) vpnStatus(ctx context.Context, cfg *vpnConfig, siteID string) (
 	err = db.First(&row, "site_id = ?", siteID).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return out, nil
+	}
+	if err == nil && row.CodeDigest != siteID && row.CodeExpiresAt.After(now) {
+		out.CodeExpiresAt = &row.CodeExpiresAt
 	}
 	if err == nil && row.Certificate != "" {
 		out.ExpiresAt = &row.ExpiresAt
@@ -149,7 +196,22 @@ func (s Service) issueVPNCode(ctx context.Context, cfg *vpnConfig, actor uint, s
 		if err != nil {
 			return err
 		}
-		if customer.Name != "" {
+		installation, _, err := s.installation(tx, siteID, address, customer.ID)
+		if err != nil {
+			return err
+		}
+		if installation.SiteID != "" {
+			a := s.automation
+			if a == nil || !a.issuer.available() {
+				return errAutoDisabled
+			}
+			if a.enrollmentOrigin == "" {
+				return errSiteEnrollmentOrigin
+			}
+			// Encode only the HTTPS bootstrap origin. Keys, customer identity
+			// and tunnel settings are released only on authenticated exchange.
+			code += ".v2." + base64.RawURLEncoding.EncodeToString([]byte(a.enrollmentOrigin))
+		} else if customer.Name != "" {
 			code += "." + base64.RawURLEncoding.EncodeToString([]byte(customer.Name))
 		}
 		if managed {
@@ -201,17 +263,23 @@ func vpnClientKey(csrPEM string) (*ecdsa.PublicKey, string, error) {
 	return publicKey, hex.EncodeToString(fingerprint[:]), nil
 }
 
-func (s Service) enrollVPN(ctx context.Context, cfg *vpnConfig, code, expectedSiteID, csrPEM string) (vpnProfile, error) {
+func (s Service) enrollVPN(ctx context.Context, cfg *vpnConfig, code, expectedSiteID, csrPEM string, access ...InstallationCSRs) (vpnProfile, error) {
 	if expectedSiteID != "" && !idOK(expectedSiteID) {
 		return vpnProfile{}, ErrInvalid
 	}
-	secret, _, hasCustomer := strings.Cut(code, ".")
+	secret, suffix, hasSuffix := strings.Cut(code, ".")
 	digest, err := vpnCredential(secret)
 	if err != nil || len(code) > 2048 {
 		return vpnProfile{}, ErrDenied
 	}
-	// Hash the full code so a stripped or edited customer suffix cannot be redeemed.
-	if hasCustomer {
+	// Bind both the original VPN-only customer suffix and the v2 origin.
+	// A configured origin change also invalidates outstanding v2 codes.
+	if encoded, v2 := strings.CutPrefix(suffix, "v2."); v2 {
+		if a := s.automation; a == nil || a.enrollmentOrigin == "" || encoded != base64.RawURLEncoding.EncodeToString([]byte(a.enrollmentOrigin)) {
+			return vpnProfile{}, ErrDenied
+		}
+	}
+	if hasSuffix {
 		digest = credentialDigest(code)
 	}
 	defer cfg.lockManagedSites()()
@@ -266,6 +334,9 @@ func (s Service) enrollVPN(ctx context.Context, cfg *vpnConfig, code, expectedSi
 		row.Certificate, row.ExpiresAt = cert.pem, cert.expiresAt
 		out = cfg.profile(row, address, customer.Name)
 		out.RenewalToken = renewal
+		if err := s.attachSiteAccess(tx, &out, customer.ID, hash, access, false, now); err != nil {
+			return err
+		}
 		return recordAudit(tx, Audit{SiteID: row.SiteID, Action: "vpn.enroll", RequestID: cert.serial})
 	})
 	if err != nil {
@@ -274,7 +345,7 @@ func (s Service) enrollVPN(ctx context.Context, cfg *vpnConfig, code, expectedSi
 	return out, nil
 }
 
-func (s Service) renewVPN(ctx context.Context, cfg *vpnConfig, token, csrPEM string) (vpnProfile, error) {
+func (s Service) renewVPN(ctx context.Context, cfg *vpnConfig, token, csrPEM string, access ...InstallationCSRs) (vpnProfile, error) {
 	digest, err := vpnCredential(token)
 	if err != nil {
 		return vpnProfile{}, err
@@ -316,7 +387,7 @@ func (s Service) renewVPN(ctx context.Context, cfg *vpnConfig, token, csrPEM str
 		}
 		if row.ExpiresAt.Sub(now) > vpnRenewWindow && cfg.signed(row.Certificate) {
 			out = cfg.profile(row, address, customer.Name)
-			return nil
+			return s.attachSiteAccess(tx, &out, customer.ID, hash, access, true, now)
 		}
 		cert, err := cfg.sign(row.SiteID, publicKey, now)
 		if err != nil {
@@ -332,6 +403,9 @@ func (s Service) renewVPN(ctx context.Context, cfg *vpnConfig, token, csrPEM str
 		}
 		row.Certificate, row.ExpiresAt = cert.pem, cert.expiresAt
 		out = cfg.profile(row, address, customer.Name)
+		if err := s.attachSiteAccess(tx, &out, customer.ID, hash, access, true, now); err != nil {
+			return err
+		}
 		return recordAudit(tx, Audit{SiteID: row.SiteID, Action: "vpn.renew", RequestID: cert.serial})
 	})
 	if err != nil {

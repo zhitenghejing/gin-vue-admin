@@ -5,12 +5,17 @@
       <div class="site-control-page-actions">
         <el-button :loading="loading" @click="load(); loadCustomerVPN()">刷新</el-button>
         <el-button v-if="tab === 'tenants'" type="primary" @click="edit('tenant')">新增客户</el-button>
+        <el-button v-if="tab === 'sites'" type="primary" @click="edit('site')">新增站点</el-button>
+        <el-button v-if="tab === 'sites' && onboardingGuide" tag="a" :href="onboardingGuide" download title="下载通用接入步骤，链接 7 天内有效">接入说明</el-button>
+        <el-button v-if="tab === 'sites' && !autoConnect" :disabled="!certificateIssuance" :title="certificateIssuance ? '' : '中控尚未配置可用的签发密钥'" @click="certificateDialog = {}">签发证书</el-button>
+        <el-button v-if="tab === 'sites' && customerPortal" tag="a" :href="customerPortal" target="_blank" rel="noopener">客户访问入口</el-button>
         <template v-if="tab === 'people'">
           <el-button @click="edit('person')">登记已有身份</el-button>
           <el-button type="primary" @click="credentialDialog = {}">新增客户员工</el-button>
         </template>
         <el-button v-if="(tab === 'people' || tab === 'grants') && localMiniAccount && !localMiniAccount.personId" @click="editLocalAccount">关联 GVA 用户 {{ localMiniAccount.username }}</el-button>
-        <el-button v-if="tab === 'grants'" type="primary" @click="edit('grant')">开通授权</el-button>
+        <el-checkbox v-if="tab === 'grants'" v-model="showDeletedGrants">显示已删除</el-checkbox>
+        <el-button v-if="tab === 'grants'" type="primary" @click="edit('grant')">新增授权</el-button>
       </div>
     </header>
     <el-tabs v-model="tab" class="site-control-panel">
@@ -30,19 +35,65 @@
           <el-table-column label="VPN 地址" min-width="130">
             <template #default="{ row }">{{ row.vpn?.address || '—' }}</template>
           </el-table-column>
-          <el-table-column label="操作" width="240">
+          <el-table-column label="操作" width="280">
             <template #default="{ row }">
               <el-button type="primary" link @click="edit('tenant', row)">编辑</el-button>
-              <el-button type="primary" link @click="openRemoteSettings(row)">远程运维设置</el-button>
+              <el-button type="primary" link @click="tab = 'sites'">客户站点</el-button>
+              <el-button v-if="row.site && (wechatEnabled || officialEnabled)" type="primary" link @click="wechatSite = row.site">微信配置</el-button>
               <el-button type="danger" link :disabled="!vpnLoaded || Boolean(row.vpn && row.vpn.status !== 'offline')" :loading="deletingCustomer === row.id" @click="removeCustomer(row)">删除</el-button>
             </template>
           </el-table-column>
         </el-table>
       </el-tab-pane>
       <el-tab-pane label="VPN 配置" name="vpn">
-        <VPNHub v-if="tab === 'vpn'" :sites="records.sites" :tenants="records.tenants" @enroll="vpnSite = $event" />
+        <VPNHub v-if="tab === 'vpn'" :sites="records.sites" :tenants="records.tenants" @enroll="openVPN" @changed="load(); loadCustomerVPN()" />
+      </el-tab-pane>
+      <el-tab-pane label="客户站点" name="sites">
+        <el-table v-loading="loading" :data="records.sites" row-key="id" empty-text="暂无客户站点">
+          <el-table-column prop="name" label="站点名称" min-width="150" />
+          <el-table-column label="所属客户" min-width="125">
+            <template #default="{ row }">{{ nameOf('tenants', row.tenantId) }}</template>
+          </el-table-column>
+          <el-table-column label="接入方式" min-width="124">
+            <template #default="{ row }">
+              {{ row.autoConnect ? '自动接入' : '手动配置' }}
+              <div v-if="row.tunnelAddress" class="site-control-note">{{ row.tunnelAddress }}</div>
+            </template>
+          </el-table-column>
+          <el-table-column label="夜莺地址" min-width="216">
+            <template #default="{ row }">
+              <div v-if="row.localOrigin" class="site-control-origin" :title="row.localOrigin">{{ row.localOrigin }}</div>
+              <el-tooltip :content="row.remoteOrigin" placement="top">
+                <div class="site-control-origin" :class="{ 'site-control-note': row.autoConnect }">{{ row.remoteOrigin }}</div>
+              </el-tooltip>
+            </template>
+          </el-table-column>
+          <el-table-column label="接入状态" min-width="148">
+            <template #default="{ row }">
+              <el-tooltip :content="siteAccessState(row).hint" placement="top">
+                <el-tag :type="siteAccessState(row).tone">{{ siteAccessState(row).label }}</el-tag>
+              </el-tooltip>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" min-width="260">
+            <template #default="{ row }">
+              <el-button type="primary" link @click="edit('site', row)">编辑</el-button>
+              <el-button v-if="!row.autoConnect || !row.oidcReady" type="primary" link :loading="downloadingOIDC === row.id" @click="downloadSiteOIDC(row)">{{ row.autoConnect ? '重试网关注册' : row.oidcReady ? '下载 OIDC 配置' : '生成 OIDC 配置' }}</el-button>
+              <el-button v-if="row.autoConnect && !row.vpnSiteId" type="primary" link @click="tab = 'vpn'">配置 VPN</el-button>
+              <el-button v-else-if="row.autoConnect" type="primary" link :disabled="!autoConnect" :title="autoConnect ? '' : '中控尚未启用自动接入'" @click="vpnSite = siteEnrollment(row)">{{ row.accessExpiresAt ? '接入详情' : '获取接入码' }}</el-button>
+              <el-button v-if="row.autoConnect && row.localOrigin" type="primary" link :disabled="!autoConnect" @click="oidcSite = row">SSO 配置</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
       </el-tab-pane>
       <el-tab-pane label="客户人员" name="people">
+        <el-form inline>
+          <el-form-item label="客户">
+            <el-select v-model="peopleCustomer" filterable clearable placeholder="全部客户" class="min-w-48">
+              <el-option v-for="tenant in records.tenants" :key="tenant.id" :value="tenant.id" :label="tenant.name" />
+            </el-select>
+          </el-form-item>
+        </el-form>
         <el-table :data="employees" v-loading="loading" row-key="id" empty-text="暂无客户员工">
           <el-table-column prop="name" label="人员" min-width="140" />
           <el-table-column label="登录账号" min-width="150" show-overflow-tooltip>
@@ -128,7 +179,7 @@
         </el-table>
       </el-tab-pane>
       <el-tab-pane label="站点访问授权" name="grants">
-        <el-table :data="records.grants" v-loading="loading" row-key="id" empty-text="暂无站点访问授权">
+        <el-table :data="visibleGrants" v-loading="loading" row-key="id" empty-text="暂无站点访问授权">
           <el-table-column label="人员" min-width="140">
             <template #default="{ row }">{{ nameOf('people', row.personId) }}</template>
           </el-table-column>
@@ -148,8 +199,8 @@
           </el-table-column>
           <el-table-column label="操作" width="190">
             <template #default="{ row }">
-              <el-button type="primary" link @click="edit('grant', row)">续期</el-button>
-              <el-button v-if="row.active" type="danger" link @click="revoke(row)">撤销</el-button>
+              <el-button type="primary" link @click="edit('grant', row)">编辑</el-button>
+              <el-button v-if="row.active" type="danger" link @click="revoke(row)">删除</el-button>
               <el-button type="primary" link @click="openHistory(row)">历史</el-button>
             </template>
           </el-table-column>
@@ -157,7 +208,13 @@
       </el-tab-pane>
     </el-tabs>
 
-    <SiteVPNDialog v-if="vpnSite" :key="vpnSite.id" :site="vpnSite" @close="vpnSite = null" />
+    <SiteCertificateDialog
+      v-if="certificateDialog" :tenants="records.tenants" :sites="records.sites" :tenant-id="certificateDialog.tenantId"
+      @close="certificateDialog = null" @apply="applyCertificates"
+    />
+    <NativeOIDCDialog v-if="oidcSite" :key="oidcSite.id" :site="oidcSite" @close="oidcSite = null" />
+    <SiteVPNDialog v-if="vpnSite" :key="vpnSite.id" :site="vpnSite" @close="vpnSite = null; load()" />
+    <SiteWechatDrawer v-if="wechatSite" :key="wechatSite.id" :site="wechatSite" :wechat-enabled="wechatEnabled" :official-enabled="officialEnabled" @close="wechatSite = null" @saved="load" />
     <EmployeeCredentialDialog
       v-if="credentialDialog"
       :tenants="records.tenants"
@@ -177,21 +234,41 @@
           </el-form-item>
         </template>
         <el-form-item v-if="['site', 'person', 'localPerson'].includes(kind)" label="所属客户" required>
-          <el-select v-model="form.tenantId" filterable :disabled="Boolean(form.id)">
-            <el-option v-for="tenant in records.tenants" :key="tenant.id" :value="tenant.id" :label="tenant.name" />
+          <el-select v-model="form.tenantId" filterable :disabled="Boolean(form.id)" @change="clearSiteFingerprints">
+            <el-option v-for="tenant in records.tenants" :key="tenant.id" :value="tenant.id" :label="tenant.name" :disabled="kind === 'site' && !form.id && sitesByCustomer.has(tenant.id)" />
           </el-select>
         </el-form-item>
         <template v-if="kind === 'site'">
-          <el-form-item label="固定 HTTPS 远程地址" required><el-input v-model.trim="form.remoteOrigin" placeholder="https://site.example.com" /></el-form-item>
-          <el-form-item label="院方线下约定" required><el-input v-model.trim="form.consent" type="textarea" :rows="3" /></el-form-item>
+          <el-form-item v-if="autoConnect && !form.id" label="接入方式">
+            <el-radio-group v-model="form.autoConnect">
+              <el-radio-button :value="true">自动接入</el-radio-button>
+              <el-radio-button :value="false">手动配置</el-radio-button>
+            </el-radio-group>
+          </el-form-item>
+          <template v-if="form.autoConnect">
+            <el-form-item label="院内夜莺地址" required>
+              <el-input v-model.trim="form.localOrigin" placeholder="http://192.168.0.30:17000" maxlength="255" />
+              <div class="site-control-note site-control-note--field">填院内访问夜莺的私网地址，可用 HTTP 或 HTTPS。院内服务无需开放公网端口。</div>
+            </el-form-item>
+            <el-form-item v-if="form.id" label="远程 HTTPS 入口">
+              <el-input :model-value="form.remoteOrigin" readonly />
+            </el-form-item>
+            <el-alert v-else type="info" :closable="false" show-icon class="mb-4" title="保存后自动关联 VPN 并生成接入码，证书自动申请和续签。需要单点登录时，请另行生成「SSO 配置」并在夜莺保存。" />
+          </template>
+          <el-form-item v-else label="固定 HTTPS 远程地址" required><el-input v-model.trim="form.remoteOrigin" placeholder="https://site.example.com" /></el-form-item>
+          <el-form-item label="院方线下约定" required><el-input v-model.trim="form.consent" type="textarea" :rows="3" maxlength="1024" placeholder="填写院方已确认的接入用途、授权人员和允许访问的范围" /></el-form-item>
           <el-form-item v-if="form.id" label="院方允许的业务组">
             <el-select v-model="form.approvedGroupIds" multiple filterable placeholder="留空表示允许本站点当前同步的全部业务组">
               <el-option v-for="id in form.groupIds ?? []" :key="id" :value="id" :label="'业务组 #' + id" />
             </el-select>
             <div v-if="!form.groupIds?.length" class="site-control-note site-control-note--field">等待站点同步业务组后可配置细分范围。</div>
           </el-form-item>
-          <el-form-item label="站点同步证书 SHA-256 指纹" required><el-input v-model.trim="form.agentFingerprint" maxlength="64" /></el-form-item>
-          <el-form-item label="远程入口证书 SHA-256 指纹" required><el-input v-model.trim="form.gatewayFingerprint" maxlength="64" /></el-form-item>
+          <el-form-item v-if="certificateIssuance && !form.autoConnect">
+            <el-button :disabled="!form.tenantId || saving" @click="certificateDialog = { tenantId: form.tenantId }">签发证书</el-button>
+            <div class="site-control-note site-control-note--field">{{ form.tenantId ? '可一次签发两张证书并填入指纹，保存站点后生效。' : '请先选择所属客户。' }}</div>
+          </el-form-item>
+          <el-form-item v-if="!form.autoConnect" label="夜莺同步证书 SHA-256 指纹" required><el-input v-model.trim="form.agentFingerprint" maxlength="64" /></el-form-item>
+          <el-form-item v-if="!form.autoConnect" label="远程网关访问中控证书 SHA-256 指纹" required><el-input v-model.trim="form.gatewayFingerprint" maxlength="64" /></el-form-item>
         </template>
         <template v-if="kind === 'person'">
           <el-form-item label="认证发行方 Issuer" required><el-input v-model.trim="form.issuer" :disabled="Boolean(form.subject && originalSubject)" /></el-form-item>
@@ -220,12 +297,23 @@
           </el-form-item>
         </template>
         <template v-if="kind === 'grant'">
+          <el-form-item v-if="!form.id" label="授予对象">
+            <el-radio-group v-model="form.target" @change="form.personId = ''; form.siteId = ''">
+              <el-radio-button value="person">指定人员</el-radio-button>
+              <el-radio-button value="customer">客户全员</el-radio-button>
+            </el-radio-group>
+          </el-form-item>
+          <el-form-item v-if="form.target === 'customer'" label="客户" required>
+            <el-select v-model="form.tenantId" filterable @change="selectGrantCustomer">
+              <el-option v-for="tenant in records.tenants" :key="tenant.id" :value="tenant.id" :label="tenant.name" :disabled="!sitesByCustomer.has(tenant.id)" />
+            </el-select>
+          </el-form-item>
           <el-form-item label="站点" required>
-            <el-select v-model="form.siteId" filterable :disabled="Boolean(form.id)" @change="form.personId = ''">
+            <el-select v-model="form.siteId" filterable :disabled="Boolean(form.id) || form.target === 'customer'" @change="form.personId = ''">
               <el-option v-for="site in records.sites" :key="site.id" :value="site.id" :label="site.name" />
             </el-select>
           </el-form-item>
-          <el-form-item label="人员" required>
+          <el-form-item v-if="form.target !== 'customer'" label="人员" required>
             <el-select v-model="form.personId" filterable :disabled="Boolean(form.id)">
               <el-option v-if="form.id && !grantPersonAvailable" :value="form.personId" :label="nameOf('people', form.personId)" disabled />
               <el-option v-for="person in availablePeople" :key="person.id" :value="person.id" :label="person.name" />
@@ -244,7 +332,7 @@
             <el-checkbox v-model="form.updateScope">更新为站点当前批准的全部业务组</el-checkbox>
           </el-form-item>
           <el-alert
-            v-if="form.channel === 'web'"
+            v-if="form.channel === 'web' && form.target !== 'customer' && availablePeople.find((person) => person.id === form.personId)?.kind === 'engineer'"
             :title="'站点运维权限 · ' + grantGroups.length + ' 个业务组'"
             :description="'可查看告警和监控对象、修改单台设备备注。拥有相应夜莺本地权限时，可在获准业务组内维护告警规则。获准业务组 ' + (grantGroups.join('、') || '尚未同步')"
             type="info"
@@ -279,12 +367,16 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { formatDate } from '@/utils/format'
 import { useAppStore } from '@/pinia'
 import EmployeeCredentialDialog from './employee-credential-dialog.vue'
+import SiteCertificateDialog from './site-certificate-dialog.vue'
+import NativeOIDCDialog from './native-oidc-dialog.vue'
 import SiteVPNDialog from './site-vpn-dialog.vue'
+import SiteWechatDrawer from './site-wechat-drawer.vue'
 import VPNHub from './vpn-hub.vue'
+import { siteAccessState, siteEnrollment, siteInput, siteProblem } from './site-onboarding.js'
 import './site-control.scss'
 import {
-  deleteTenant, getCustomerVPN, getGrantHistory, getLocalMiniAccount, getPersonStatus, getSiteControl,
-  saveAssignment, saveGrant, saveLocalMiniAccount, savePerson, saveSite, saveTenant, revokeGrant
+  deleteTenant, getCustomerVPN, getGrantHistory, getLocalMiniAccount, getPersonStatus, getSiteControl, getSiteOIDC,
+  provisionSiteOIDC, saveAssignment, saveCustomerGrants, saveGrant, saveLocalMiniAccount, savePerson, saveSite, saveTenant, revokeGrant
 } from '../api/site-control.js'
 
 defineOptions({ name: 'SiteControlManage' })
@@ -313,22 +405,37 @@ const titles = {
 const appStore = useAppStore()
 const records = ref({ tenants: [], sites: [], people: [], invites: [], employeeOpenings: [], engineers: [], assignments: [], grants: [] })
 const tab = ref('tenants')
+const peopleCustomer = ref('')
+const showDeletedGrants = ref(false)
+const visibleGrants = computed(() => records.value.grants.filter((grant) => grant.active || showDeletedGrants.value))
+const autoConnect = ref(false)
+const certificateIssuance = ref(false)
+const certificateDialog = ref(null)
+const downloadingOIDC = ref('')
 const localMiniAccount = ref(null)
 const vpnByCustomer = ref([])
 const vpnLoaded = ref(false)
+const wechatEnabled = ref(false)
+const officialEnabled = ref(false)
+const onboardingGuide = ref('')
+const customerPortal = ref('')
 const deletingCustomer = ref('')
 const vpnStatusLabels = { online: '在线', offline: '离线', unknown: '状态未知' }
-let customerVPNTimer
+let refreshTimer
+let checkingGrants = false
 let readingCustomerVPN = false
+const sitesByCustomer = computed(() => new Map(records.value.sites.map((site) => [site.tenantId, site])))
 const customers = computed(() => {
   const bindings = new Map()
   for (const vpn of vpnByCustomer.value) {
     const current = bindings.get(vpn.tenantId)
     if (!current || current.status === 'offline') bindings.set(vpn.tenantId, vpn)
   }
-  return records.value.tenants.map((customer) => ({ ...customer, vpn: bindings.get(customer.id) }))
+  return records.value.tenants.map((customer) => ({ ...customer, vpn: bindings.get(customer.id), site: sitesByCustomer.value.get(customer.id) }))
 })
 const vpnSite = ref(null)
+const oidcSite = ref(null)
+const wechatSite = ref(null)
 const credentialDialog = ref(null)
 const visible = ref(false)
 const loading = ref(false)
@@ -337,12 +444,13 @@ const kind = ref('')
 const form = ref({})
 const originalSubject = ref('')
 let overviewRequest = 0
-const incompleteOpenings = computed(() => records.value.employeeOpenings.filter((opening) => opening.state !== 'ready'))
+const matchesPeopleCustomer = (row) => !peopleCustomer.value || peopleCustomer.value === row.tenantId
+const incompleteOpenings = computed(() => records.value.employeeOpenings.filter((opening) => opening.state !== 'ready' && matchesPeopleCustomer(opening)))
 const employees = computed(() => {
   const openings = new Map(records.value.employeeOpenings.map((opening) => [opening.id, opening]))
   const invitations = new Map(records.value.invites.filter((invitation) => invitation.state === 'invited').map((invitation) => [invitation.id, invitation]))
   return records.value.people.flatMap((person) => {
-    if (person.kind !== 'employee') return []
+    if (person.kind !== 'employee' || !matchesPeopleCustomer(person)) return []
     const opening = openings.get(person.id)
     if (opening && opening.state !== 'ready') return []
     const profile = opening ?? invitations.get(person.id)
@@ -357,7 +465,6 @@ const engineerOptions = computed(() => records.value.engineers.map((engineer) =>
 })))
 const eligibleEngineers = computed(() => new Map(engineerOptions.value.map((engineer) => [engineer.id, engineer])))
 const customerAssignments = computed(() => {
-  const sites = new Map(records.value.sites.map((site) => [site.tenantId, site]))
   const people = new Map(records.value.people.map((person) => [person.id, person.name]))
   const assignments = new Map()
   for (const assignment of records.value.assignments) {
@@ -371,7 +478,7 @@ const customerAssignments = computed(() => {
   }
   return records.value.tenants.map((tenant) => ({
     ...tenant,
-    site: sites.get(tenant.id),
+    site: sitesByCustomer.value.get(tenant.id),
     engineers: assignments.get(tenant.id) ?? []
   }))
 })
@@ -395,7 +502,7 @@ const grantGroups = computed(() => {
 const availablePeople = computed(() => records.value.people.filter((person) => {
   const site = selectedSite.value
   if (!person.active || !site || isLocalPerson(person.id) && form.value.channel !== 'mobile') return false
-  if (person.kind === 'employee') return form.value.channel !== 'web' && person.tenantId === site.tenantId
+  if (person.kind === 'employee') return person.tenantId === site.tenantId && !person.passwordResetPending
   return records.value.assignments.some((assignment) => assignment.active && assignment.tenantId === site.tenantId &&
     assignment.personId === person.id && eligibleEngineers.value.has(assignment.adminUserId))
 }))
@@ -481,6 +588,24 @@ function grantStatus(row) {
   return { tone: 'success', label: '有效' }
 }
 
+async function refreshPendingGrants() {
+  if (checkingGrants || loading.value || saving.value || visible.value || document.hidden) return
+  if (!records.value.grants.some((grant) => grant.active && grant.synced === false && new Date(grant.endsAt) > new Date())) return
+  const request = overviewRequest
+  checkingGrants = true
+  try {
+    const res = await getSiteControl(true)
+    if (res.code !== 0 || request !== overviewRequest || tab.value !== 'grants' || visible.value) return
+    records.value.grants = res.data.grants
+    records.value.sites = res.data.sites
+    records.value.people = res.data.people
+  } catch {
+    return
+  } finally {
+    checkingGrants = false
+  }
+}
+
 async function load() {
   const request = ++overviewRequest
   loading.value = true
@@ -489,7 +614,13 @@ async function load() {
     if (res.code !== 0 || request !== overviewRequest) return
     records.value = Object.fromEntries(Object.keys(records.value).map((key) => [key, res.data[key] ?? []]))
     personStatuses.value = {}
-    if (res.data.wechatEnabled) await loadLocalMiniAccount(request)
+    wechatEnabled.value = Boolean(res.data.wechatEnabled)
+    officialEnabled.value = Boolean(res.data.officialEnabled)
+    autoConnect.value = Boolean(res.data.autoConnect)
+    certificateIssuance.value = Boolean(res.data.certificateIssuance)
+    onboardingGuide.value = res.data.onboardingGuide ?? ''
+    customerPortal.value = res.data.customerPortal ?? ''
+    if (wechatEnabled.value) await loadLocalMiniAccount(request)
     else localMiniAccount.value = null
   } finally {
     if (request === overviewRequest) loading.value = false
@@ -517,11 +648,6 @@ async function loadCustomerVPN() {
   } finally {
     readingCustomerVPN = false
   }
-}
-
-function openRemoteSettings(customer) {
-  const site = records.value.sites.find((item) => item.tenantId === customer.id)
-  edit('site', site ?? { tenantId: customer.id, name: customer.name })
 }
 
 async function removeCustomer(customer) {
@@ -558,19 +684,80 @@ function editLocalAccount() {
 function edit(type, row = {}) {
   kind.value = type
   originalSubject.value = row.subject ?? ''
-  form.value = { active: true, kind: 'employee', channel: 'web', ...row }
+  form.value = { active: true, kind: 'employee', channel: 'web', target: 'person', ...row }
   if (type === 'assignment') {
     const expectedAdminUserIds = row.engineers.map((engineer) => engineer.id)
     form.value = { tenantId: row.id, adminUserIds: [...expectedAdminUserIds], expectedAdminUserIds }
   }
-  if (type === 'site') form.value.approvedGroupIds = row.approvedGroupIds ?? []
+  if (type === 'site') {
+    form.value.approvedGroupIds = [...(row.approvedGroupIds ?? [])]
+    form.value.autoConnect = row.id ? Boolean(row.autoConnect) : autoConnect.value
+  }
   if (type === 'grant' && row.startsAt && row.endsAt) form.value.period = [new Date(row.startsAt), new Date(row.endsAt)]
   visible.value = true
 }
 
+function clearSiteFingerprints() {
+  if (kind.value !== 'site') return
+  form.value.agentFingerprint = ''
+  form.value.gatewayFingerprint = ''
+}
+
+function applyCertificates(pair) {
+  certificateDialog.value = null
+  if (!visible.value) edit('site', sitesByCustomer.value.get(pair.tenantId) ?? { tenantId: pair.tenantId })
+  if (kind.value !== 'site' || form.value.tenantId !== pair.tenantId) return
+  if (form.value.id && form.value.autoConnect) return
+  Object.assign(form.value, pair, { autoConnect: false })
+  ElMessage.success('已填入指纹，保存站点后生效')
+}
+
+function selectGrantCustomer(tenantId) {
+  form.value.siteId = sitesByCustomer.value.get(tenantId)?.id ?? ''
+}
+
+function openVPN(site) {
+  const business = records.value.sites.find((item) => item.autoConnect && item.tenantId === site.tenantId)
+  if (!business) {
+    vpnSite.value = site
+    return
+  }
+  if (!autoConnect.value) {
+    ElMessage.warning('请在客户站点检查自动接入配置')
+    tab.value = 'sites'
+    return
+  }
+  vpnSite.value = siteEnrollment({ ...business, vpnSiteId: site.id, tunnelAddress: site.tunnelAddress }, site.autoIssue)
+}
+
+async function downloadSiteOIDC(site) {
+  if (downloadingOIDC.value) return
+  downloadingOIDC.value = site.id
+  try {
+    if (!site.oidcReady) {
+      const result = await provisionSiteOIDC(site.id)
+      if (result.code !== 0) return
+      await load()
+    }
+    if (site.autoConnect) {
+      ElMessage.success('远程网关已注册')
+      return
+    }
+    const result = await getSiteOIDC(site.id)
+    if (!(result.data instanceof Blob) || !result.data.type.startsWith('application/zip')) return
+    const url = URL.createObjectURL(result.data)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `nightingale-oidc-${site.id}.zip`
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  } finally {
+    downloadingOIDC.value = ''
+  }
+}
+
 const fields = {
   tenant: ['id', 'name'],
-  site: ['id', 'tenantId', 'name', 'remoteOrigin', 'consent', 'agentFingerprint', 'gatewayFingerprint', 'approvedGroupIds', 'mobileEnabled', 'notifyEnabled'],
   person: ['id', 'name', 'kind', 'tenantId', 'issuer', 'subject', 'localUsername', 'active'],
   localPerson: ['personId', 'tenantId', 'localUsername', 'active'],
   assignment: ['tenantId', 'adminUserIds', 'expectedAdminUserIds'],
@@ -581,16 +768,32 @@ async function submit() {
   if (saving.value || saveDisabled.value) return
   const action = kind.value
   const values = { ...form.value }
+  if (action === 'site') {
+    const problem = siteProblem(values)
+    if (problem) {
+      ElMessage.warning(problem)
+      return
+    }
+  }
   const actions = { tenant: saveTenant, site: saveSite, person: savePerson, localPerson: saveLocalMiniAccount,
     assignment: saveAssignment, grant: saveGrant }
   if (action === 'grant') {
-    if (!values.period?.length || !values.personId || !values.siteId || values.period[0] >= values.period[1]) {
+    if (!values.period?.length || !values.siteId || values.period[0] >= values.period[1] ||
+      !(values.target === 'customer' ? values.tenantId : values.personId)) {
       ElMessage.warning('请选择站点、人员和有效的授权时间')
       return
     }
     const [start, end] = values.period
     Object.assign(values, { startsAt: start.toISOString(), endsAt: end.toISOString() })
     if (values.id) Object.assign(values, { grantId: values.id, expectedVersion: values.version })
+    else if (values.target === 'person') {
+      const prior = records.value.grants.find((grant) => grant.siteId === values.siteId && grant.personId === values.personId && grant.channel === values.channel)
+      if (prior?.active && new Date(prior.endsAt) > new Date()) {
+        ElMessage.warning('该人员已有此渠道的授权，请在授权列表编辑')
+        return
+      }
+      if (prior) Object.assign(values, { grantId: prior.id, expectedVersion: prior.version, updateScope: true })
+    }
     delete values.period
   }
   if (['person', 'localPerson'].includes(action) && !values.tenantId) {
@@ -603,6 +806,26 @@ async function submit() {
   }
   saving.value = true
   try {
+    if (action === 'grant' && values.target === 'customer') {
+      const { tenantId, siteId, channel, startsAt, endsAt } = values
+      const res = await saveCustomerGrants({ tenantId, siteId, channel, startsAt, endsAt })
+      if (res.code === 0) {
+        ElMessage.success(`已授权 ${res.data.saved} 人，跳过 ${res.data.skipped} 人`)
+        visible.value = false
+        await load()
+      }
+      return
+    }
+    if (action === 'site' && values.id && !values.autoConnect) {
+      const prior = records.value.sites.find((site) => site.id === values.id)
+      if (prior && (prior.agentFingerprint !== values.agentFingerprint || prior.gatewayFingerprint !== values.gatewayFingerprint)) {
+        try {
+          await ElMessageBox.confirm('保存后旧证书将无法接入，本站现有访问授权将被撤销。请确认已准备切换证书，并在切换后重新授权。', '更换站点证书', {
+            type: 'warning', confirmButtonText: '更换并撤销授权', cancelButtonText: '暂不更换'
+          })
+        } catch { return }
+      }
+    }
     if (action === 'assignment' && values.expectedAdminUserIds.some((id) => !values.adminUserIds.includes(id))) {
       try {
         await ElMessageBox.confirm('将结束被移除工程师的派工，并撤销他们在该客户站点已有的访问授权。', '确认调整派工', { type: 'warning' })
@@ -610,12 +833,17 @@ async function submit() {
         return
       }
     }
-    const payload = Object.fromEntries(fields[action].filter((key) => values[key] !== undefined).map((key) => [key, values[key]]))
+    const payload = action === 'site' ? siteInput(values) : Object.fromEntries(fields[action].filter((key) => values[key] !== undefined).map((key) => [key, values[key]]))
     const res = await actions[action](payload)
     if (res.code === 0) {
       visible.value = false
-      ElMessage.success('已保存')
+      if (action === 'site' && !values.id && !res.data.oidcReady) ElMessage.warning(res.msg)
+      else ElMessage.success('已保存')
       await load()
+      if (action === 'site' && !values.id && res.data.autoConnect) {
+        await loadCustomerVPN()
+        vpnSite.value = siteEnrollment(res.data, true)
+      }
     }
   } finally {
     saving.value = false
@@ -624,7 +852,7 @@ async function submit() {
 
 async function revoke(row) {
   try {
-    await ElMessageBox.confirm(`撤销“${nameOf('people', row.personId)}”在“${nameOf('sites', row.siteId)}”的${channels[row.channel]}授权？`, '撤销授权', { type: 'warning' })
+    await ElMessageBox.confirm(`删除“${nameOf('people', row.personId)}”在“${nameOf('sites', row.siteId)}”的${channels[row.channel]}授权并结束其访问？`, '删除授权', { type: 'warning' })
   } catch {
     return
   }
@@ -638,12 +866,14 @@ async function revoke(row) {
 onMounted(() => {
   load()
   loadCustomerVPN()
-  customerVPNTimer = window.setInterval(() => {
+  refreshTimer = window.setInterval(() => {
     if (tab.value === 'tenants') loadCustomerVPN()
+    if (tab.value === 'grants') refreshPendingGrants()
   }, 5000)
 })
 watch(tab, (value) => {
   if (value === 'tenants') loadCustomerVPN()
+  if (value === 'sites') load()
 })
-onUnmounted(() => window.clearInterval(customerVPNTimer))
+onUnmounted(() => window.clearInterval(refreshTimer))
 </script>

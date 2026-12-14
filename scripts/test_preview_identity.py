@@ -16,9 +16,50 @@ class IdentityPreviewTests(unittest.TestCase):
         env = preview.site_control_environment({'siteControlAdminIds': [1], 'siteControlMachineTLS': tls})
         self.assertEqual(env['GVA_SITE_CONTROL_TLS_BIND'], tls['bind'])
         self.assertEqual(env['GVA_SITE_CONTROL_TLS_CLIENT_CA_FILE'], tls['clientCAFile'])
+        self.assertNotIn('GVA_SITE_CONTROL_TLS_CLIENT_CA_KEY_FILE', env)
+        tls['clientCAKeyFile'] = '/preview/site-ca.key'
+        env = preview.site_control_environment({'siteControlAdminIds': [1], 'siteControlMachineTLS': tls})
+        self.assertEqual(env['GVA_SITE_CONTROL_TLS_CLIENT_CA_KEY_FILE'], tls['clientCAKeyFile'])
         tls['bind'] = '0.0.0.0:30442'
         with self.assertRaisesRegex(RuntimeError, 'loopback'):
             preview.site_control_environment({'siteControlAdminIds': [1], 'siteControlMachineTLS': tls})
+
+    def test_site_automation_config_survives_refresh(self):
+        cfg = {'siteControlAdminIds': [1], 'siteControlAutomationConfig': '/preview/automation.json'}
+        self.assertEqual(preview.site_control_environment(cfg)['GVA_SITE_AUTOMATION_CONFIG'],
+                         '/preview/automation.json')
+        with self.assertRaisesRegex(RuntimeError, 'absolute'):
+            preview.site_control_environment({**cfg, 'siteControlAutomationConfig': 'relative.json'})
+
+    def test_unused_blank_identity_does_not_override_first_enable_defaults(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            before = {'enabled': False, 'issuer': '', 'auto-provision': False, 'default-authority-id': 0,
+                      'require-company-admission': False, 'encryption-key': ''}
+            self.assertEqual(identity.preserved_settings(Path(tmp), 'https://preview.test', before, 'https://auth.test'), ({}, {}))
+
+    def test_reconfiguration_preserves_portal_and_enrollment_on_same_origin_only(self):
+        origin = 'https://preview.test'
+        previous = {'origin': origin, 'username': 'previous', 'siteControlAdminIds': [1],
+                    'siteControlWechatConfig': '/private/mini.json',
+                    'siteControlVPNHub': {'controlDir': '/private/vpn'},
+                    'siteControlAutomationConfig': '/private/onboarding.json'}
+        prior_identity = {'issuer': 'https://auth.test', 'require-company-admission': True,
+                          'console-mfa-acr': 'custom', 'encryption-key': 'private-test-key',
+                          'client-secret': 'old-secret', 'development-http-host': 'old-host'}
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            preview.private_json(home / 'identity.json', previous)
+            settings, policy = identity.preserved_settings(home, origin, prior_identity, prior_identity['issuer'])
+            self.assertEqual(settings, {k: v for k, v in previous.items() if k.startswith('siteControl')})
+            self.assertEqual(policy, {'require-company-admission': True, 'console-mfa-acr': 'custom',
+                                      'encryption-key': 'private-test-key'})
+            with self.assertRaisesRegex(RuntimeError, 'origin'):
+                identity.preserved_settings(home, 'https://other.test', prior_identity, prior_identity['issuer'])
+            with self.assertRaisesRegex(RuntimeError, 'issuer'):
+                identity.preserved_settings(home, origin, prior_identity, 'https://other.test')
+            preview.private_json(home / 'identity.json', {**previous, 'siteControlWechatConfig': 'relative'})
+            with self.assertRaisesRegex(RuntimeError, 'absolute'):
+                identity.preserved_settings(home, origin, prior_identity, prior_identity['issuer'])
 
     def test_exact_callbacks_and_no_password_grant(self):
         definition = identity.client_config('preview-a', 'https://example.test/')
@@ -112,6 +153,16 @@ class IdentityPreviewTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             preview.site_control_environment({'siteControlAdminIds': [1], 'siteControlWechatConfig': 'wechat.json'})
 
+    def test_preview_shared_vpn_catalog_has_no_local_management(self):
+        profile = {'siteControlAdminIds': [1], 'siteControlVPNHub': {'profilesFile': '/test/vpn-servers.json'}}
+        self.assertEqual(preview.site_control_environment(profile), {
+            'GVA_SITE_CONTROL_ENABLED': 'true', 'GVA_SITE_CONTROL_ADMIN_USER_IDS': '1',
+            'GVA_SITE_CONTROL_VIEW_ROLE_IDS': '', 'GVA_SITE_VPN_SERVER_PROFILES': '/test/vpn-servers.json',
+        })
+        profile['siteControlVPNHub']['controlDir'] = '/test/manage'
+        with self.assertRaises(RuntimeError):
+            preview.site_control_environment(profile)
+
     def test_identity_check_replaces_disabled_password_login(self):
         with tempfile.TemporaryDirectory() as temporary:
             home = Path(temporary)
@@ -148,6 +199,33 @@ class IdentityPreviewTests(unittest.TestCase):
                 self.assertEqual(result['authentication'], 'keycloak')
                 self.assertEqual(result['credentialsFile'], '/shared/credentials.json')
                 self.assertEqual(result['loginOrigin'], 'https://preview.test')
+
+    def test_preview_acceptance_requires_configured_mini_program_route(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            home = Path(temporary)
+            wechat = home / 'wechat.json'
+            wechat.write_text(json.dumps({'enableSSO': True, 'localUserId': '941440ab-6fd3-4c3e-9530-665bd8134182'}))
+            (home / 'credentials.json').write_text('{}')
+            (home / 'identity.json').write_text(json.dumps({'siteControlAdminIds': [1],
+                'siteControlVPNHub': {'enrollmentFile': '/test/vpn.json'}, 'siteControlWechatConfig': str(wechat)}))
+            record = {'source': {'fingerprint': 'same'}, 'indexSha256': preview.hashlib.sha256(b'index').hexdigest()}
+            replies = {'/': (200, b'index'), '/api/health': (200, b'"ok"'),
+                '/api/init/checkdb': (200, b'{"code":0,"data":{"needInit":false}}'), '/api/user/getUserInfo': (401, b''),
+                '/api/site-control/overview': (401, b''), '/api/site-vpn/enroll': (200, b'{"code":7}'),
+                '/api/site-wechat/mini/auth-options': (404, b'404 page not found')}
+            with patch.object(preview, 'directory', return_value=home), \
+                 patch.object(preview, 'owns_process', return_value=True), \
+                 patch.object(preview, 'source_identity', return_value={'fingerprint': 'same'}), \
+                 patch.object(preview, 'request', side_effect=lambda record, path, *args: replies[path]), \
+                 patch.object(identity, 'check') as identity_check:
+                with self.assertRaisesRegex(RuntimeError, 'mini/auth-options.*HTTP 404'):
+                    preview.check(record, login=True)
+                replies['/api/site-wechat/mini/auth-options'] = (200, b'{"code":0,"data":{"sso":true,"localPassword":false}}')
+                with self.assertRaisesRegex(RuntimeError, 'configured mini program login methods'):
+                    preview.check(record, login=True)
+                replies['/api/site-wechat/mini/auth-options'] = (200, b'{"code":0,"data":{"sso":true,"localPassword":true}}')
+                preview.check(record, login=True)
+                identity_check.assert_called_once_with(record)
 
 
 if __name__ == '__main__':

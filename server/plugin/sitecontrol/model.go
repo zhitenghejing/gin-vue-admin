@@ -19,26 +19,33 @@ type Tenant struct {
 func (Tenant) TableName() string { return "site_control_tenants" }
 
 type Site struct {
-	ID                        string    `json:"id" gorm:"size:36;primaryKey"`
-	TenantID                  string    `json:"tenantId" gorm:"size:36;not null;uniqueIndex:site_control_primary_site"`
-	Name                      string    `json:"name" gorm:"size:255;not null"`
-	RemoteOrigin              string    `json:"remoteOrigin" gorm:"size:255;not null;uniqueIndex"`
-	Consent                   string    `json:"consent" gorm:"size:1024;not null"`
-	AgentFingerprint          string    `json:"agentFingerprint" gorm:"size:64;not null;uniqueIndex"`
-	MobileEnabled             bool      `json:"mobileEnabled" gorm:"not null;default:false"`
-	NotifyEnabled             bool      `json:"notifyEnabled" gorm:"not null;default:false"`
-	GatewayFingerprint        string    `json:"gatewayFingerprint" gorm:"size:64;not null;uniqueIndex"`
-	Version                   uint64    `json:"version" gorm:"not null"`
-	ReadyVersion              uint64    `json:"readyVersion" gorm:"not null"`
-	GroupIDs                  []int64   `json:"groupIds" gorm:"serializer:json;type:text"`
-	ApprovedGroupIDs          []int64   `json:"approvedGroupIds" gorm:"serializer:json;type:text"`
-	ReadyGrantIDs             []string  `json:"-" gorm:"serializer:json;type:text"`
-	FailedPersonIDs           []string  `json:"-" gorm:"serializer:json;type:text"`
-	Healthy                   bool      `json:"healthy" gorm:"not null"`
-	ObservedAt                time.Time `json:"observedAt"`
-	GatewayHealthy            bool      `json:"gatewayHealthy" gorm:"not null;default:false"`
-	GatewayObservedAt         time.Time `json:"gatewayObservedAt"`
-	EmployeeSessionRevocation bool      `json:"-" gorm:"not null;default:false"`
+	AutoConnect               bool       `json:"autoConnect" gorm:"-"`
+	LocalOrigin               string     `json:"localOrigin,omitempty" gorm:"-"`
+	VPNSiteID                 string     `json:"vpnSiteId,omitempty" gorm:"-"`
+	TunnelAddress             string     `json:"tunnelAddress,omitempty" gorm:"-"`
+	AccessExpiresAt           *time.Time `json:"accessExpiresAt,omitempty" gorm:"-"`
+	IngressCAExpiresAt        *time.Time `json:"ingressCaExpiresAt,omitempty" gorm:"-"`
+	ID                        string     `json:"id" gorm:"size:36;primaryKey"`
+	TenantID                  string     `json:"tenantId" gorm:"size:36;not null;uniqueIndex:site_control_primary_site"`
+	Name                      string     `json:"name" gorm:"size:255;not null"`
+	RemoteOrigin              string     `json:"remoteOrigin" gorm:"size:255;not null;uniqueIndex"`
+	Consent                   string     `json:"consent" gorm:"size:1024;not null"`
+	AgentFingerprint          string     `json:"agentFingerprint" gorm:"size:64;not null;uniqueIndex"`
+	MobileEnabled             bool       `json:"mobileEnabled" gorm:"not null;default:false"`
+	NotifyEnabled             bool       `json:"notifyEnabled" gorm:"not null;default:false"`
+	GatewayFingerprint        string     `json:"gatewayFingerprint" gorm:"size:64;not null;uniqueIndex"`
+	Version                   uint64     `json:"version" gorm:"not null"`
+	ReadyVersion              uint64     `json:"readyVersion" gorm:"not null"`
+	GroupIDs                  []int64    `json:"groupIds" gorm:"serializer:json;type:text"`
+	ApprovedGroupIDs          []int64    `json:"approvedGroupIds" gorm:"serializer:json;type:text"`
+	ReadyGrantIDs             []string   `json:"-" gorm:"serializer:json;type:text"`
+	FailedPersonIDs           []string   `json:"-" gorm:"serializer:json;type:text"`
+	Healthy                   bool       `json:"healthy" gorm:"not null"`
+	ObservedAt                time.Time  `json:"observedAt"`
+	GatewayHealthy            bool       `json:"gatewayHealthy" gorm:"not null;default:false"`
+	GatewayObservedAt         time.Time  `json:"gatewayObservedAt"`
+	EmployeeSessionRevocation bool       `json:"-" gorm:"not null;default:false"`
+	OIDCReady                 bool       `json:"oidcReady" gorm:"-"`
 }
 
 func (Site) TableName() string { return "site_control_sites" }

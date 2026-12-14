@@ -16,6 +16,7 @@ import sys
 import threading
 import time
 from urllib.parse import urlsplit
+import urllib.error
 import urllib.request
 import uuid
 
@@ -36,10 +37,63 @@ def active(unit):
     return subprocess.run(['systemctl', '--user', 'is-active', '--quiet', unit]).returncode == 0
 
 
-def stop(home):
+def ensure_identity_relay(home):
+    """Optional per-preview egress for intermittent TLS failures on the dev host."""
+    settings = config(home) or {}
+    if settings.get('identityRelay') is not True:
+        return
+    import preview_identity
+    profile = json.loads((home / 'identity.json').read_text())
+    issuer = urlsplit(preview_identity.read_config(home / 'config.yaml')['identity']['issuer'])
+    proxy = settings.get('httpsProxy') or ''
+    address = re.fullmatch(r'http://127\.0\.0\.1:([1-9][0-9]{3,4})', proxy)
+    hostname = settings.get('hostname') or ''
+    if (not address or not 1024 <= int(address[1]) <= 65535 or int(address[1]) == settings.get('port')
+            or profile.get('httpsProxy') != proxy or profile.get('origin') != 'https://' + hostname
+            or issuer.scheme != 'https' or issuer.netloc != issuer.hostname or not issuer.hostname
+            or any(not re.fullmatch(r'(?:[a-z0-9][a-z0-9-]*\.)+[a-z][a-z0-9-]*', h)
+                   for h in (issuer.hostname, hostname))):
+        raise RuntimeError('expected an owned loopback relay and two explicit HTTPS hostnames')
+    port = int(address[1])
+    folder = home / 'network/identity-egress'
+    folder.mkdir(exist_ok=True, parents=True, mode=0o700)
+    path = folder / 'egress.json'
+    expected = {'port': port, 'retryHello': True, 'hosts': sorted({hostname, issuer.hostname})}
+    unit = units(home)[0] + '-egress'
+    if active(unit):
+        if not path.is_file() or json.loads(path.read_text()) != expected:
+            raise RuntimeError('stop this preview before changing the active identity relay')
+    else:
+        # Do not treat an unrelated listener as a successful readiness probe.
+        try:
+            with socket.socket() as check:
+                check.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                check.bind(('127.0.0.1', port))
+                check.listen()
+        except OSError as error:
+            raise RuntimeError('identity relay port is already in use') from error
+        preview.private_json(path, expected)
+        subprocess.run(['systemd-run', '--user', '--collect', '--property=Restart=on-failure', '--property=RestartSec=2',
+                        '--unit=' + unit, sys.executable, '-B', str(preview.ROOT / 'scripts/preview_egress.py'),
+                        'serve', '--home', str(folder)], check=True, stdout=sys.stderr)
+    deadline = time.monotonic() + 5
+    while True:
+        try:
+            with socket.create_connection(('127.0.0.1', port), timeout=1):
+                return
+        except OSError:
+            if time.monotonic() >= deadline:
+                raise RuntimeError('identity relay did not start')
+            time.sleep(0.1)
+
+
+def stop(home, *, keep_relay=False):
     if not config(home):
         return
-    for unit in reversed(units(home)):
+    owned = list(reversed(units(home)))
+    if not keep_relay and (home / 'network/identity-egress/egress.json').is_file():
+        owned.append(units(home)[0] + '-egress')
+    for unit in owned:
         result = subprocess.run(['systemctl', '--user', 'show', unit, '-p', 'LoadState', '--value'], capture_output=True, text=True)
         if result.stdout.strip() not in ('', 'not-found'):
             subprocess.run(['systemctl', '--user', 'stop', unit], check=True, stdout=subprocess.DEVNULL)
@@ -56,13 +110,76 @@ def public_url(home):
     return urls[-1] if urls else None
 
 
+def automatic_gateway(home, settings):
+    identity = home / 'identity.json'
+    profile = json.loads(identity.read_text()) if identity.exists() else {}
+    location = profile.get('siteControlAutomationConfig')
+    if not location:
+        return None
+    path = Path(location)
+    if not path.is_absolute() or not path.is_file() or path.stat().st_mode & 0o077:
+        raise RuntimeError('site automation requires a private configuration file')
+    cfg = json.loads(path.read_text())
+    domain = cfg.get('publicDomain', '')
+    listen = cfg.get('gatewayListen', '')
+    match = re.fullmatch(r'127\.0\.0\.1:([1-9][0-9]{3,4})', listen)
+    machine = profile.get('siteControlMachineTLS', {}).get('bind')
+    labels = domain.split('.')
+    if (not match or not 1024 <= int(match[1]) <= 65535 or listen == machine
+            or int(match[1]) == settings.get('port') or len(labels) < 2 or len(domain) > 216
+            or labels[-1].isdigit()
+            or any(not re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', label) for label in labels)):
+        raise RuntimeError('invalid automatic gateway domain or loopback address')
+    return cfg
+
+
+def check_automatic_gateway(home):
+    settings = config(home) or {}
+    cfg = automatic_gateway(home, settings)
+    if not cfg:
+        return
+    # A probe for an unallocated hostname must never fall back to the console.
+    req = urllib.request.Request('http://' + cfg['gatewayListen'] + '/',
+                                 headers={'Host': 'unregistered.' + cfg['publicDomain']})
+    try:
+        response = preview.HTTP.open(req, timeout=5)
+    except urllib.error.HTTPError as error:
+        response = error
+    with response:
+        if response.status != 404 or response.headers.get('Cache-Control') != 'no-store':
+            raise RuntimeError('automatic gateway did not reject unregistered site')
+    if cfg.get('vpnSocket'):
+        run = Path(cfg['vpnSocket']).parent
+        for name in ('vpn.sock', 'control.sock', 'issuer.sock'):
+            socket_path = run / name
+            if socket_path.is_symlink() or not socket_path.is_socket() or socket_path.stat().st_mode & 0o077:
+                raise RuntimeError('automatic gateway needs private VPN bridge sockets')
+        # Only vpn.sock belongs to the independent sidecar. The other
+        # listeners are created by GVA before the gateway starts serving.
+        # Empty connections to control.sock would produce TLS error logs.
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(2)
+            client.connect(str(run / 'vpn.sock'))
+
+
+def tunnel_ingress(home, settings):
+    routes = [{'hostname': settings['hostname'], 'service': f'http://127.0.0.1:{settings["port"]}'}]
+    gateway = automatic_gateway(home, settings)
+    if gateway:
+        # Only traffic already routed to this named tunnel is affected. The
+        # gateway requires a paired exact Host and returns 404 for every other one.
+        routes.append({'hostname': '*.' + gateway['publicDomain'], 'service': 'http://' + gateway['gatewayListen']})
+    return routes + [{'service': 'http_status:404'}]
+
+
 def start(home, root, refresh=False):
     settings = config(home)
     if not settings:
         return
+    check_automatic_gateway(home)
     gateway, tunnel = units(home)
     if refresh:
-        stop(home)
+        stop(home, keep_relay=True)
     common = ['systemd-run', '--user', '--collect', '--property=Restart=on-failure', '--property=RestartSec=2']
     if not active(gateway):
         subprocess.run(common + ['--unit=' + gateway, sys.executable, '-B', str(root / 'scripts/preview_network.py'),
@@ -91,8 +208,7 @@ def start(home, root, refresh=False):
             preview.private_json(tunnel_config, {
                 'tunnel': settings['tunnelId'],
                 'credentials-file': str(home / 'network/credentials.json'),
-                'ingress': [{'hostname': settings['hostname'], 'service': f'http://127.0.0.1:{settings["port"]}'},
-                            {'service': 'http_status:404'}],
+                'ingress': tunnel_ingress(home, settings),
             })
             command = [cloudflared, 'tunnel', '--config', str(tunnel_config), '--no-autoupdate',
                        '--protocol', 'http2', '--logfile', str(home / 'network/tunnel.log'), 'run', settings['tunnelId']]

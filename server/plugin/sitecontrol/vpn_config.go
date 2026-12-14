@@ -37,6 +37,7 @@ type vpnFileConfig struct {
 	Sites           map[string]string `json:"sites"`
 	ManagedSubnet   string            `json:"managedSubnet"`
 	ManagedCCDDir   string            `json:"managedCCDDir"`
+	ManagedPool     string            `json:"managedPool"`
 }
 
 type vpnConfig struct {
@@ -114,7 +115,7 @@ func loadVPNConfig(path string) (*vpnConfig, error) {
 	}
 
 	result := &vpnConfig{vpnFileConfig: input, ca: ca, signer: signer, caPEM: string(caPEM)}
-	if input.ManagedSubnet != "" || input.ManagedCCDDir != "" {
+	if input.ManagedSubnet != "" || input.ManagedCCDDir != "" || input.ManagedPool != "" {
 		prefix, err := netip.ParsePrefix(input.ManagedSubnet)
 		if err != nil || !prefix.Addr().Is4() || !prefix.Addr().IsPrivate() || prefix != prefix.Masked() ||
 			prefix.Bits() < 16 || prefix.Bits() > 29 || !filepath.IsAbs(input.ManagedCCDDir) {
@@ -125,6 +126,15 @@ func loadVPNConfig(path string) (*vpnConfig, error) {
 			return nil, errors.New("managed VPN CCD directory must exist")
 		}
 		managed := &vpnManagedCCD{dir: input.ManagedCCDDir, subnet: prefix}
+		if input.ManagedPool != "" {
+			pool, err := netip.ParsePrefix(input.ManagedPool)
+			if err != nil || pool != pool.Masked() || pool.Bits() < prefix.Bits() || !prefix.Contains(pool.Addr()) ||
+				(pool.Bits() == 32 && !managed.usable(pool.Addr())) ||
+				(pool.Bits() == 31 && pool.Addr() == prefix.Addr()) {
+				return nil, errors.New("managed VPN pool must be within the VPN subnet and contain usable addresses")
+			}
+			managed.pool = pool
+		}
 		for ip := range addresses {
 			if !managed.usable(ip) {
 				return nil, errors.New("static VPN site address is outside the managed address range")

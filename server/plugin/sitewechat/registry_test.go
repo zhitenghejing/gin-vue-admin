@@ -210,6 +210,8 @@ func TestMiniAccountLoginBindAndWeChatSignIn(t *testing.T) {
 	router.POST("/unlink", e.miniUnlink)
 	router.POST("/logout", e.miniLogout)
 	router.POST("/start", e.miniSSOStart)
+	router.POST("/resume", e.miniSSOResume)
+	router.POST("/bind/resume", e.confirmMiniResume)
 	router.POST("/exchange", e.miniSSOExchange)
 	router.GET("/sites", e.miniSites)
 	router.GET("/sites/:site/:resource", e.miniList)
@@ -261,6 +263,41 @@ func TestMiniAccountLoginBindAndWeChatSignIn(t *testing.T) {
 	wxCode := `{"code":"a"}`
 	anon := readSession(call("POST", "/login", "", wxCode), false, false)
 	require.Empty(t, anon.Token)
+	recovery := start()
+	resume := func(proof string) *httptest.ResponseRecorder {
+		return call("POST", "/resume", "", fmt.Sprintf(`{"ticket":%q,"proof":%q}`, recovery.Ticket, proof))
+	}
+	require.NotContains(t, resume("").Body.String(), "proof")
+	browserCode := prove(recovery, subject)
+	var status struct {
+		Data struct {
+			Proof string
+		}
+	}
+	require.NoError(t, json.Unmarshal(resume("").Body.Bytes(), &status))
+	proof := status.Data.Proof
+	require.Len(t, proof, 43)
+	require.NotEqual(t, browserCode, proof)
+	require.Equal(t, 403, exchange(recovery.Ticket, proof).Code)
+	confirm := func(cookie, origin string) int {
+		req := httptest.NewRequest("POST", "/bind/resume", strings.NewReader(fmt.Sprintf(`{"proof":%q}`, proof)))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", origin)
+		req.AddCookie(&http.Cookie{Name: resumeCookie, Value: cookie})
+		res := httptest.NewRecorder()
+		router.ServeHTTP(res, req)
+		return res.Code
+	}
+	require.Equal(t, 403, confirm(browserCode, "https://other.example"))
+	require.Equal(t, 403, confirm(strings.Repeat("x", 43), "https://control.example"))
+	require.Contains(t, resume(proof).Body.String(), `"confirmed":false`)
+	require.Equal(t, 204, confirm(browserCode, "https://control.example"))
+	require.Contains(t, resume(proof).Body.String(), `"confirmed":true`)
+	require.Equal(t, 403, exchange(start().Ticket, proof).Code)
+	recovered := readSession(exchange(recovery.Ticket, proof), true, false)
+	require.Equal(t, 403, exchange(recovery.Ticket, browserCode).Code)
+	require.Equal(t, 403, resume(proof).Code)
+	require.Equal(t, 200, call("POST", "/logout", recovered.Token, "").Code)
 	require.Equal(t, 401, call("POST", "/link", "", wxCode).Code)
 	first, second := start(), start()
 	receipt := prove(first, subject)

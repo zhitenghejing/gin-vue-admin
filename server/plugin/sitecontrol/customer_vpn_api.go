@@ -17,7 +17,7 @@ func (a API) customerVPN(c *gin.Context) {
 		writeResult(c, nil, err)
 		return
 	}
-	bindings, err := a.service.customerVPN(c.Request.Context(), a.vpn, a.hub)
+	bindings, err := a.service.customerVPN(c.Request.Context(), a.vpn, a.enrollmentHub())
 	writeResult(c, bindings, err)
 }
 
@@ -39,5 +39,5 @@ func (a API) deleteCustomer(c *gin.Context) {
 		writeResult(c, nil, err)
 		return
 	}
-	writeResult(c, nil, a.service.deleteCustomer(c.Request.Context(), a.vpn, a.hub, actor.ID, input.ID))
+	writeResult(c, nil, a.service.deleteCustomer(c.Request.Context(), a.vpn, a.enrollmentHub(), actor.ID, input.ID))
 }

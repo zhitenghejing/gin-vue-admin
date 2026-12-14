@@ -71,7 +71,7 @@ realm = {
          'credentials': [{'type': 'password', 'value': credentials['admin_password'], 'temporary': False}]},
         {'username': 'service-account-gva-directory', 'enabled': True,
          'serviceAccountClientId': 'gva-directory',
-         'clientRoles': {'realm-management': ['query-users', 'view-users', 'manage-users']}},
+         'clientRoles': {'realm-management': ['query-users', 'view-users', 'manage-users', 'create-client']}},
     ],
 }
 path = local / 'import' / 'gva-local-realm.json'

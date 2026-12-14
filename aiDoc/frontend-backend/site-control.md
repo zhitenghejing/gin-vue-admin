@@ -4,14 +4,44 @@
 
 每个客户登记一个主站点。客户员工批准名册与夜莺旧账号关联只同步至该主站点。
 
+## 自动接入客户站点
+
+中控管理员在「客户与站点 → 客户站点 → 新增站点」选择客户，填写站点名称、院内夜莺地址和院方实际确认的范围。开通自动接入的环境默认选中该方式。允许像 `http://192.168.0.30:17000` 这样的院内 HTTP(S) 私网 IPv4 地址。此字段用于标识站点和生成手动 OIDC 的院内回调。网关访问始终使用 VPN 隧道内的 mTLS 服务，外部浏览器入口由中控生成。
+
+| 操作 | 契约及结果 |
+| --- | --- |
+| 查询配置 | `GET /site-control/overview` 返回 `autoConnect`。管理员可用 `onboardingGuide` 下载 7 天内有效的通用接入说明。说明无客户数据，内容更新后旧链接失效。 |
+| 登记站点 | `POST /site-control/site` 使用 `autoConnect=true`、`localOrigin`、`tenantId`、`name`、`consent`，不提交远程地址或证书指纹。中控复用客户的 VPN 登记，尚未登记时从受管地址池分配。 |
+| 网关注册 | 建站只注册中控网关客户端，回调为站点 HTTPS 域名的 `/access/callback`。可用 `POST /site-control/site/oidc` 重试。自动站点的 `oidcReady` 仅代表网关注册结果。 |
+| 夜莺登录 | 管理员在「客户站点 → SSO 配置」调用 `POST /site-control/site/oidc/native`（`siteId` 和 `localOrigin`），将完整 TOML 手动粘贴到夜莺「单点登录管理 → OIDC」。该专用客户端精确注册院内 `/callback` 及远程 `/site/v17/callback`。旧版单回调配置需重新生成并保存。 |
+| 颁发接入码 | `POST /site-control/vpn/code` body 的 `siteId` 必须为站点的 `vpnSiteId`。签发与夜莺登录配置、网关注册相互独立。自动站点使用 `随机值.v2.Base64URL(中控HTTPS地址)`，从中控登录回调提取可信源，完整码仅保存摘要，10 分钟有效。新码使前一枚未用码失效。纯 VPN 保留原格式。 |
+| 配对与续签 | `POST /site-vpn/enroll` 接收一次性 `code` 和三份独立的 `csrPem`、`agentCsrPem`、`ingressCsrPem`。续签改用 `POST /site-vpn/renew` 及 `renewalToken`。响应顶层 `siteId` 是 VPN 标识，`siteAccess.siteId` 是业务站点标识。旧 VPN 专用续期令牌不能领取新增业务凭据。已有 VPN 的客户在原机粘贴新站点码即可升级。桥接模式的 `siteAccess` 同时下发 `vpnSubnet`、`controlTarget` 和 `issuerTarget`，均由中控受管网络配置生成。直连模式省略这三项。身份来源用于匹配授权，身份服务转发地址仅用于网络连接。接入和续签均不下发 OIDC 客户端 ID 或密钥。 |
+| 核对连接 | `GET /site-control/vpn/status?siteId=<vpnSiteId>` 显示 VPN、同步、网关、到期时间、根指纹与可选的固定目标。内网 VPN 地址需要院端具备相应路由。签发成功、名册已同步、网关探测通过以及医院电脑可登录需要分别核验。 |
+
+- 签发绑定三份公钥。同机正常续签保留业务授权、网关登录状态和本站信任根。更换密钥后用新码配对或解除 VPN 绑定，原机器身份和站点授权随之撤销。遗失设备需要同时按 VPN CA 流程吊销旧 VPN 证书并断开旧连接。
+- 证书和登录密钥不能出现在概览、前端日志、审计或文档下载中。夜莺私钥在院端生成，中控网关私钥与本站签发材料加密保存在中控。后台需备份身份加密密钥和受管配置。
+- 院内无互联网的电脑可使用本站 HTTPS 域名和受限统一登录转发。仅在院内 DNS 将这两个域名指向连接服务的 LAN 地址，核对根证书 SHA-256 后在组织受管设备上安装。院外访问需把站点域名的公网解析指向公司侧 HTTPS 网关。[部署步骤](../../deploy/site-vpn/README.md#自动接入与独立网络空间)
+- 使用临时测试库执行 `cd server && GVA_TEST_N9E_DIR=/absolute/nightingale go test ./plugin/sitecontrol -run TestAutomaticNightingale -count=1`。该测试使用隔离的签名身份服务、临时连接服务与夜莺测试入口，验证双向 TLS、两次 OIDC 回调、授权撤销和续期。未提供夜莺工作树时测试跳过。
+
 ## 开通顺序
 
 1. 为运行环境设置 致慧 的 Keycloak Client、回调及管理服务账号。在 Keycloak 的浏览器流程中配置实际 MFA，给应用启用与该流程对应的 ACR。站点中控使用 `identity.require-company-admission: true`、`identity.console-mfa-acr` 和 `GVA_SITE_CONTROL_ENABLED=true`。
 2. 迁移身份表后，用 `go run ./cmd/identity -config <private.yaml> -user-id <id> -console-admit` 准入首个已绑定的公司管理员。设置 `GVA_SITE_CONTROL_ADMIN_USER_IDS` 指定中控管理员。具备用户管理权限的中控管理员可在「新增用户」同时开通准入，也可在「用户管理」开通或撤销已有绑定账号的准入。启用且获准入的公司账号可用于工程师派工。管理命令的 `-console-deny` 也可撤销准入。
 3. 配置额外的机器 mTLS 入口。环境变量为 `GVA_SITE_CONTROL_TLS_BIND`、`GVA_SITE_CONTROL_TLS_CERT_FILE`、`GVA_SITE_CONTROL_TLS_KEY_FILE` 和 `GVA_SITE_CONTROL_TLS_CLIENT_CA_FILE`。客户端 TLS 证书按站点登记 SHA-256 指纹。机器入口只允许指定同步或远程网关接口。管理员使用普通 致慧 Web 入口。
-4. 在「客户与站点」建档，填写固定远程 HTTPS origin、院方线下约定，登记站点同步、远程网关证书指纹。夜莺同步业务组后，可选院方允许的范围。空选项表示开通时允许全部当前同步的业务组。续期保留原批准范围，勾选范围更新后才加入已获批准的新组。授权历史逐版本保存时间、范围、操作人和院方约定。
+4. 自动接入按上节操作。使用「手动配置」时，在「客户与站点 → 客户站点」登记固定远程 HTTPS 地址、院方约定、站点同步及网关证书指纹。保存时为夜莺和 VPN Web 网关注册各自的 Keycloak Client。通过站点行下载 OIDC 配置包，将 `site-oidc.toml` 中的字段合入夜莺现有 `[Center.SiteAccess]`，安装配置指向的私有 `site-oidc.secret`，并将 `gateway-oidc.json` 的字段合入该站点网关配置。证书、签名密钥和 VPN 地址沿用站点的接入配置。若注册暂不可用，可从站点行重试。夜莺同步业务组后，可选院方允许的业务组。续期默认保留原范围。授权历史记录时间、范围、操作人和院方约定。
 5. 在「工程师派工」选客户并一次选择多名现有公司人员。派工可在建站前或建站后进行。站点就绪后另开通有有效期的 Web 授权。从客户派工名单移除人员时会结束该关系并撤销其在该客户的各渠道授权。
 6. 核对夜莺同步并确认所需权限。工程师从「我的客户」进入站点。网关和夜莺的回调分别为 `/access/callback`、`/site/v17/callback`，均注册在同一站点 HTTPS 入口，分别使用独立 Client。网关和夜莺分别认证同一 Keycloak 人员。
+7. 在「站点访问授权」可选指定人员或客户全员。批量授权针对操作时已启用且符合该渠道条件的员工，已有有效授权跳过。编辑更新授权版本，删除立即撤销访问并保存历史。客户通过「客户站点」里的「客户访问入口」完成 Keycloak 多因素登录，再经 VPN Web 网关打开获授权的夜莺。夜莺继续按当地角色和业务组权限复核。
+
+客户访问入口读取 `GVA_SITE_CUSTOMER_OIDC_CONFIG` 指向的私有 JSON，包含 `clientId`、`clientSecret`、`requiredACR`。在同一 Realm 为这个独立 Client 注册 `/api/site-control/customer/callback`，绑定核验等级 2 的浏览器流程，并将 `acr` 和 `basic` 纳入默认客户端范围。设置 `browserFlowId` 可使新建的站点网关复用同一 MFA 流程。站点注册使用 Keycloak 服务账号的 `create-client` 权限。用于预览时，可在已有身份配置上执行 `scripts/preview_identity.py --site-control-oidc --customer-mfa-flow <流程名称>`。
+
+## 签发站点客户端证书
+
+在中控机器入口使用单张客户端 CA 证书时，可将 `GVA_SITE_CONTROL_TLS_CLIENT_CA_KEY_FILE` 指向与 `GVA_SITE_CONTROL_TLS_CLIENT_CA_FILE` 匹配的 CA 签名私钥，使用绝对路径，私钥权限为 0600 或 0400。预览环境在私有 `identity.json` 的 `siteControlMachineTLS` 中配置 `clientCAKeyFile`，刷新预览后生效。未启用在线签发时仍可手动登记外部证书指纹。切勿将 CA 私钥放进站点包、上传目录或仓库。
+
+1. 中控管理员打开「客户与站点 → 客户站点 → 签发证书」，选择客户并确认。也可以在新增或编辑站点时选择客户后签发。每次调用 `POST /site-control/site/certificates` 会生成一对新证书，期限为 365 天，最晚到客户端 CA 到期日。签发不会自动替换现有绑定。
+2. 在当前弹窗下载 AES-256 加密 ZIP 并安全保存随机密码。服务器仅记录签发批次、客户、指纹、到期时间和操作审计。关闭弹窗后无法找回私钥或密码。使用支持 AES 的解压工具，将 `agent.crt` 和 `agent.key` 安装到夜莺同步服务，将 `gateway.crt` 和 `gateway.key` 安装到访问中控的远程网关。各自的私钥仅允许对应服务读取。包内另附签发 CA 公钥证书 `ca.crt` 和 `fingerprints.json`。这些证书与 OpenVPN、网关访问夜莺所用凭据分开管理。
+3. 点击「填入站点指纹」，核对客户与 SHA-256 指纹，填写站点信息后保存。已签发的两张证书必须来自同一客户、同一批次并符合相应用途。更换已绑定指纹并保存会使原证书失效并撤销本站现有访问授权，需协调切换时间并重新授权。
 
 ## 客户员工开户
 
@@ -29,14 +59,16 @@
 
 ## 交付 OpenVPN 站点连接服务
 
+以下步骤适用于纯 VPN 和旧版手动配置。新建业务站点请走上方「自动接入客户站点」流程，在夜莺只粘贴一次站点码。
+
 公司接入主机独立运行 OpenVPN 服务端，详见[服务端部署](../../deploy/site-vpn/README.md)。夜莺的 Compose 安装可同时部署独立的站点连接服务。VPN、站点同步 mTLS 和工程师登录分别使用各自的凭据。
 
 1. 在公司侧登记站点，按站点 UUID 分配固定隧道地址，准备现有网关至夜莺的 mTLS 配置。通过 `GVA_SITE_VPN_CONFIG` 启用签发服务。按现有流程登记站点同步及远程网关证书。
-2. 授权管理员打开「客户与站点 → VPN 配置」，生成 10 分钟有效的单次接入码，交给本站部署人员。新码包含关联客户名称。重新生成会使先前未使用的码失效。
+2. 授权管理员打开「客户与站点 → VPN 配置」，生成 10 分钟有效的单次接入码，交给本站部署人员。纯 VPN 码保留关联客户名称。重新生成会使先前未使用的码失效。
 3. 客户安装独立连接服务，输入完整接入码。连接服务在本机生成私钥，通过 HTTPS 申请本站 VPN 证书、读取 GVA 确认的客户名称，再主动拨号。已部署站点保持证书和配置状态卷，并在证书到期前续期。
 4. 检查 VPN、网关至夜莺的 mTLS 探测和站点同步，再启用工程师远程访问。演练连接服务重启、故障恢复及站点撤权，确认院内入口可单独运行。
 
-接入码只用于本站 VPN 配对。更换站点连接主机时，旧 VPN 证书按公司接入主机的 CRL 流程吊销。按现有站点授权管理操作工程师的 Web 权限。
+纯 VPN 码只用于本站 VPN 配对。更换站点连接主机时，旧 VPN 证书按公司接入主机的 CRL 流程吊销。按现有站点授权管理操作工程师的 Web 权限。
 
 ## 开通微信端
 
@@ -44,7 +76,7 @@
 2. 设置 `GVA_SITE_WECHAT_CONFIG` 指向私有 JSON。字段为 `miniAppId`、`miniSecret`、`origin`、`issuer`、`clientId`、`clientSecret`、`requiredACR` 和 `sitesFile`。给独立 Keycloak Client 注册 `{origin}/api/site-wechat/bind/callback`。设置 `GVA_SITE_WECHAT_OFFICIAL_APP_IDS` 为允许独立绑定的服务号 AppID 列表，用逗号分隔。
 3. 在 `sitesFile` 的数组中逐个登记 `siteId`、夜莺 VPN HTTPS `origin` 和 `rootCAFile`。小程序使用 `certificateFile`、`keyFile`、`mobileKeyFile`，通知使用 `notifyCertificateFile`、`notifyTLSKeyFile`、`notifyKeyFile`。两个渠道的客户端证书和签名密钥各自独立，对应夜莺机器入口的证书指纹和签名密钥。公众号进程通过 `GVA_SITE_CHANNEL_CONFIG` 指向这份站点配置。
 4. 设置 `GVA_SITE_OFFICIAL_CONFIG` 指向私有 JSON 数组。每个条目含 `appId`、`label`、`secretFile`、HTTPS `origin`、`miniAppId`、`templates`。模板条目含 `id`、`summaryField` 和可选的 `includeRuleName`。把 `{origin}/api/site-official/start?appId=<appId>` 配到公众号菜单。部署前用实际服务号和获批模板验证 OAuth、关注查询、授权接收、投递和小程序路径。
-5. 在 致慧「微信渠道」按客户打开小程序或通知开关，为用户另开对应的渠道许可，再核对绑定和投递记录。夜莺继续按本地规则选择候选接收人。公众号重新核对关注、绑定、接收许可、模板、有效期及当前夜莺告警权限，再通过小程序携带不透明引用打开详情。
+5. 在致慧「客户与站点 → 客户」的客户行打开「微信配置」，设置小程序、公众号和模板。在「站点访问授权」为用户开通对应渠道许可，在「微信渠道」核对绑定与投递记录。夜莺继续按本地规则选择候选接收人。公众号重新核对关注、绑定、接收许可、模板、有效期及当前夜莺告警权限，再通过小程序携带不透明引用打开详情。
 
 站点可启用[基于 OpenVPN 的告警上报](../../deploy/site-vpn/README.md#通过-vpn-接收站点业务告警)。夜莺经隧道向公司 GVA 提交告警、规则和获准候选人 ID。公司侧继续按当前权限向夜莺复核，通过后由已有公众号队列投递。隧道中断期间，夜莺在告警有效期内重试。
 
@@ -58,6 +90,7 @@ GVA 启动时读取 `GVA_SITE_WECHAT_CONFIG` 指向的私有 JSON，并在 Web �
 | `POST /api/site-wechat/mini/password/login` | 本地入口启用时，提交 `{username, password}`，返回 `method: local` 的小程序会话。 |
 | `POST /api/site-wechat/mini/sso/start` | 无请求体。返回 `data.ticket`、`data.challenge`、`data.loginUrl` 和 `data.expiresAt`。小程序在发起登录的页面内存保留 `ticket`。 |
 | `GET /api/site-wechat/bind?channel=mobile&login_challenge=<challenge>` | 小程序在 `web-view` 打开 `loginUrl`。Keycloak 完成认证后回到 GVA，回调页通过微信网页桥自动传递一次性凭据并返回小程序。 |
+| `POST /api/site-wechat/mini/sso/resume` | 网页桥未完成返回时，小程序用 `ticket` 查询进度。网页验证完成后得到 `proof`，原网页在 `/bind/resume` 使用回调 Cookie 确认。小程序再提交 `ticket` 和 `proof`，收到 `confirmed: true` 后可用该 `proof` 作为一次性凭据。 |
 | `POST /api/site-wechat/mini/sso/exchange` | 传 `{ticket, code}`，其中 `code` 来自网页自动传回的 `receipt`。得到 `token`、`authenticated`、`wechatBound`、`username`、`method` 和 `expiresAt`。 |
 | `POST /api/site-wechat/mini/login` | 传 `{code}`，其中 `code` 由 `wx.login()` 生成。已绑定时返回小程序会话。首次使用返回 `authenticated: false`，由客户端引导用户做账号密码登录。 |
 | `POST /api/site-wechat/mini/link` | 在账号认证后五分钟内携带该会话的 Bearer 令牌，传新的 `wx.login()` 凭据 `{code}`。成功返回 `wechatBound: true`。任一方已绑定另一账户时返回 HTTP 409。 |
@@ -70,9 +103,13 @@ GVA 启动时读取 `GVA_SITE_WECHAT_CONFIG` 指向的私有 JSON，并在 Web �
 
 登录请求与网页自动交回的凭据各有五分钟有效期。凭据仅可换取一次会话，且必须匹配发起请求的 `ticket` 和配置中的 `miniAppId`。GVA 以 Keycloak 的 `issuer + subject` 识别账号，以 `AppID + OpenID` 识别微信。每个小程序中，一个账号同时可绑定一个微信。换绑前通过账号密码登录解绑原微信。
 
+登录成功页会等待微信桥接就绪，先发送一次性凭据，再返回小程序。SDK 加载延迟时可通过微信原生桥接交回结果。连接或返回超时时，页面提示重试并保留「返回小程序」按钮。
+
 小程序会话有效期为 30 分钟。SSO 账号及其微信会话每次请求检查 Keycloak 账号状态。已注册的账号可以登录和绑定，未获站点许可的账号收到空站点列表。站点及资源查询继续逐次复核移动渠道许可和夜莺业务组权限。已绑定的小程序身份在启动时迁移至 SSO 用户维度。Keycloak Client 的回调为 `{origin}/api/site-wechat/bind/callback`。
 
 预览可在私有 JSON 中设置 `localUserId`，填写已启用的 GVA 系统用户 UUID。账号和密码属于 GVA 的 `sys_users`。小程序的原生表单通过 HTTPS 提交账号密码，由 GVA 核验并签发同一种小程序会话。可同时用 `enableSSO: true` 保留小程序的 SSO 入口。微信绑定使用同一个 GVA 用户 UUID，更换 GVA 本地密码会使该用户的既有小程序会话失效。网页管理后台继续按自己的身份配置登录。
+
+预览把 `siteControlWechatConfig` 保存到实例私有 `identity.json`。`make preview-refresh` 保留相同的实例配置和数据库，并核对小程序登录路由及启用的登录方式。首次创建新实例时，为该域名单独配置 Keycloak 回调、允许的 AppID、登录方式和站点清单。站点清单可先为空，账号仍可登录。
 
 管理员在「客户与站点 → 客户人员」或「站点访问授权」可点击「关联 GVA 用户」，选择所属客户并填写已核验的夜莺用户名。客户人员名册同步至对应站点后，可为该人员开通小程序渠道许可。停用该业务人员会撤销已有站点授权。
 
@@ -123,6 +160,8 @@ dev3 使用已有的 OpenVPN 固定地址 `10.253.217.11`。公司侧 TCP 转发
 
 `GET /site-control/vpn/hub` 返回启用状态、当前配置及在线会话。保存配置时通过 `POST /site-control/vpn/hub` 提交配置版本及三个整数设置，并发修改需要重新读取。每条在线记录包括证书名、地址、连接时间、收发字节数和不透明会话标识。`POST /site-control/vpn/hub/disconnect` 按该标识断开当前会话，证书继续有效。保存和断开操作记入访问审计。
 
+新环境可以在「VPN 配置 → OpenVPN 服务端连接」选择部署时登记的共享服务端并查看在线客户端。`GET /site-control/vpn/hub` 在共享连接模式下另外返回 `connection`，其中 `profiles` 为可选服务端，`selectedId` 为已保存的服务端，`unavailable` 表示该服务端暂时不可读。`POST /site-control/vpn/hub/server` 接受 `{profileId, previousId}`，验证服务端后保存到本环境数据库并记入访问审计。测试失败时保留原选择。共享选项配置了本站签发文件和专属地址段后，`enrollment.managedPool` 表示本环境可分配的 CIDR。管理员可以在同一页面为本环境的客户生成接入码。服务端运行参数仍由原管理实例维护。环境配置见[接入既有服务端](../../deploy/site-vpn/README.md#将新环境接入既有服务端)。
+
 「客户」页显示自动生成的客户 UID、VPN 关联、在线状态和固定隧道地址。原远程站点设置从客户行进入。用 `GET /site-control/vpn/customers` 获取客户 VPN 实时状态。删除客户时 `POST /site-control/tenant/delete` 会重新检查在线会话；已离线或未配置 VPN 的客户可删除，相关离线 VPN、人员、派工及访问授权随客户移除。
 
-在「VPN 配置」选择尚未配置 VPN 的客户，保留固定网段并编辑主机位。配置通过 `POST /site-control/vpn/hub/sites` 登记，关联客户 UID，保存后签发接入码并写入 OpenVPN CCD。历史上未关联客户的配置在 VPN 清单中标识。管理页按证书站点 ID 和固定隧道地址匹配实时会话，定期更新状态、来源地址和连接时间。接入码只可使用一次，有效期为十分钟。 VPN 站点表及筛选下拉同时包含 VPN 专用站点和已分配隧道地址的业务站点。从 VPN 专用站点行删除时，`POST /site-control/vpn/hub/sites/delete` 移除 CCD 和登记记录、断开当前会话、注销待使用接入码及续期令牌，并释放原地址。部署要求 OpenVPN 启用 `ccd-exclusive`，以拒绝该证书重新接入。对由部署登记的业务站点使用「移除 VPN」，保留业务资料并写入持久的 CCD 禁用标记。在线会话的「临时断开」允许客户端使用原凭据重连。夜莺在「系统配置 → 站点设置 → OpenVPN 客户端」粘贴接入码，点击「保存并连接」。夜莺连接服务使用预先设置的 `N9E_SITE_VPN_GVA_ORIGIN` 领取连接配置。服务端地址、协议和证书由 GVA 在配对时返回，客户端私钥在站点生成。
+在「VPN 配置」选择尚未配置 VPN 的客户，保留固定网段并编辑主机位。配置通过 `POST /site-control/vpn/hub/sites` 登记，关联客户 UID，保存后签发接入码并写入 OpenVPN CCD。历史上未关联客户的配置在 VPN 清单中标识。管理页按证书站点 ID 和固定隧道地址匹配实时会话，定期更新状态、来源地址和连接时间。接入码只可使用一次，有效期为十分钟。 VPN 站点表及筛选下拉同时包含 VPN 专用站点和已分配隧道地址的业务站点。从 VPN 专用站点行删除时，`POST /site-control/vpn/hub/sites/delete` 移除 CCD 和登记记录、断开当前会话、注销待使用接入码及续期令牌，并释放原地址。部署要求 OpenVPN 启用 `ccd-exclusive`，以拒绝该证书重新接入。对由部署登记的业务站点使用「移除 VPN」，保留业务资料并写入持久的 CCD 禁用标记。在线会话的「临时断开」允许客户端使用原凭据重连。夜莺在「系统配置 → 站点设置 → OpenVPN 客户端」粘贴接入码，点击「保存并连接」。自动站点从新码识别中控 HTTPS 地址。纯 VPN 码沿用已绑定的地址，也可在旧码高级设置中填写中控地址。服务端地址、协议和证书由 GVA 在配对时返回，客户端私钥在站点生成。

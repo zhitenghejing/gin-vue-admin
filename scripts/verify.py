@@ -56,6 +56,7 @@ def main():
     checks = [
         ("workflow tests", ["python3", "-B", "-m", "unittest", "discover", "-s", "scripts", "-p", "test_*.py"], ROOT, False),
         ("frontend tests/build and embed staging", ["python3", "-B", "scripts/frontend.py", "verify"], ROOT, False),
+        ("mini program login handoff", ["node", "--test", "server/plugin/sitewechat/mini_handoff.test.cjs"], ROOT, False),
         ("Go build", ["go", "build", "./..."], ROOT / "server", False),
         ("Go tests", ["go", "test", "-json", "./..."], ROOT / "server", True),
     ]

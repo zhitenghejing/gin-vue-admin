@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -22,10 +23,17 @@ import (
 // Peer configures a single TLS-authenticated server. The certificate and key
 // identify this gateway separately to the control plane and to Nightingale.
 type Peer struct {
-	Origin          string `json:"origin"`
-	RootCAFile      string `json:"rootCAFile"`
-	CertificateFile string `json:"certificateFile"`
-	KeyFile         string `json:"keyFile"`
+	// In-memory credentials are populated only by the control plane.
+	Material        *Credentials                                            `json:"-"`
+	DialContext     func(context.Context, string, string) (net.Conn, error) `json:"-"`
+	Origin          string                                                  `json:"origin"`
+	RootCAFile      string                                                  `json:"rootCAFile"`
+	CertificateFile string                                                  `json:"certificateFile"`
+	KeyFile         string                                                  `json:"keyFile"`
+}
+
+type Credentials struct {
+	RootCA, Certificate, Key []byte
 }
 
 type Config struct {
@@ -44,7 +52,7 @@ type Config struct {
 }
 
 // New discovers the configured OIDC issuer and verifies all gateway inputs
-// before the HTTP server binds. Each process serves exactly one site.
+// before the HTTP server binds. Each gateway instance serves exactly one site.
 func New(ctx context.Context, config Config) (*Gateway, error) {
 	origin, err := parseHTTPS(config.Origin, false)
 	if err != nil {
@@ -148,12 +156,41 @@ func newPeer(config Peer) (peerClient, error) {
 	if err != nil {
 		return peerClient{}, err
 	}
-	credential, err := tls.LoadX509KeyPair(config.CertificateFile, config.KeyFile)
-	if err != nil {
-		return peerClient{}, errors.New("a usable client certificate and key are required")
-	}
-	client, err := newHTTPClient(config.RootCAFile, []tls.Certificate{credential})
+	client, err := config.Client()
 	return peerClient{origin: origin, http: client}, err
+}
+
+// Client creates the mTLS transport for exactly one peer. Managed peers must
+// have their own explicit root and cannot fall back to system trust.
+func (config Peer) Client() (*http.Client, error) {
+	if config.Material == nil {
+		credential, err := tls.LoadX509KeyPair(config.CertificateFile, config.KeyFile)
+		if err != nil {
+			return nil, errors.New("a usable client certificate and key are required")
+		}
+		return newHTTPClient(config.RootCAFile, []tls.Certificate{credential})
+	}
+	if config.RootCAFile != "" || config.CertificateFile != "" || config.KeyFile != "" {
+		return nil, errors.New("ambiguous site peer material")
+	}
+	credential, err := tls.X509KeyPair(config.Material.Certificate, config.Material.Key)
+	if err != nil {
+		return nil, errors.New("invalid managed peer identity")
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(config.Material.RootCA) {
+		return nil, errors.New("managed peer root required")
+	}
+	client, err := newHTTPClient("", []tls.Certificate{credential})
+	if err != nil {
+		return nil, err
+	}
+	transport := client.Transport.(*http.Transport)
+	transport.TLSClientConfig.RootCAs = roots
+	if config.DialContext != nil {
+		transport.DialContext = config.DialContext
+	}
+	return client, nil
 }
 
 func newHTTPClient(rootFile string, certs []tls.Certificate) (*http.Client, error) {
@@ -176,4 +213,39 @@ func newHTTPClient(rootFile string, certs []tls.Certificate) (*http.Client, erro
 		Transport: transport, Timeout: 12 * time.Second,
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
 	}, nil
+}
+
+func (g *Gateway) peers() (peerClient, peerClient) {
+	g.peerMu.RLock()
+	defer g.peerMu.RUnlock()
+	return g.control, g.night
+}
+
+// RotatePeers atomically rotates both TLS identities while preserving the
+// OIDC state and sessions of the same installation.
+func (g *Gateway) RotatePeers(control, night Peer) error {
+	c, err := newPeer(control)
+	if err != nil {
+		return err
+	}
+	n, err := newPeer(night)
+	if err != nil {
+		return err
+	}
+	g.peerMu.Lock()
+	defer g.peerMu.Unlock()
+	if *g.control.origin != *c.origin || *g.night.origin != *n.origin {
+		return errors.New("site peer destination changed")
+	}
+	g.control.http.CloseIdleConnections()
+	g.night.http.CloseIdleConnections()
+	g.control, g.night = c, n
+	return nil
+}
+
+func (g *Gateway) CloseIdleConnections() {
+	control, night := g.peers()
+	control.http.CloseIdleConnections()
+	night.http.CloseIdleConnections()
+	g.oidcClient.CloseIdleConnections()
 }

@@ -110,6 +110,88 @@ class TestGateway(unittest.TestCase):
             network.preview.private_json(home / 'network.json', {'hostname': 'gva.example.com'})
             self.assertEqual(network.public_url(home), 'https://gva.example.com')
 
+    def test_relay_belongs_only_to_opted_in_preview_and_restricts_https_origins(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            url = 'http://127.0.0.1:32480'
+            settings = {'hostname': 'gva.example.test', 'port': 30410, 'httpsProxy': url}
+            profile = {'origin': 'https://gva.example.test', 'httpsProxy': url}
+            network.preview.private_json(home / 'identity.json', profile)
+            network.preview.private_json(home / 'config.yaml',
+                                         {'identity': {'issuer': 'https://auth.example.test/realms/gva-local'}})
+            network.preview.private_json(home / 'network.json', settings)
+            with patch.object(network.subprocess, 'run') as run, patch.object(network.socket, 'create_connection'), \
+                 patch.object(network.socket, 'socket'):
+                network.ensure_identity_relay(home)
+                run.assert_not_called()
+                network.preview.private_json(home / 'network.json', {**settings, 'identityRelay': True})
+                with patch.object(network, 'active', return_value=False):
+                    network.ensure_identity_relay(home)
+                self.assertEqual(len(run.call_args_list), 1)
+                command = run.call_args.args[0]
+                self.assertIn('--unit=' + network.units(home)[0] + '-egress', command)
+                self.assertNotIn('install', command)
+                path = home / 'network/identity-egress/egress.json'
+                self.assertEqual(json.loads(path.read_text()), {'hosts': ['auth.example.test', 'gva.example.test'],
+                                                               'port': 32480, 'retryHello': True})
+                self.assertEqual(path.stat().st_mode & 0o077, 0)
+                with patch.object(network, 'active', return_value=True):
+                    network.ensure_identity_relay(home)
+                run.assert_called_once()
+                for bad in ('http://0.0.0.0:32480', 'https://127.0.0.1:32480', 'http://127.0.0.1:30410',
+                            'http://127.0.0.1:443', 'http://127.0.0.1:32480/'):
+                    network.preview.private_json(home / 'network.json', {**settings, 'identityRelay': True, 'httpsProxy': bad})
+                    network.preview.private_json(home / 'identity.json', {**profile, 'httpsProxy': bad})
+                    with self.assertRaises(RuntimeError):
+                        network.ensure_identity_relay(home)
+                network.preview.private_json(home / 'network.json', {**settings, 'identityRelay': True})
+                for wrong in ({'httpsProxy': 'http://127.0.0.1:32481'}, {'origin': 'https://other.example.test'}):
+                    network.preview.private_json(home / 'identity.json', {**profile, **wrong})
+                    with self.assertRaises(RuntimeError):
+                        network.ensure_identity_relay(home)
+                run.assert_called_once()
+
+    def test_preview_relay_rejects_a_port_owned_by_another_service(self):
+        with tempfile.TemporaryDirectory() as tmp, socket.socket() as other:
+            home = Path(tmp)
+            other.bind(('127.0.0.1', 0))
+            other.listen()
+            url = 'http://127.0.0.1:' + str(other.getsockname()[1])
+            network.preview.private_json(home / 'identity.json',
+                                         {'origin': 'https://gva.example.test', 'httpsProxy': url})
+            network.preview.private_json(home / 'config.yaml',
+                                         {'identity': {'issuer': 'https://auth.example.test/realms/gva-local'}})
+            network.preview.private_json(home / 'network.json',
+                                         {'hostname': 'gva.example.test', 'identityRelay': True, 'httpsProxy': url})
+            with patch.object(network, 'active', return_value=False), patch.object(network.subprocess, 'run') as run:
+                with self.assertRaisesRegex(RuntimeError, 'port'):
+                    network.ensure_identity_relay(home)
+                run.assert_not_called()
+
+    def test_automatic_gateway_is_opt_in_and_rejects_nonlocal_or_conflicting_ports(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            settings = {'hostname': 'gva.example.test', 'port': 30410}
+            gateway = home / 'gateway.json'
+            identity = {'siteControlAutomationConfig': str(gateway), 'siteControlAdminIds': [1],
+                        'siteControlMachineTLS': {'bind': '127.0.0.1:30445'}}
+            network.preview.private_json(home / 'identity.json', identity)
+            config = {'publicDomain': 'example.test', 'gatewayListen': '127.0.0.1:30447'}
+            network.preview.private_json(gateway, config)
+            ingress = network.tunnel_ingress(home, settings)
+            self.assertEqual(ingress, [{'hostname': 'gva.example.test', 'service': 'http://127.0.0.1:30410'},
+                                       {'hostname': '*.example.test', 'service': 'http://127.0.0.1:30447'},
+                                       {'service': 'http_status:404'}])
+            for invalid in ('0.0.0.0:30447', '127.0.0.1:30410', '127.0.0.1:30445', '127.0.0.1:443',
+                            '127.0.0.1:30447/path'):
+                network.preview.private_json(gateway, {**config, 'gatewayListen': invalid})
+                with self.assertRaises(RuntimeError):
+                    network.tunnel_ingress(home, settings)
+            for invalid in ('test', '*.example.test', 'example.test:99', '127.0.0.1', 'a..test'):
+                network.preview.private_json(gateway, {**config, 'publicDomain': invalid})
+                with self.assertRaises(RuntimeError):
+                    network.tunnel_ingress(home, settings)
+
     def test_named_start_uses_private_credentials_and_exact_host_ingress(self):
         with tempfile.TemporaryDirectory() as name:
             home = Path(name)

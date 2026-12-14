@@ -1,0 +1,33 @@
+# Optional overlay for compose.preview.yaml. Run under the GVA socket owner's UID.
+# This service never sees the GVA DB, TLS keys, VPN PKI or Docker socket.
+services:
+  site-bridge:
+    image: "${GVA_SITE_BRIDGE_IMAGE:-alpine:3.23}"
+    network_mode: service:openvpn
+    user: "${GVA_SITE_BRIDGE_UID:?Set the GVA user ID}:${GVA_SITE_BRIDGE_GID:?Set the GVA group ID}"
+    entrypoint: ["/site-vpn-bridge"]
+    command:
+      - "-subnet"
+      - "${GVA_SITE_BRIDGE_SUBNET:?Set the dedicated VPN subnet}"
+      - "-site-port"
+      - "${GVA_SITE_BRIDGE_SITE_PORT:-8443}"
+      - "-control-port"
+      - "${GVA_SITE_BRIDGE_CONTROL_PORT:-30445}"
+      - "-issuer-port"
+      - "${GVA_SITE_BRIDGE_ISSUER_PORT:-30446}"
+    volumes:
+      - type: bind
+        source: "${GVA_SITE_BRIDGE_DIR:?Set the private bridge directory}/bin/site-vpn-bridge"
+        target: /site-vpn-bridge
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: "${GVA_SITE_BRIDGE_DIR}/run"
+        target: /run/site-bridge
+        bind:
+          create_host_path: false
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    restart: unless-stopped

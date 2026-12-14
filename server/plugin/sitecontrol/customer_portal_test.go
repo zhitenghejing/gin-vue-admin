@@ -1,0 +1,90 @@
+package sitecontrol
+
+import (
+	"context"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/flipped-aurora/gin-vue-admin/server/global"
+	"github.com/stretchr/testify/require"
+)
+
+func TestCustomerPortalKeepsPublicAPIPrefixBehindPreviewProxy(t *testing.T) {
+	prior := global.GVA_CONFIG.Identity
+	t.Cleanup(func() { global.GVA_CONFIG.Identity = prior })
+	global.GVA_CONFIG.Identity.Issuer = testIssuer
+	global.GVA_CONFIG.Identity.RedirectURL = "https://gva.example/api/admin/auth/callback"
+	t.Setenv("GVA_IDENTITY_HTTP_PROXY", "")
+	file := filepath.Join(t.TempDir(), "portal.json")
+	require.NoError(t, os.WriteFile(file, []byte(`{"clientId":"portal-test","clientSecret":"fixture","requiredACR":"mfa"}`), 0600))
+	portal, err := loadCustomerPortal(file, "/site-control/customer")
+	require.NoError(t, err)
+	require.Equal(t, "/api/site-control/customer", portal.path)
+	require.Equal(t, "/site-control/customer", portal.routePath)
+}
+
+func TestCustomerGrantLaunchAndRevocationThroughGateway(t *testing.T) {
+	ctx := context.Background()
+	s := openService(t)
+	s.Issuer = testIssuer
+	input, directory, site := newEmployeeOpening(t, s)
+	other := newSite(t, s, strings.Repeat("c", 64), strings.Repeat("d", 64))
+	_, err := s.OpenEmployee(ctx, 1, input, directory)
+	require.NoError(t, err)
+	person, err := personByID(s.DB, input.ID)
+	require.NoError(t, err)
+	now := time.Now()
+	session := customerSiteSession{Digest: strings.Repeat("a", 64), PersonID: person.ID, ExpiresAt: now.Add(time.Hour)}
+	require.NoError(t, s.DB.Create(&session).Error)
+	actor := Actor{SessionID: session.Digest, Issuer: person.Issuer, Subject: person.Subject}
+	ackReady(t, s, site.ID, []int64{9})
+	_, err = s.StartLaunch(ctx, actor, site.ID)
+	require.ErrorIs(t, err, ErrDenied)
+
+	batch := CustomerGrantInput{TenantID: site.TenantID, SiteID: other.ID, Channel: Web,
+		StartsAt: now.Add(-time.Minute), EndsAt: now.Add(time.Hour)}
+	_, err = s.SaveCustomerGrants(ctx, 1, batch)
+	require.ErrorIs(t, err, ErrDenied)
+	batch.SiteID = site.ID
+	result, err := s.SaveCustomerGrants(ctx, 1, batch)
+	require.NoError(t, err)
+	require.Equal(t, customerGrantResult{Saved: 1}, result)
+	result, err = s.SaveCustomerGrants(ctx, 1, batch)
+	require.NoError(t, err)
+	require.Equal(t, customerGrantResult{Skipped: 1}, result)
+	var grant Grant
+	require.NoError(t, s.DB.First(&grant, "site_id = ? AND person_id = ? AND channel = ?", site.ID, person.ID, Web).Error)
+	_, err = s.StartLaunch(ctx, actor, site.ID)
+	require.ErrorIs(t, err, ErrUnavailable)
+	ackReady(t, s, site.ID, []int64{9}, grant.ID)
+	items, err := s.ChannelSites(ctx, person.ID, Web)
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	require.Equal(t, "ready", items[0].State)
+	launch, err := s.StartLaunch(ctx, actor, site.ID)
+	require.NoError(t, err)
+	location, err := url.Parse(launch.URL)
+	require.NoError(t, err)
+	require.Equal(t, "/access/start", location.Path)
+	consume := ConsumeInput{Launch: location.Query().Get("launch"), SiteID: site.ID, Issuer: actor.Issuer, Subject: "other"}
+	_, err = s.Consume(ctx, site.ID, consume)
+	require.ErrorIs(t, err, ErrDenied)
+	consume.Subject = actor.Subject
+	decision, err := s.Consume(ctx, site.ID, consume)
+	require.NoError(t, err)
+	require.NoError(t, s.Check(ctx, site.ID, decision))
+	require.ErrorIs(t, s.Check(ctx, other.ID, decision), ErrDenied)
+
+	// Editing and deleting invalidate the earlier gateway receipt.
+	_, err = s.SaveGrant(ctx, 1, GrantInput{GrantID: grant.ID, ExpectedVersion: grant.Version, PersonID: person.ID,
+		SiteID: site.ID, Channel: Web, StartsAt: batch.StartsAt, EndsAt: now.Add(2 * time.Hour)})
+	require.NoError(t, err)
+	require.ErrorIs(t, s.Check(ctx, site.ID, decision), ErrDenied)
+	require.NoError(t, s.Revoke(ctx, 1, grant.ID))
+	_, err = s.StartLaunch(ctx, actor, site.ID)
+	require.ErrorIs(t, err, ErrDenied)
+}

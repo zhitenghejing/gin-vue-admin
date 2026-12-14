@@ -91,6 +91,34 @@ class TestPreview(unittest.TestCase):
                 preview.stop(record)
             kill.assert_not_called()
 
+    def test_refresh_stops_before_backup_and_recovers_after_backup_failure(self):
+        home = preview.directory()
+        preview.initialize_files(43210)
+        database = home / 'data/preview.db'
+        with contextlib.closing(sqlite3.connect(database)) as db, db:
+            db.execute('create table marker(value text)')
+        previous = {**self.record(), 'pid': 10}
+        preview.save(previous)
+        for name in ('build/server', 'server/go.mod', 'web/dist/index.html', 'server/resource/template.txt'):
+            file = preview.ROOT / name
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(b'fixture')
+        calls = []
+        def failed_backup(*args, **kwargs):
+            calls.append('backup')
+            raise sqlite3.OperationalError('cannot back up')
+        def stop(record):
+            calls.append('stop')
+        def spawn(record):
+            calls.append('restore-' + record['buildId'])
+        with patch.object(preview, 'source_identity', return_value={'fingerprint': 'same'}), \
+             patch.object(preview.subprocess, 'run'), patch.object(preview, 'stop', side_effect=stop), \
+             patch.object(preview, 'spawn', side_effect=spawn), patch.object(preview, 'owns_process', return_value=True), \
+             patch.object(preview.sqlite3, 'connect', side_effect=failed_backup):
+            with self.assertRaisesRegex(sqlite3.OperationalError, 'cannot back up'):
+                preview.up(refresh=True)
+        self.assertEqual(calls, ['stop', 'backup', 'restore-' + previous['buildId']])
+
     def test_failed_refresh_restores_database_and_config(self):
         home = preview.directory()
         preview.initialize_files(43210)

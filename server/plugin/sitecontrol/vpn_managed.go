@@ -27,7 +27,7 @@ const (
 )
 
 var (
-	errVPNTunnelAddress = errors.New("隧道地址须在 VPN 网段内，并避开网络地址、服务端地址及广播地址")
+	errVPNTunnelAddress = errors.New("隧道地址须在可分配范围内，并避开网络地址、服务端地址及广播地址")
 	errVPNAddressInUse  = errors.New("该隧道地址已分配给其他 VPN 站点")
 )
 
@@ -51,6 +51,7 @@ type vpnManagedCCD struct {
 	mu     sync.Mutex
 	dir    string
 	subnet netip.Prefix
+	pool   netip.Prefix
 }
 
 // Mutations of a managed hub share one writer with its enrollment handlers.
@@ -69,6 +70,42 @@ func (m *vpnManagedCCD) usable(ip netip.Addr) bool {
 	address := ip.As4()
 	hostMask := ^uint32(0) >> m.subnet.Bits()
 	return binary.BigEndian.Uint32(address[:])&hostMask != hostMask
+}
+
+func (m *vpnManagedCCD) canAllocate(ip netip.Addr) bool {
+	return m.usable(ip) && (!m.pool.IsValid() || m.pool.Contains(ip))
+}
+
+func (m *vpnManagedCCD) checkAvailable(id, address string) error {
+	if !m.pool.IsValid() {
+		return nil
+	}
+	entries, err := os.ReadDir(m.dir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.Name() == id || !idOK(entry.Name()) {
+			continue
+		}
+		if !entry.Type().IsRegular() {
+			return errVPNHubUnavailable
+		}
+		profile, err := os.ReadFile(filepath.Join(m.dir, entry.Name()))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		for line := range strings.SplitSeq(string(profile), "\n") {
+			fields := strings.Fields(line)
+			if len(fields) >= 2 && fields[0] == "ifconfig-push" && fields[1] == address {
+				return errVPNAddressInUse
+			}
+		}
+	}
+	return nil
 }
 
 func (c *vpnConfig) address(db *gorm.DB, id string) (address string, managed bool, err error) {
@@ -105,10 +142,13 @@ func (s Service) createVPNManagedSite(ctx context.Context, cfg *vpnConfig, actor
 		return vpnManagedSite{}, ErrInvalid
 	}
 	ip, err := netip.ParseAddr(strings.TrimSpace(input.TunnelAddress))
-	if err != nil || !cfg.managed.usable(ip) {
+	if err != nil || !cfg.managed.canAllocate(ip) {
 		return vpnManagedSite{}, errVPNTunnelAddress
 	}
 	site := vpnManagedSite{ID: uuid.NewString(), TenantID: input.TenantID, TunnelAddress: ip.String(), Notes: input.Notes}
+	if err := cfg.managed.checkAvailable(site.ID, site.TunnelAddress); err != nil {
+		return vpnManagedSite{}, err
+	}
 	staticSites, err := cfg.activeStaticSites()
 	if err != nil {
 		return vpnManagedSite{}, err
@@ -137,6 +177,9 @@ func (s Service) createVPNManagedSite(ctx context.Context, cfg *vpnConfig, actor
 		}
 		if created.RowsAffected != 1 {
 			return errVPNAddressInUse
+		}
+		if err := reconnectInstallation(tx, site); err != nil {
+			return err
 		}
 		return recordAudit(tx, Audit{ActorID: actor, TenantID: site.TenantID, SiteID: site.ID, Action: "vpn.hub.site.create"})
 	})
@@ -178,8 +221,14 @@ func (m *vpnManagedCCD) profile(id, address string) (string, []byte, error) {
 }
 
 func (m *vpnManagedCCD) ensure(id, address string) error {
+	if ip, err := netip.ParseAddr(address); err != nil || !m.canAllocate(ip) {
+		return errVPNTunnelAddress
+	}
 	path, data, err := m.profile(id, address)
 	if err != nil {
+		return err
+	}
+	if err := m.checkAvailable(id, address); err != nil {
 		return err
 	}
 	existing, err := os.ReadFile(path)
@@ -306,6 +355,9 @@ func (s Service) removeVPNHubSite(ctx context.Context, cfg *vpnConfig, hub *vpnH
 			if removed {
 				restore = func() error { return cfg.managed.ensure(site.ID, site.TunnelAddress) }
 			}
+		}
+		if err := disconnectInstallation(tx, id, actor); err != nil {
+			return err
 		}
 		if err := hub.disconnectSite(ctx, id); err != nil {
 			return err

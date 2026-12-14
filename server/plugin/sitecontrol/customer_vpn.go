@@ -188,10 +188,14 @@ func (s Service) deleteCustomer(ctx context.Context, cfg *vpnConfig, hub *vpnHub
 				return err
 			}
 		}
-		for _, record := range []any{&MachineIdentity{}, &vpnEnrollment{}, &alertSourceToken{}} {
+		for _, record := range []any{&MachineIdentity{}, &vpnEnrollment{}, &alertSourceToken{}, &siteOIDC{}, &nativeOIDCClient{}, &siteInstallation{}} {
 			if err := tx.Where("site_id IN (?)", businessSite).Delete(record).Error; err != nil {
 				return err
 			}
+		}
+		people := tx.Model(&Person{}).Select("id").Where("tenant_id = ?", tenantID)
+		if err := tx.Where("person_id IN (?)", people).Delete(&customerSiteSession{}).Error; err != nil {
+			return err
 		}
 		for _, record := range []any{&Grant{}, &CustomerAssignment{}, &Invitation{}, &EmployeeOpening{}, &Person{}, &vpnManagedSite{}, &Site{}} {
 			if err := tx.Where("tenant_id = ?", tenantID).Delete(record).Error; err != nil {

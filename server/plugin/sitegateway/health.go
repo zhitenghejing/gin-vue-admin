@@ -29,19 +29,21 @@ func (g *Gateway) reportHealthOnce(ctx context.Context) {
 	defer cancel()
 	// The receiver expires reports when this gateway or the connection to the console
 	// disappears, so stale successful probes cannot open the site indefinitely.
-	_ = g.control.call(reportCtx, "/api/site-control/gateway/health", struct {
+	control, _ := g.peers()
+	_ = control.call(reportCtx, "/api/site-control/gateway/health", struct {
 		Healthy bool `json:"healthy"`
 	}{Healthy: healthy}, http.StatusNoContent, nil)
 }
 
 func (g *Gateway) nightHealthy(ctx context.Context) bool {
-	u := *g.night.origin
+	_, night := g.peers()
+	u := *night.origin
 	u.Path = "/site/v17/health"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return false
 	}
-	resp, err := g.night.http.Do(req)
+	resp, err := night.http.Do(req)
 	if err != nil {
 		return false
 	}
