@@ -59,7 +59,7 @@ func (s Service) SaveCustomerGrants(ctx context.Context, actor uint, input Custo
 					result.Skipped++
 					continue
 				}
-				grantInput.GrantID, grantInput.ExpectedVersion, grantInput.UpdateScope = prior.ID, prior.Version, true
+				grantInput.GrantID, grantInput.ExpectedVersion, grantInput.UpdateScope = prior.ID, prior.Version, prior.WebScope != SiteLocalWebScope
 			} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 				return err
 			}

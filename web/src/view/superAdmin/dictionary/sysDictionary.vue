@@ -810,49 +810,43 @@
     height: calc(100vh - 240px);
   }
 
-  .active {
-    background-color: var(--el-color-primary) !important;
-    color: #fff;
-  }
-
   .import-drawer-content {
     padding: 0 4px;
   }
 
   /* 拖拽上传区域 */
   .drag-upload-area {
-    border: 2px dashed #dcdfe6;
+    border: 2px dashed var(--gva-border);
     border-radius: 8px;
     padding: 40px 20px;
     text-align: center;
-    background-color: #fafafa;
+    background-color: var(--gva-canvas);
     transition: all 0.3s ease;
     cursor: pointer;
   }
 
-  .drag-upload-area:hover {
-    border-color: #409eff;
-    background-color: #ecf5ff;
+  .drag-upload-area:hover,
+  .drag-upload-area.is-dragging {
+    border-color: var(--gva-accent);
+    background-color: var(--gva-active-bg);
   }
 
   .drag-upload-area.is-dragging {
-    border-color: #409eff;
-    background-color: #ecf5ff;
     transform: scale(1.02);
   }
 
   .upload-icon {
     font-size: 48px;
-    color: #8c939d;
+    color: var(--gva-text-muted);
     margin-bottom: 16px;
   }
 
   .drag-upload-area.is-dragging .upload-icon {
-    color: #409eff;
+    color: var(--gva-link);
   }
 
   .upload-text {
-    color: #606266;
+    color: var(--gva-text-secondary);
   }
 
   .upload-text p {
@@ -861,11 +855,11 @@
 
   .upload-hint {
     font-size: 12px;
-    color: #909399;
+    color: var(--gva-text-muted);
   }
 
   .json-editor-container {
-    border: 1px solid #dcdfe6;
+    border: 1px solid var(--gva-border);
     border-radius: 4px;
     overflow: hidden;
   }
@@ -877,8 +871,8 @@
   }
 
   .json-preview {
-    background-color: #f5f7fa;
-    border: 1px solid #dcdfe6;
+    background-color: var(--gva-fill-hover);
+    border: 1px solid var(--gva-border);
     border-radius: 4px;
     padding: 16px;
     max-height: 400px;
@@ -892,21 +886,5 @@
     line-height: 1.5;
     white-space: pre-wrap;
     word-wrap: break-word;
-  }
-
-  .dark .drag-upload-area {
-    background-color: #1d1e1f;
-    border-color: #414243;
-  }
-
-  .dark .drag-upload-area:hover,
-  .dark .drag-upload-area.is-dragging {
-    background-color: #1a3a52;
-    border-color: #409eff;
-  }
-
-  .dark .json-preview {
-    background-color: #1d1e1f;
-    border-color: #414243;
   }
 </style>

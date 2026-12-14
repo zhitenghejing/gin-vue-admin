@@ -13,10 +13,11 @@ import (
 )
 
 type Actor struct {
-	ID        uint
-	SessionID string
-	Issuer    string
-	Subject   string
+	ID          uint
+	SessionID   string
+	Issuer      string
+	Subject     string
+	authorityID uint
 }
 
 func (s Service) Actor(ctx context.Context, userID uint, sessionID string) (Actor, error) {
@@ -40,10 +41,13 @@ func loadActor(db *gorm.DB, userID uint, sessionID string) (Actor, error) {
 		return Actor{}, ErrDenied
 	}
 	var linked identity.IdentityAccount
-	if err := db.First(&linked, "id = ? AND admin_user_id = ?", session.IdentityAccountID, userID).Error; err != nil {
+	if err := db.Joins("JOIN console_admissions AS admission ON admission.identity_account_id = identity_accounts.id AND admission.active = ?", true).
+		Joins("JOIN sys_users AS usr ON usr.id = identity_accounts.admin_user_id AND usr.enable = ? AND usr.deleted_at IS NULL", 1).
+		First(&linked, "identity_accounts.id = ? AND identity_accounts.admin_user_id = ?", session.IdentityAccountID, userID).Error; err != nil ||
+		linked.CustomerEmployee || linked.AdminDisablePending {
 		return Actor{}, ErrDenied
 	}
-	return Actor{ID: userID, SessionID: sessionID, Issuer: linked.Issuer, Subject: linked.Subject}, nil
+	return Actor{ID: userID, SessionID: sessionID, Issuer: linked.Issuer, Subject: linked.Subject, authorityID: session.AuthorityID}, nil
 }
 
 func personForActor(db *gorm.DB, actor Actor) (Person, error) {
@@ -86,8 +90,11 @@ func grantSessionActor(db *gorm.DB, person Person, sessionID string) (Actor, err
 
 func grantCurrent(db *gorm.DB, site Site, person Person, grant Grant, now time.Time) error {
 	if !site.ChannelEnabled(grant.Channel) || !grant.Active || grant.Consent != site.Consent || now.Before(grant.StartsAt) || !now.Before(grant.EndsAt) ||
-		grant.SiteID != site.ID || grant.TenantID != site.TenantID || grant.PersonID != person.ID ||
-		len(grant.GroupIDs) == 0 {
+		grant.SiteID != site.ID || grant.TenantID != site.TenantID || grant.PersonID != person.ID {
+		return ErrDenied
+	}
+	if grant.WebScope == "" && len(grant.GroupIDs) == 0 ||
+		grant.WebScope != "" && (grant.Channel != Web || grant.WebScope != SiteLocalWebScope || len(grant.GroupIDs) != 0) {
 		return ErrDenied
 	}
 	if err := scopeAllowed(db, site, person, grant.Channel == Web); err != nil {
@@ -100,13 +107,23 @@ func gatewayFresh(site Site, now time.Time) bool {
 	return site.GatewayHealthy && !site.GatewayObservedAt.IsZero() && now.Sub(site.GatewayObservedAt) < time.Minute
 }
 
+func localWebScopeReady(site Site, now time.Time) bool {
+	return site.LocalWebScope && site.GatewayLocalWebScope && siteFresh(site, now) && gatewayFresh(site, now)
+}
+
 func grantReady(site Site, grant Grant, now time.Time) error {
 	if grant.Channel == Web && !gatewayFresh(site, now) {
 		return ErrUnavailable
 	}
 	if !siteFresh(site, now) || site.ReadyVersion < grant.SiteVersion ||
-		!slices.Contains(site.ReadyGrantIDs, grant.ID) {
+		!slices.Contains(site.ReadyGrantIDs, grant.ID) || grantMappingFailed(site, grant) {
 		return ErrUnavailable
+	}
+	if grant.WebScope == SiteLocalWebScope {
+		if !localWebScopeReady(site, now) {
+			return ErrUnavailable
+		}
+		return nil
 	}
 	allowed := allowedGroups(site)
 	for _, group := range grant.GroupIDs {
@@ -178,6 +195,8 @@ func (s Service) MySites(ctx context.Context, actor Actor) ([]MySite, error) {
 				item.State = "unauthorized"
 			case !item.Healthy:
 				item.State = "offline"
+			case grantMappingFailed(site, grant):
+				item.State = "mapping-error"
 			case grantReady(site, grant, now) != nil:
 				item.State = "syncing"
 			default:
@@ -187,6 +206,10 @@ func (s Service) MySites(ctx context.Context, actor Actor) ([]MySite, error) {
 		items = append(items, item)
 	}
 	return items, nil
+}
+
+func grantMappingFailed(site Site, grant Grant) bool {
+	return site.ReadyVersion >= grant.SiteVersion && slices.Contains(site.FailedPersonIDs, grant.PersonID)
 }
 
 type LaunchResult struct {
@@ -307,7 +330,7 @@ func (s Service) Consume(ctx context.Context, authenticatedSite string, input Co
 			return err
 		}
 		decision = Decision{SiteID: site.ID, TenantID: site.TenantID, PersonID: person.ID,
-			GrantID: grant.ID, GrantVersion: grant.Version, Subject: person.Subject, Issuer: person.Issuer,
+			GrantID: grant.ID, GrantVersion: grant.Version, WebScope: grant.WebScope, Subject: person.Subject, Issuer: person.Issuer,
 			ExpiresAt: grant.EndsAt, RequestID: launch.RequestID}
 		return recordAudit(tx, Audit{ActorID: actor.ID, Action: "launch.consume", SiteID: site.ID,
 			PersonID: person.ID, GrantID: grant.ID, RequestID: launch.RequestID})
@@ -340,6 +363,9 @@ func (s Service) Check(ctx context.Context, authenticatedSite string, expected D
 	var grant Grant
 	if err := db.First(&grant, "id = ? AND site_id = ? AND version = ? AND channel = ?",
 		expected.GrantID, site.ID, expected.GrantVersion, Web).Error; err != nil {
+		return ErrDenied
+	}
+	if expected.WebScope != grant.WebScope {
 		return ErrDenied
 	}
 	if err := grantCurrent(db, site, person, grant, now); err != nil {

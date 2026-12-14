@@ -75,4 +75,3 @@ test('接入码过期、被替换或配对后均停止展示，网络暂不可�
   assert.match(codeNotice(activation, { accessExpiresAt: '2026-02-01' }, now), /配对成功/)
   assert.doesNotMatch(codeNotice({ ...activation, previous: '2026-02-01' }, { accessExpiresAt: '2026-02-01' }, now), /配对成功/)
 })
-

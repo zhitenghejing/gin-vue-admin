@@ -211,6 +211,7 @@ def client_config(client, origin, development_http_host=''):
             'redirectUris': [origin + '/api/admin/auth/callback'], 'webOrigins': [origin],
             'defaultClientScopes': ['profile', 'email', 'roles'],
             'attributes': {'pkce.code.challenge.method': 'S256',
+                           'login_theme': 'gva-console',
                            'post.logout.redirect.uris': origin + '/',
                            'backchannel.logout.url': origin + '/api/admin/auth/backchannel-logout',
                            'backchannel.logout.session.required': 'true',
@@ -299,6 +300,8 @@ def configure(args):
     # DNS/proxy dependencies. Browser redirects stay on the configured origin.
     definition['attributes']['backchannel.logout.url'] = lan_origin + '/api/admin/auth/backchannel-logout'
     if found:
+        if theme := found[0].get('attributes', {}).get('login_theme'):
+            definition['attributes']['login_theme'] = theme
         remote_id = found[0]['id']
         kc('/clients/' + remote_id, definition, method='PUT', expected=204)
     else:

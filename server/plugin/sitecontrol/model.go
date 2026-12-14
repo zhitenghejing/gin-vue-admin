@@ -9,6 +9,8 @@ const (
 	Web    = "web"
 	Mobile = "mobile"
 	Notify = "notify"
+
+	SiteLocalWebScope = "site-local"
 )
 
 type Tenant struct {
@@ -46,6 +48,9 @@ type Site struct {
 	GatewayObservedAt         time.Time  `json:"gatewayObservedAt"`
 	EmployeeSessionRevocation bool       `json:"-" gorm:"not null;default:false"`
 	OIDCReady                 bool       `json:"oidcReady" gorm:"-"`
+	LocalWebScope             bool       `json:"-" gorm:"not null;default:false"`
+	GatewayLocalWebScope      bool       `json:"-" gorm:"not null;default:false"`
+	LocalWebScopeReady        bool       `json:"localWebScopeReady" gorm:"-"`
 }
 
 func (Site) TableName() string { return "site_control_sites" }
@@ -92,20 +97,22 @@ type CustomerAssignment struct {
 func (CustomerAssignment) TableName() string { return "site_control_customer_assignments" }
 
 type Grant struct {
-	ID          string    `json:"id" gorm:"size:36;primaryKey"`
-	PersonID    string    `json:"personId" gorm:"size:36;not null;uniqueIndex:site_control_grant_scope"`
-	SiteID      string    `json:"siteId" gorm:"size:36;not null;uniqueIndex:site_control_grant_scope;index"`
-	TenantID    string    `json:"tenantId" gorm:"size:36;not null"`
-	Channel     string    `json:"channel" gorm:"size:8;not null;uniqueIndex:site_control_grant_scope"`
-	Version     uint64    `json:"version" gorm:"not null"`
-	SiteVersion uint64    `json:"-" gorm:"not null"`
-	StartsAt    time.Time `json:"startsAt" gorm:"not null"`
-	EndsAt      time.Time `json:"endsAt" gorm:"not null"`
-	GroupIDs    []int64   `json:"groupIds" gorm:"serializer:json;type:text"`
-	Consent     string    `json:"consent" gorm:"size:1024;not null"`
-	Active      bool      `json:"active" gorm:"not null"`
-	ActorID     uint      `json:"actorId" gorm:"not null"`
-	Synced      bool      `json:"synced" gorm:"-"`
+	ID            string    `json:"id" gorm:"size:36;primaryKey"`
+	PersonID      string    `json:"personId" gorm:"size:36;not null;uniqueIndex:site_control_grant_scope"`
+	SiteID        string    `json:"siteId" gorm:"size:36;not null;uniqueIndex:site_control_grant_scope;index"`
+	TenantID      string    `json:"tenantId" gorm:"size:36;not null"`
+	Channel       string    `json:"channel" gorm:"size:8;not null;uniqueIndex:site_control_grant_scope"`
+	Version       uint64    `json:"version" gorm:"not null"`
+	SiteVersion   uint64    `json:"-" gorm:"not null"`
+	StartsAt      time.Time `json:"startsAt" gorm:"not null"`
+	EndsAt        time.Time `json:"endsAt" gorm:"not null"`
+	GroupIDs      []int64   `json:"groupIds" gorm:"serializer:json;type:text"`
+	WebScope      string    `json:"webScope,omitempty" gorm:"size:16;not null;default:''"`
+	Consent       string    `json:"consent" gorm:"size:1024;not null"`
+	Active        bool      `json:"active" gorm:"not null"`
+	ActorID       uint      `json:"actorId" gorm:"not null"`
+	Synced        bool      `json:"synced" gorm:"-"`
+	MappingFailed bool      `json:"mappingFailed,omitempty" gorm:"-"`
 }
 
 func (Grant) TableName() string { return "site_control_grants" }
@@ -116,6 +123,7 @@ type GrantRevision struct {
 	StartsAt time.Time `json:"startsAt"`
 	EndsAt   time.Time `json:"endsAt"`
 	GroupIDs []int64   `json:"groupIds" gorm:"serializer:json;type:text"`
+	WebScope string    `json:"webScope,omitempty" gorm:"size:16;not null;default:''"`
 	Consent  string    `json:"consent" gorm:"size:1024"`
 	Active   bool      `json:"active"`
 	ActorID  uint      `json:"actorId"`
@@ -164,6 +172,7 @@ type SnapshotPerson struct {
 	Issuer         string `json:"issuer"`
 	Subject        string `json:"subject"`
 	Name           string `json:"name"`
+	Username       string `json:"username,omitempty"`
 	Kind           string `json:"kind"`
 	Active         bool   `json:"active"`
 	LocalUsername  string `json:"localUsername,omitempty"`
@@ -178,6 +187,7 @@ type SnapshotGrant struct {
 	StartsAt time.Time `json:"startsAt"`
 	EndsAt   time.Time `json:"endsAt"`
 	GroupIDs []int64   `json:"groupIds"`
+	WebScope string    `json:"webScope,omitempty"`
 	Active   bool      `json:"active"`
 }
 
@@ -197,6 +207,7 @@ type Ack struct {
 	ReadyGrantIDs             []string `json:"readyGrantIds"`
 	FailedPersonIDs           []string `json:"failedPersonIds"`
 	EmployeeSessionRevocation bool     `json:"employeeSessionRevocation,omitempty"`
+	LocalWebScope             bool     `json:"localWebScope,omitempty"`
 }
 
 type Decision struct {
@@ -205,6 +216,7 @@ type Decision struct {
 	PersonID     string    `json:"personId"`
 	GrantID      string    `json:"grantId"`
 	GrantVersion uint64    `json:"grantVersion"`
+	WebScope     string    `json:"webScope,omitempty"`
 	Issuer       string    `json:"issuer"`
 	Subject      string    `json:"subject"`
 	ExpiresAt    time.Time `json:"expiresAt"`

@@ -62,7 +62,7 @@ func TestNativeOIDCExportIsBoundToSavedLANOrigin(t *testing.T) {
 	require.NotContains(t, again.TOML, cfg.ClientSecret)
 	require.Contains(t, again.TOML, `RedirectURL = "http://192.168.0.31:17000/callback"`)
 	require.Contains(t, again.TOML, `BackchannelURL = ""`)
-	delete(f.api.admins, f.op.ID)
+	delete(f.api.admins.users, f.op.ID)
 	require.NotZero(t, f.call(t, endpoint, input, nil))
 }
 

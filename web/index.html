@@ -19,9 +19,12 @@
       }
       body {
         margin: 0;
-        --64f90c3645474bd5: #409eff;
       }
+      /* 脚本启动前根节点还没有 dark 类，首屏独立跟随系统。 */
       #gva-loading-box {
+        --gva-accent: #6c53b1;
+        color: #657386;
+        background: #fcfcfd;
         position: relative;
         display: flex;
         align-items: center;
@@ -29,13 +32,19 @@
         height: 100vh;
         width: 100vw;
       }
+      @media (prefers-color-scheme: dark) {
+        #gva-loading-box {
+          --gva-accent: #9470ff;
+          color: #a5a5b0;
+          background: #0c0c0e;
+        }
+      }
       #loading-text {
         position: absolute;
         bottom: calc(50% - 100px);
         left: 0;
         width: 100%;
         text-align: center;
-        color: #666;
         font-size: 14px;
       }
       #loading {
@@ -54,7 +63,7 @@
       #box {
         width: 50px;
         height: 50px;
-        background: var(--64f90c3645474bd5);
+        background: var(--gva-accent);
         animation: animate 0.5s linear infinite;
         position: absolute;
         top: 0;
@@ -82,16 +91,13 @@
       #shadow {
         width: 50px;
         height: 5px;
-        background: #000;
-        opacity: 0.1;
+        background: currentColor;
+        opacity: 0.2;
         position: absolute;
         top: 59px;
         left: 0;
         border-radius: 50%;
         animation: shadow 0.5s linear infinite;
-      }
-      .dark #shadow {
-        background: #fff;
       }
       @keyframes shadow {
         50% {

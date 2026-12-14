@@ -7,6 +7,7 @@ import (
 	"github.com/flipped-aurora/gin-vue-admin/server/model/system"
 	systemReq "github.com/flipped-aurora/gin-vue-admin/server/model/system/request"
 	systemRes "github.com/flipped-aurora/gin-vue-admin/server/model/system/response"
+	"github.com/flipped-aurora/gin-vue-admin/server/plugin/sitecontrol"
 	systemService "github.com/flipped-aurora/gin-vue-admin/server/service/system"
 	"github.com/flipped-aurora/gin-vue-admin/server/utils"
 
@@ -29,11 +30,15 @@ func (a *AuthorityMenuApi) GetMenu(c *gin.Context) {
 	if _, ok := c.Get("identityUser"); ok {
 		additionalMenuIDs = systemService.CompanyMenuIDs()
 	}
-	menus, err := menuService.GetMenuTree(utils.GetUserAuthorityId(c), additionalMenuIDs...)
+	roleID := utils.GetUserAuthorityId(c)
+	menus, err := menuService.GetMenuTree(roleID, additionalMenuIDs...)
 	if err != nil {
 		global.GVA_LOG.Error("获取失败!", zap.Error(err))
 		response.FailWithMessage("获取失败", c)
 		return
+	}
+	if len(additionalMenuIDs) != 0 {
+		menus = sitecontrol.FilterSessionMenus(menus, utils.GetUserID(c), roleID)
 	}
 	if menus == nil {
 		menus = []system.SysMenu{}

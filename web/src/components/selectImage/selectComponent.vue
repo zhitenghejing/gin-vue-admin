@@ -37,7 +37,7 @@
         </el-icon>
       </div>
       <div id="paste-zone" tabindex="0"
-           class="absolute z-10 w-16 h-16 -mt-18 ml-22 text-xs flex items-center border border-dashed justify-center p-0.5 rounded border-gray-300  outline-none transition-colors focus:border-blue-400 focus:text-blue-400 text-gray-500"
+           class="absolute z-10 w-16 h-16 -mt-18 ml-22 text-xs flex items-center border border-dashed justify-center p-0.5 rounded border-[var(--gva-border-strong)] outline-none transition-colors focus:border-[var(--gva-accent)] focus:text-[var(--gva-link)] text-[var(--gva-text-muted)]"
            @click="(e) => e.currentTarget.focus()"
            @paste="onPaste"
       >

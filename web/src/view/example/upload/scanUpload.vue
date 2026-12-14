@@ -208,7 +208,10 @@ const handleImageSuccess = (res) => {
 
 /* 工具栏（固定在底部） */
 .toolbar {
-  @apply fixed bottom-0 m-0 rounded-none p-2.5 shadow-[0_-2px_10px_rgba(0,0,0,0.1)] z-[1000] flex justify-between w-screen bg-slate-900;
+  @apply fixed bottom-0 m-0 rounded-none p-2.5 z-[1000] flex justify-between w-screen;
+  background: var(--gva-surface-raised);
+  border-top: 1px solid var(--gva-border);
+  box-shadow: var(--gva-shadow);
 
   /* 按钮组适配 */
   .el-button-group {
@@ -239,6 +242,7 @@ const handleImageSuccess = (res) => {
 }
 
 .el-icon.h5-uploader-icon {
-  @apply text-2xl text-gray-500 w-32 h-32 text-center;
+  @apply text-2xl w-32 h-32 text-center;
+  color: var(--gva-text-muted);
 }
 </style>

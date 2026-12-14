@@ -12,11 +12,8 @@
       <template #header>
         <h2>开源组件与授权</h2>
       </template>
-      <p>
-        基础框架使用
-        <el-link href="https://github.com/flipped-aurora/gin-vue-admin" type="primary" target="_blank" rel="noopener noreferrer">Gin-Vue-Admin</el-link>。
-        框架版权归北京翻转极光科技有限责任公司，开源项目署名为 flipped-aurora 团队。
-      </p>
+      <BottomInfo class="gva-about-credits" />
+      <p>本框架版权归属 北京翻转极光科技有限责任公司</p>
       <div class="gva-about-links">
         <el-link href="https://github.com/flipped-aurora/gin-vue-admin/blob/main/LICENSE" type="primary" target="_blank" rel="noopener noreferrer">Apache License 2.0</el-link>
         <el-link :href="COMMERCIAL_LINKS.purchase" type="primary" target="_blank" rel="noopener noreferrer">商用授权说明</el-link>
@@ -26,6 +23,7 @@
 </template>
 
 <script setup>
+import BottomInfo from '@/components/bottomInfo/bottomInfo.vue'
 import Logo from '@/components/logo/index.vue'
 import { COMMERCIAL_LINKS } from '@/config/external-links'
 import { CONSOLE_NAME } from '@/core/console-brand'
@@ -64,6 +62,18 @@ defineOptions({ name: 'About' })
 .gva-about p {
   margin: 4px 0 0;
   color: var(--gva-text-secondary);
+}
+
+.gva-about .gva-about-credits {
+  align-items: flex-start;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  padding: 0;
+  color: var(--gva-text);
+}
+
+.gva-about-credits :deep(a) {
+  color: var(--gva-link);
 }
 
 .gva-about-links {

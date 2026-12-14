@@ -7,121 +7,84 @@
     <p>{{ loginMode === 'unavailable' ? '暂时无法打开登录页，请重试' : '正在打开登录页…' }}</p>
     <el-button v-if="loginMode === 'unavailable'" type="primary" @click="prepareLogin">重试</el-button>
   </div>
-  <div v-else id="userLayout" class="w-full h-full relative">
-    <div
-      class="rounded-lg flex items-center justify-evenly w-full h-full md:w-screen md:h-screen md:bg-[#194bfb] bg-white"
-    >
-      <div class="md:w-3/5 w-10/12 h-full flex items-center justify-evenly">
-        <div
-          class="oblique h-[130%] w-3/5 bg-white dark:bg-slate-900 transform -rotate-12 absolute -ml-52"
-        />
-        <!-- 分割斜块 -->
-        <div
-          class="z-[999] pt-12 pb-10 md:w-96 w-full rounded-lg flex flex-col justify-between box-border"
-        >
-          <div>
-            <div class="flex items-center justify-center">
-              <Logo :size="6" />
-            </div>
-            <div class="mb-9">
-              <p class="text-center text-4xl font-bold">
-                {{ $GIN_VUE_ADMIN.appName }}
-              </p>
-              <p class="text-center text-sm font-normal text-gray-500 mt-2.5">
-                A management platform using Golang and Vue
-              </p>
-            </div>
-            <el-form
-              ref="loginForm"
-              :model="loginFormData"
-              :rules="rules"
-              :validate-on-rule-change="false"
-              @keyup.enter="submitForm"
+  <div v-else id="userLayout" class="login-scroll">
+    <div class="gva-login">
+      <SignInBrandPanel>
+        <main class="gva-login-form">
+          <h1>欢迎登录</h1>
+          <p class="gva-login-subtitle">使用公司账号访问致慧中控台</p>
+          <el-form
+            ref="loginForm"
+            :model="loginFormData"
+            :rules="rules"
+            :validate-on-rule-change="false"
+            label-position="top"
+            size="large"
+            @submit.prevent="submitForm"
+          >
+            <el-form-item prop="username" label="用户名">
+              <el-input
+                v-model="loginFormData.username"
+                :prefix-icon="User"
+                autocomplete="username"
+                placeholder="请输入用户名"
+              />
+            </el-form-item>
+            <el-form-item prop="password" label="密码">
+              <el-input
+                v-model="loginFormData.password"
+                :prefix-icon="Lock"
+                type="password"
+                show-password
+                autocomplete="current-password"
+                placeholder="请输入密码"
+              />
+            </el-form-item>
+            <el-form-item
+              v-if="loginFormData.openCaptcha"
+              prop="captcha"
+              label="验证码"
             >
-              <el-form-item prop="username" class="mb-6">
-                <el-input
-                  v-model="loginFormData.username"
-                  size="large"
-                  placeholder="请输入用户名"
-                  suffix-icon="user"
-                />
-              </el-form-item>
-              <el-form-item prop="password" class="mb-6">
-                <el-input
-                  v-model="loginFormData.password"
-                  show-password
-                  size="large"
-                  type="password"
-                  placeholder="请输入密码"
-                />
-              </el-form-item>
-              <el-form-item
-                v-if="loginFormData.openCaptcha"
-                prop="captcha"
-                class="mb-6"
+              <el-input
+                v-model="loginFormData.captcha"
+                class="flex-1 mr-5"
+                inputmode="numeric"
+                placeholder="请输入验证码"
+              />
+              <button
+                type="button"
+                class="login-captcha"
+                title="换一张验证码"
+                @click="loginVerify"
               >
-                <div class="flex w-full justify-between">
-                  <el-input
-                    v-model="loginFormData.captcha"
-                    placeholder="请输入验证码"
-                    size="large"
-                    class="flex-1 mr-5"
-                  />
-                  <div class="w-1/3 h-11 bg-[#c3d4f2] rounded">
-                    <img
-                      v-if="picPath"
-                      class="w-full h-full"
-                      :src="picPath"
-                      alt="请输入验证码"
-                      @click="loginVerify()"
-                    />
-                  </div>
-                </div>
-              </el-form-item>
-              <el-form-item class="mb-6">
-                <el-button
-                  class="shadow shadow-active h-11 w-full"
-                  type="primary"
-                  size="large"
-                  @click="submitForm"
-                  >登 录</el-button
-                >
-              </el-form-item>
-              <el-form-item v-if="isDev" class="mb-6">
-                <el-button
-                  class="shadow shadow-active h-11 w-full"
-                  type="primary"
-                  size="large"
-                  @click="checkInit"
-                  >前往初始化</el-button
-                >
-              </el-form-item>
-            </el-form>
-          </div>
-        </div>
-      </div>
-      <SignInBrandPanel />
-    </div>
-
-    <BottomInfo class="left-0 right-0 absolute bottom-3 mx-auto w-full z-20">
-      <div class="links items-center justify-center gap-2 hidden md:flex">
-        <a href="https://www.gin-vue-admin.com/" target="_blank">
+                <img v-if="picPath" :src="picPath" alt="换一张验证码" />
+                <span v-else>刷新验证码</span>
+              </button>
+            </el-form-item>
+            <el-button class="login-submit" native-type="submit" type="primary">
+              登录
+            </el-button>
+            <el-button v-if="isDev" class="login-init" @click="checkInit">
+              前往初始化
+            </el-button>
+          </el-form>
+        </main>
+      </SignInBrandPanel>
+      <nav class="login-links items-center gap-2 hidden md:flex" aria-label="框架资源">
+        <a href="https://www.gin-vue-admin.com/" target="_blank" rel="noopener noreferrer">
           <img src="@/assets/docs.png" class="w-8 h-8" alt="文档" />
         </a>
-        <a href="https://support.qq.com/product/371961" target="_blank">
+        <a href="https://support.qq.com/product/371961" target="_blank" rel="noopener noreferrer">
           <img src="@/assets/kefu.png" class="w-8 h-8" alt="客服" />
         </a>
-        <a
-          href="https://github.com/flipped-aurora/gin-vue-admin"
-          target="_blank"
-        >
-          <img src="@/assets/github.png" class="w-8 h-8" alt="github" />
+        <a href="https://github.com/flipped-aurora/gin-vue-admin" target="_blank" rel="noopener noreferrer">
+          <img src="@/assets/github.png" class="w-8 h-8" alt="GitHub" />
         </a>
-        <a href="https://space.bilibili.com/322210472" target="_blank">
+        <a href="https://space.bilibili.com/322210472" target="_blank" rel="noopener noreferrer">
           <img src="@/assets/video.png" class="w-8 h-8" alt="视频站" />
         </a>
-      </div>
-    </BottomInfo>
+      </nav>
+    </div>
   </div>
 </template>
 
@@ -129,12 +92,11 @@
   import { identityLoginURL } from '@/api/identity'
   import { captcha } from '@/api/user'
   import { checkDB } from '@/api/initdb'
-  import BottomInfo from '@/components/bottomInfo/bottomInfo.vue'
   import { onMounted, reactive, ref } from 'vue'
   import { ElMessage } from 'element-plus'
   import { useRouter } from 'vue-router'
   import { useUserStore } from '@/pinia/modules/user'
-  import Logo from '@/components/logo/index.vue'
+  import { Lock, User } from '@element-plus/icons-vue'
   import SignInBrandPanel from '@/components/logo/sign-in-panel.vue'
   import { isDev } from '@/utils/env.js'
 
@@ -189,7 +151,6 @@
     loginFormData.captchaId = ele.data?.captchaId
     loginFormData.openCaptcha = ele.data?.openCaptcha
   }
-
 
   // 登录相关操作
   const loginForm = ref(null)
@@ -286,3 +247,113 @@
     }
   }
 </script>
+
+<style scoped>
+  .login-scroll {
+    height: 100%;
+    height: 100dvh;
+    overflow: auto;
+  }
+
+  .gva-login {
+    min-height: 100%;
+  }
+
+  .gva-login-form {
+    --gva-on-accent: #fff;
+    --el-color-primary: var(--login-primary);
+    --el-color-danger: var(--login-error);
+  }
+
+  .gva-login-subtitle {
+    margin-bottom: var(--login-title-gap);
+  }
+
+  .gva-login-form .el-form-item {
+    margin-bottom: var(--login-gap);
+  }
+
+  .gva-login-form .el-form-item:last-of-type {
+    margin-bottom: var(--login-action-gap);
+  }
+
+  .gva-login-form .el-form-item.is-error:not(:last-of-type) {
+    margin-bottom: max(24px, var(--login-gap));
+  }
+
+  .gva-login-form :deep(.el-form-item__label) {
+    height: auto;
+    margin-bottom: 10px;
+    color: var(--login-label);
+    font-size: 14px;
+    line-height: 22px;
+    font-weight: 500;
+  }
+
+  .gva-login-form :deep(.el-input) {
+    --el-input-bg-color: var(--login-input);
+    --el-input-border-color: var(--login-edge);
+    --el-input-text-color: var(--login-ink);
+    --el-input-placeholder-color: var(--login-hint);
+    --el-input-icon-color: var(--login-icon);
+    --el-input-border-radius: 7px;
+    height: 48px;
+  }
+
+  .gva-login-form :deep(.el-input__icon) {
+    font-size: 18px;
+  }
+
+  .login-captcha {
+    height: 48px;
+    width: 33%;
+    border-radius: 7px;
+    overflow: hidden;
+    background: var(--login-track);
+    color: var(--login-link);
+    cursor: pointer;
+  }
+
+  .login-captcha img {
+    width: 100%;
+    height: 100%;
+  }
+
+  .login-submit.el-button {
+    --el-button-bg-color: var(--login-primary);
+    --el-button-border-color: var(--login-primary);
+    --el-button-hover-bg-color: var(--login-hover);
+    --el-button-hover-border-color: var(--login-hover);
+    --el-button-active-bg-color: var(--login-hover);
+    --el-button-active-border-color: var(--login-hover);
+    width: 100%;
+    height: 48px;
+    border-radius: 7px;
+    font-size: 16px;
+    font-weight: 600 !important;
+    letter-spacing: 3px;
+  }
+
+  .login-init.el-button {
+    width: 100%;
+    margin: 12px 0 0;
+  }
+
+  .login-links {
+    position: absolute;
+    bottom: 12px;
+    align-self: center;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--login-bg) 90%, transparent);
+  }
+
+  .dark .login-links img {
+    filter: brightness(0) invert(85%);
+  }
+
+  @media (max-width: 750px) and (max-height: 600px) {
+    .gva-login-content { padding-bottom: 12px; }
+    .gva-login::before { height: max(120px, 22svh); }
+  }
+</style>

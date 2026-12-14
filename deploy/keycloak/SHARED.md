@@ -60,9 +60,15 @@ python3 -B deploy/keycloak/customer_policy.py --issuer "$KEYCLOAK_ISSUER" --toke
 
 ## 致慧预览登录主题
 
-将仓库内的 `deploy/keycloak/themes/gva-console` 安装到 Keycloak 的 `/opt/keycloak/themes/gva-console`。运行中的预览容器可复制主题目录。重新创建容器时应从受控的主机目录只读挂载主题，或在启用该预览前重新安装。
+共享预览的致慧登录页默认使用 `gva-console` 机柜主题。`shared.py` 把 `gva-console` 和 `nightingale-ops` 复制到共享状态目录，`compose.shared.yaml` 分别只读挂载到 `/opt/keycloak/themes/` 下的同名目录。主题随共享服务保留，归档或销毁某个工作树不会删除它们。两者由各自的客户端选择，保留 Realm 及其他客户端原有的主题设置。
 
-在 Keycloak 中打开致慧预览专属客户端的「登录设置」，将 Login theme 设为 `gva-console`。管理 API 对应的客户端属性为 `login_theme`，清空后恢复 Realm 默认主题。共享 Realm 和客户夜莺客户端沿用各自已配置的主题。
+升级仅在容器内复制过主题的旧服务时，先备份当前主题、Compose 配置和账号库，再把主题放到共享状态目录的 `themes/` 下。核对共享 Compose 的数据卷和环境配置，补齐与 `compose.shared.yaml` 相同的只读挂载，然后重建 Keycloak 容器。保持原有外部卷，已有 Realm 无需重新导入。
+
+更新已挂载的致慧主题时，将 `deploy/keycloak/themes/gva-console/` 的内容同步到 `~/.local/state/gva-keycloak/themes/gva-console/`。单独执行 `make preview-refresh` 只刷新当前工作树的应用。验收时从实际预览地址进入登录页，确认浏览器加载 `gva-console/scene/scene.css` 及对应机柜图，再运行 `make preview-check` 验证登录流程。
+
+本地登录和统一登录独立打包。修改 `web/src/assets/login/` 后同步到 `gva-console/login/resources/scene/`。更新 `theme.properties` 中自定义 CSS 和 JS 的 `v` 参数，取文件 SHA-256 的前 12 位，以便浏览器获取新版本。`make verify` 检查两套资源和版本号。
+
+`preview_identity.py` 为新建预览客户端默认设置 `login_theme=gva-console`。重新配置时，已有的客户端主题设置优先。Keycloak 管理台的对应入口为致慧预览客户端的「登录设置 → Login theme」。
 
 ## 新 preview 接入
 
@@ -120,6 +126,8 @@ systemctl --user status gva-shared-auth-egress.service
 
 ### 夜莺站点的账号登录
 
-将 `deploy/keycloak/themes/nightingale-ops` 只读挂载到 `/opt/keycloak/themes/nightingale-ops`。运行中的开发容器也可复制此目录进行预览。只在目标夜莺站点的 LAN OIDC 客户端设置 `attributes.login_theme=nightingale-ops`，并将 `baseUrl` 设为该夜莺站点的 HTTPS 根地址。保留客户端现有回调地址、授权码流程和 PKCE 设置。配置后可在夜莺站点启用 `Center.SiteAccess.LANBrandedLogin`。用户从夜莺登录入口直接看到夜莺样式的账号密码表单，Keycloak 继续执行账号验证和首次改密。
+仓库的本地、共享及公司新建 Keycloak 都只读挂载 `nightingale-ops`。使用[公司安装器](../company-install/README.md#联动夜莺站点)时，`NIGHTINGALE_LAN_CLIENTS` 中登记的站点自动选择该主题并配置本站的本地管理员入口。外部服务需先将 `deploy/keycloak/themes/nightingale-ops` 只读挂载到 `/opt/keycloak/themes/nightingale-ops`。
+
+手工接入已有客户端时，只在目标夜莺站点的 LAN OIDC 客户端设置 `attributes.login_theme=nightingale-ops`，并将 `baseUrl` 设为该夜莺站点的 HTTPS 根地址。保留客户端的 `/callback` 回调、授权码流程和 PKCE 设置。新版夜莺默认启用 `Center.SiteAccess.LANBrandedLogin`。站点登记且登录客户端就绪后，用户从夜莺登录入口直接看到夜莺样式的账号密码表单，Keycloak 继续执行账号验证和首次改密。
 
 回退时先关闭夜莺的 `LANBrandedLogin`，再恢复该客户端原有的 `login_theme` 与 `baseUrl`。

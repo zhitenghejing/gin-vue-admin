@@ -16,8 +16,10 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
-html.gva-console-theme {
+// 首屏、公共路由和后台共用产品配色。仅后台布局依赖 gva-console-theme。
+html:root {
   color-scheme: light;
+  accent-color: var(--gva-accent);
   --gva-font-family: Inter, 'PingFang SC', 'PingFangSC-Regular', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Source Han Sans SC', 'Noto Sans SC', system-ui, sans-serif;
   --gva-canvas: #fcfcfd;
   --gva-surface: #ffffff;
@@ -80,6 +82,7 @@ html.gva-console-theme {
   --el-box-shadow-light: var(--gva-shadow);
   --el-box-shadow-lighter: var(--gva-shadow);
   --el-color-primary: var(--gva-accent);
+  --el-color-primary-rgb: var(--gva-custom-accent-rgb, 108, 83, 177);
   --el-color-primary-bg: var(--gva-active-bg);
   --el-color-primary-dark-2: color-mix(in srgb, var(--gva-accent) 82%, var(--gva-text));
   --el-color-primary-light-3: color-mix(in srgb, var(--gva-accent) 78%, var(--gva-surface));
@@ -99,8 +102,9 @@ html.gva-console-theme {
   --el-color-info-light-9: var(--gva-info-bg);
 }
 
-html.dark.gva-console-theme {
+html:root.dark {
   color-scheme: dark;
+  --el-color-primary-rgb: var(--gva-custom-accent-rgb, 148, 112, 255);
   --gva-canvas: #0c0c0e;
   --gva-surface: #161618;
   --gva-surface-raised: #1b1b1d;
@@ -128,19 +132,78 @@ html.dark.gva-console-theme {
   --gva-shadow: 0 8px 22px rgb(0 0 0 / 36%);
 }
 
-html.gva-console-theme {
+html:root {
   &,
-  body {
+  body,
+  #app {
     background: var(--gva-canvas);
     color: var(--gva-text);
     font-family: var(--gva-font-family);
     -webkit-font-smoothing: antialiased;
   }
 
-  #app {
-    background: var(--gva-canvas);
-    color: var(--gva-text);
+  .el-button--primary:where(:not(.is-plain, .is-link, .is-text)) {
+    --el-button-text-color: var(--gva-on-accent);
+    --el-button-hover-text-color: var(--gva-on-accent);
+    --el-button-active-text-color: var(--gva-on-accent);
+    --el-button-hover-bg-color: var(--gva-accent);
+    --el-button-hover-border-color: var(--gva-accent);
+    --el-button-active-bg-color: var(--gva-accent);
+    --el-button-active-border-color: var(--gva-accent);
+
+    &:hover:not(.is-disabled, .is-loading) {
+      box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--gva-on-accent) 24%, transparent);
+    }
   }
+
+  .el-button--primary:is(.is-link, .is-text, .is-plain):not(.is-disabled),
+  .el-link--primary:not(.is-disabled) {
+    --el-button-text-color: var(--gva-link);
+    --el-button-hover-text-color: var(--gva-active-text);
+    --el-button-active-text-color: var(--gva-active-text);
+    --el-link-text-color: var(--gva-link);
+    --el-link-hover-text-color: var(--gva-active-text);
+  }
+
+  .el-button--primary.is-plain:not(.is-disabled) {
+    --el-button-hover-bg-color: var(--gva-active-bg);
+    --el-button-active-bg-color: var(--gva-active-bg);
+  }
+
+  #nprogress {
+    .bar { background: var(--gva-accent); }
+    .peg { box-shadow: 0 0 10px var(--gva-accent), 0 0 5px var(--gva-accent); }
+    .spinner-icon {
+      border-top-color: var(--gva-accent);
+      border-left-color: var(--gva-accent);
+    }
+  }
+
+  // 媒体库和独立扫码上传页共用裁剪控件。
+  .vue-cropper {
+    .cropper-view-box { outline-color: var(--gva-accent); }
+    .crop-point { background-color: var(--gva-accent); }
+  }
+}
+
+html.gva-console-theme {
+  // 富文本的编辑和预览共用同一套正文、选区与工具栏配色。
+  --w-e-textarea-bg-color: var(--gva-surface);
+  --w-e-textarea-color: var(--gva-text);
+  --w-e-textarea-border-color: var(--gva-border-strong);
+  --w-e-textarea-slight-bg-color: var(--gva-fill-hover);
+  --w-e-textarea-slight-border-color: var(--gva-border);
+  --w-e-textarea-slight-color: var(--gva-text-muted);
+  --w-e-textarea-selected-border-color: var(--gva-accent);
+  --w-e-textarea-handler-bg-color: var(--gva-accent);
+  --w-e-toolbar-color: var(--gva-text-secondary);
+  --w-e-toolbar-bg-color: var(--gva-surface);
+  --w-e-toolbar-border-color: var(--gva-border);
+  --w-e-toolbar-active-color: var(--gva-active-text);
+  --w-e-toolbar-active-bg-color: var(--gva-active-bg);
+  --w-e-toolbar-disabled-color: var(--gva-text-muted);
+  --w-e-modal-button-bg-color: var(--gva-surface);
+  --w-e-modal-button-border-color: var(--gva-border);
 
   .gva-table-box,
   .gva-search-box,
@@ -190,14 +253,6 @@ html.gva-console-theme {
     border-radius: var(--gva-radius);
     color: var(--gva-warning);
     background: var(--gva-warning-bg);
-  }
-
-  .gva-console-footer {
-    color: var(--gva-text-secondary);
-
-    a {
-      color: var(--gva-link);
-    }
   }
 
   .el-card,
@@ -253,34 +308,6 @@ html.gva-console-theme {
 
   .el-button.is-circle {
     border-radius: 50%;
-  }
-
-  .el-button--primary:not(.is-plain, .is-link, .is-text) {
-    --el-button-text-color: var(--gva-on-accent);
-    --el-button-hover-text-color: var(--gva-on-accent);
-    --el-button-active-text-color: var(--gva-on-accent);
-    --el-button-hover-bg-color: var(--gva-accent);
-    --el-button-hover-border-color: var(--gva-accent);
-    --el-button-active-bg-color: var(--gva-accent);
-    --el-button-active-border-color: var(--gva-accent);
-
-    &:hover:not(.is-disabled, .is-loading) {
-      box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--gva-on-accent) 24%, transparent);
-    }
-  }
-
-  .el-button--primary:is(.is-link, .is-text, .is-plain):not(.is-disabled),
-  .el-link--primary:not(.is-disabled) {
-    --el-button-text-color: var(--gva-link);
-    --el-button-hover-text-color: var(--gva-active-text);
-    --el-button-active-text-color: var(--gva-active-text);
-    --el-link-text-color: var(--gva-link);
-    --el-link-hover-text-color: var(--gva-active-text);
-  }
-
-  .el-button--primary.is-plain:not(.is-disabled) {
-    --el-button-hover-bg-color: var(--gva-active-bg);
-    --el-button-active-bg-color: var(--gva-active-bg);
   }
 
   .el-input,
@@ -436,10 +463,6 @@ html.gva-console-theme {
   .el-dropdown :focus-visible {
     outline: 2px solid var(--gva-link);
     outline-offset: 2px;
-  }
-
-  #nprogress .bar {
-    background: var(--gva-accent) !important;
   }
 }
 

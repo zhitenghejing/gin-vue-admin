@@ -119,7 +119,8 @@ func TestOIDCLaunchChecksBrowserAndRecentMFA(t *testing.T) {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(grant{"site-a", "tenant-a", "employee-a", "grant-a", 3, now.Add(time.Hour), "launch-a"})
+		_ = json.NewEncoder(w).Encode(grant{SiteID: "site-a", TenantID: "tenant-a", PersonID: "employee-a", GrantID: "grant-a",
+			GrantVersion: 3, ExpiresAt: now.Add(time.Hour), RequestID: "launch-a"})
 	}))
 	t.Cleanup(control.Close)
 	g.control = peerClient{mustURL(t, control.URL), control.Client()}
@@ -266,7 +267,8 @@ func TestRemoteRequestsAreScopedAndSigned(t *testing.T) {
 	client.CheckRedirect = func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }
 	g.night = peerClient{mustURL(t, night.URL), client}
 	g.sessions[digest("gateway-cookie")] = session{
-		grant:  grant{"site-a", "tenant-a", "person-a", "grant-a", 3, now.Add(time.Hour), "req-a"},
+		grant: grant{SiteID: "site-a", TenantID: "tenant-a", PersonID: "person-a", GrantID: "grant-a",
+			GrantVersion: 3, ExpiresAt: now.Add(time.Hour), RequestID: "req-a"},
 		Issuer: g.issuer.String(), Subject: "subject", authUntil: now.Add(time.Minute),
 	}
 	request := func(method, path, origin, body string, withCookie bool) *httptest.ResponseRecorder {
@@ -383,7 +385,7 @@ func TestReachabilityIsReportedFromPrivateRoute(t *testing.T) {
 
 func TestHTTP2BodylessOperations(t *testing.T) {
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, err := readRequestBody(w, r); err != nil {
+		if _, err := readRequestBody(w, r, false); err != nil {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}

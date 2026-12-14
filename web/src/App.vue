@@ -1,8 +1,5 @@
 <template>
-  <div
-    id="app"
-    class="bg-gray-50 text-slate-700 !dark:text-slate-500 dark:bg-slate-800"
-  >
+  <div id="app">
     <el-config-provider :locale="zhCn" :size="appStore.config.global_size">
       <router-view />
       <Application />
@@ -15,15 +12,15 @@
   import Application from '@/components/application/index.vue'
   import { computed, watch } from 'vue'
   import { useRoute } from 'vue-router'
-  import { useAppStore, useUserStore } from '@/pinia'
+  import { useAppStore } from '@/pinia'
   import { CONSOLE_NAME } from '@/core/console-brand'
   import getPageTitle from '@/utils/page'
 
   const appStore = useAppStore()
-  const userStore = useUserStore()
   const route = useRoute()
-  const isConsoleRoute = computed(() => Boolean(userStore.token && route.matched.length &&
-    !route.meta.client && route.meta.consoleTheme !== false))
+  // 统一退出会先清空凭据，跳转完成前仍在显示当前路由。
+  const isConsoleRoute = computed(() => route.matched.length > 0 &&
+    !route.meta.client && route.meta.consoleTheme !== false)
   watch([isConsoleRoute, () => route.fullPath], ([enabled], [wasEnabled] = []) => {
     appStore.setConsoleTheme(enabled)
     if (enabled) {

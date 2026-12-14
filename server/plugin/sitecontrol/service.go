@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/url"
 	"slices"
 	"strings"
@@ -23,6 +24,7 @@ import (
 var (
 	ErrInvalid     = errors.New("站点权限参数无效")
 	ErrDenied      = errors.New("站点访问未授权")
+	errSelfGrant   = fmt.Errorf("%w，请由其他管理员开通或续期本人的站点访问权限", ErrDenied)
 	ErrConflict    = errors.New("站点状态已改变，请刷新后重试")
 	ErrUnavailable = errors.New("站点尚未同步或不可用")
 )
@@ -232,13 +234,15 @@ func (s Service) SaveSite(ctx context.Context, actor uint, input SiteInput) (Sit
 				}
 			}
 			replaceMachines = prior.AgentFingerprint != agent || prior.GatewayFingerprint != gateway
-			consentChanged := prior.Consent != site.Consent || !slices.Equal(prior.ApprovedGroupIDs, approved)
+			consentChanged := prior.Consent != site.Consent
+			groupsChanged := !slices.Equal(prior.ApprovedGroupIDs, approved)
 			site.Version = prior.Version + 1
 			site.GroupIDs = prior.GroupIDs
 			site.ObservedAt = prior.ObservedAt
 			if prior.RemoteOrigin == site.RemoteOrigin && !replaceMachines && !consentChanged {
 				site.ReadyVersion, site.ReadyGrantIDs, site.Healthy = prior.ReadyVersion, prior.ReadyGrantIDs, prior.Healthy
 				site.GatewayHealthy, site.GatewayObservedAt = prior.GatewayHealthy, prior.GatewayObservedAt
+				site.LocalWebScope, site.GatewayLocalWebScope = prior.LocalWebScope, prior.GatewayLocalWebScope
 			}
 			if err := tx.Save(&site).Error; err != nil {
 				return err
@@ -246,6 +250,10 @@ func (s Service) SaveSite(ctx context.Context, actor uint, input SiteInput) (Sit
 			// Consent and network identity changes require an explicit reissue.
 			if consentChanged || prior.RemoteOrigin != site.RemoteOrigin || replaceMachines {
 				if err := revokeGrants(tx, actor, "site_id = ?", site.ID); err != nil {
+					return err
+				}
+			} else if groupsChanged {
+				if err := revokeGrants(tx, actor, "site_id = ? AND (channel <> ? OR web_scope <> ?)", site.ID, Web, SiteLocalWebScope); err != nil {
 					return err
 				}
 			} else {
@@ -306,7 +314,7 @@ func revokeGrants(tx *gorm.DB, actor uint, condition string, args ...any) error 
 
 func recordRevision(tx *gorm.DB, grant Grant) error {
 	return tx.Create(&GrantRevision{GrantID: grant.ID, Version: grant.Version, StartsAt: grant.StartsAt,
-		EndsAt: grant.EndsAt, GroupIDs: grant.GroupIDs, Consent: grant.Consent, Active: grant.Active,
+		EndsAt: grant.EndsAt, GroupIDs: grant.GroupIDs, WebScope: grant.WebScope, Consent: grant.Consent, Active: grant.Active,
 		ActorID: grant.ActorID, At: time.Now().UTC()}).Error
 }
 
@@ -536,6 +544,7 @@ type GrantInput struct {
 	StartsAt        time.Time `json:"startsAt"`
 	EndsAt          time.Time `json:"endsAt"`
 	UpdateScope     bool      `json:"updateScope"`
+	WebScope        string    `json:"webScope,omitempty"`
 }
 
 func (s Service) SaveGrant(ctx context.Context, actor uint, input GrantInput) (Grant, error) {
@@ -543,6 +552,7 @@ func (s Service) SaveGrant(ctx context.Context, actor uint, input GrantInput) (G
 		input.GrantID != "" && (!idOK(input.GrantID) || input.ExpectedVersion == 0) ||
 		input.GrantID == "" && input.ExpectedVersion != 0 ||
 		input.Channel != Web && input.Channel != Mobile && input.Channel != Notify ||
+		input.WebScope != "" && (input.Channel != Web || input.WebScope != SiteLocalWebScope || input.UpdateScope) ||
 		input.StartsAt.IsZero() || !input.StartsAt.Before(input.EndsAt) || !time.Now().Before(input.EndsAt) {
 		return Grant{}, ErrInvalid
 	}
@@ -564,9 +574,11 @@ func (s Service) SaveGrant(ctx context.Context, actor uint, input GrantInput) (G
 			return err
 		}
 		if person.Kind == Engineer {
-			if priorPerson.AdminUserID == nil || person.AdminUserID == nil || *priorPerson.AdminUserID != *person.AdminUserID ||
-				*person.AdminUserID == actor {
+			if priorPerson.AdminUserID == nil || person.AdminUserID == nil || *priorPerson.AdminUserID != *person.AdminUserID {
 				return ErrDenied
+			}
+			if *person.AdminUserID == actor {
+				return errSelfGrant
 			}
 			if err := currentEngineer(tx, person, true); err != nil {
 				return err
@@ -590,15 +602,13 @@ func saveGrantVersion(tx *gorm.DB, actor uint, input GrantInput, person Person, 
 	if err := scopeAllowed(tx, site, person, input.Channel == Web); err != nil {
 		return Grant{}, err
 	}
-	if !siteFresh(site, time.Now()) {
-		return Grant{}, ErrUnavailable
-	}
-	scope := allowedGroups(site)
-	if len(scope) == 0 {
+	now := time.Now()
+	if !siteFresh(site, now) {
 		return Grant{}, ErrUnavailable
 	}
 	err := tx.First(&grant, "site_id = ? AND person_id = ? AND channel = ?", site.ID, person.ID, input.Channel).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	creating := errors.Is(err, gorm.ErrRecordNotFound)
+	if creating {
 		if input.GrantID != "" {
 			return Grant{}, ErrConflict
 		}
@@ -607,15 +617,36 @@ func saveGrantVersion(tx *gorm.DB, actor uint, input GrantInput, person Person, 
 		return Grant{}, err
 	} else if grant.ID != input.GrantID || grant.Version != input.ExpectedVersion {
 		return Grant{}, ErrConflict
-	} else if !input.UpdateScope {
-		scope = slices.DeleteFunc(scope, func(group int64) bool { return !slices.Contains(grant.GroupIDs, group) })
+	}
+
+	webScope := grant.WebScope
+	if input.WebScope == SiteLocalWebScope || creating && input.Channel == Web && localWebScopeReady(site, now) {
+		webScope = SiteLocalWebScope
+	}
+	scope := []int64{}
+	switch webScope {
+	case SiteLocalWebScope:
+		if !localWebScopeReady(site, now) {
+			return Grant{}, ErrUnavailable
+		}
+		if input.UpdateScope {
+			return Grant{}, ErrInvalid
+		}
+	case "":
+		scope = allowedGroups(site)
+		if !creating && !input.UpdateScope {
+			scope = slices.DeleteFunc(scope, func(group int64) bool { return !slices.Contains(grant.GroupIDs, group) })
+		}
 		if len(scope) == 0 {
 			return Grant{}, ErrUnavailable
 		}
+	default:
+		return Grant{}, ErrInvalid
 	}
 	grant.PersonID, grant.SiteID, grant.TenantID, grant.Channel = person.ID, site.ID, site.TenantID, input.Channel
 	grant.Version, grant.SiteVersion = grant.Version+1, site.Version+1
 	grant.StartsAt, grant.EndsAt = input.StartsAt.UTC(), input.EndsAt.UTC()
+	grant.WebScope = webScope
 	grant.GroupIDs, grant.Consent, grant.Active, grant.ActorID = scope, site.Consent, true, actor
 	if err := tx.Save(&grant).Error; err != nil {
 		return Grant{}, err

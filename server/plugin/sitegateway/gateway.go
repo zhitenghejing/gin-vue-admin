@@ -22,11 +22,12 @@ import (
 )
 
 const (
-	flowCookie    = "__Host-v17_gateway_flow"
-	sessionCookie = "__Host-v17_gateway"
-	remoteCookie  = "__Host-v17_remote"
-	loginLifetime = 2 * time.Minute
-	maxEntries    = 4096
+	flowCookie     = "__Host-v17_gateway_flow"
+	sessionCookie  = "__Host-v17_gateway"
+	remoteCookie   = "__Host-v17_remote"
+	loginLifetime  = 2 * time.Minute
+	maxEntries     = 4096
+	siteLocalScope = "site-local"
 )
 
 var identifier = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
@@ -45,6 +46,7 @@ type grant struct {
 	PersonID     string    `json:"personId"`
 	GrantID      string    `json:"grantId"`
 	GrantVersion uint64    `json:"grantVersion"`
+	WebScope     string    `json:"webScope,omitempty"`
 	ExpiresAt    time.Time `json:"expiresAt"`
 	RequestID    string    `json:"requestId"`
 }
@@ -96,11 +98,19 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		clearCookie(w, remoteCookie)
 		clearCookie(w, sessionCookie)
 		_, _ = w.Write([]byte("夜莺访问已结束。请回中控的「我的客户」重新进入。"))
-	case allowedRoute(r.Method, r.URL.Path):
+	case allowedRoute(r.Method, r.URL.Path) || g.siteLocalRouteAllowed(r):
 		g.forward(w, r)
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+func (g *Gateway) siteLocalRouteAllowed(r *http.Request) bool {
+	if !siteLocalRoute(r.Method, r.URL.Path) {
+		return false
+	}
+	session, _, ok := g.currentSession(r)
+	return ok && session.WebScope == siteLocalScope
 }
 
 func (g *Gateway) start(w http.ResponseWriter, r *http.Request) {
@@ -311,7 +321,8 @@ func (g *Gateway) forgetSession(w http.ResponseWriter, hash string) {
 }
 
 func (g grant) valid(site string, now time.Time) bool {
-	return g.SiteID == site && validIdentifier(g.TenantID) && validIdentifier(g.PersonID) && validIdentifier(g.GrantID) && validIdentifier(g.RequestID) && g.GrantVersion > 0 && now.Before(g.ExpiresAt)
+	return g.SiteID == site && validIdentifier(g.TenantID) && validIdentifier(g.PersonID) && validIdentifier(g.GrantID) &&
+		validIdentifier(g.RequestID) && g.GrantVersion > 0 && now.Before(g.ExpiresAt) && (g.WebScope == "" || g.WebScope == siteLocalScope)
 }
 
 func random() (string, error) {

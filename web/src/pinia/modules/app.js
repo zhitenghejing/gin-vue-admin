@@ -1,11 +1,9 @@
 import { defineStore } from 'pinia'
 import { ref, watchEffect, reactive } from 'vue'
-import { setBodyPrimaryColor } from '@/utils/format'
 import { useDark, usePreferredDark } from '@vueuse/core'
 import {
   consoleAppearanceDefaults,
   customConsoleColors,
-  LEGACY_PRIMARY_COLOR,
   normalizePrimaryColor,
   PRODUCT_PRIMARY_COLOR,
   restoreConsoleAppearance
@@ -123,11 +121,7 @@ export const useAppStore = defineStore('app', () => {
   })
 
   watchEffect((onCleanup) => {
-    if (!consoleTheme.value) {
-      onCleanup(setBodyPrimaryColor(LEGACY_PRIMARY_COLOR, isDark.value ? 'dark' : 'light'))
-      return
-    }
-    if (config.primaryColorMode !== 'custom') return
+    if (!consoleTheme.value || config.primaryColorMode !== 'custom') return
 
     const colors = customConsoleColors(config.primaryColor, isDark.value)
     const style = document.documentElement.style

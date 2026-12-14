@@ -77,13 +77,13 @@ func automaticAPI(t *testing.T) *autoFixture {
 	fixture.op = op
 	fixture.tenant, err = s.SaveTenant(t.Context(), op.ID, Tenant{Name: "Example"})
 	require.NoError(t, err)
-	a := API{service: s, admins: map[uint]bool{op.ID: true}, vpn: vpn, certIssuer: ca}
+	a := API{service: s, admins: operatorPolicy{users: map[uint]bool{op.ID: true}}, vpn: vpn, certIssuer: ca}
 	fixture.api = a
 	engine := gin.New()
 	engine.POST("/api/site-vpn/enroll", a.vpnEnroll)
 	engine.POST("/api/site-vpn/renew", a.vpnRenew)
 	group := engine.Group("/api/site-control", func(c *gin.Context) {
-		c.Set("claims", &request.CustomClaims{BaseClaims: request.BaseClaims{ID: op.ID}, SessionID: op.SessionID})
+		c.Set("claims", &request.CustomClaims{BaseClaims: request.BaseClaims{ID: op.ID, AuthorityId: op.authorityID}, SessionID: op.SessionID})
 	})
 	group.POST("/site", a.site)
 	group.POST("/site/oidc", a.provisionSiteOIDC)

@@ -161,6 +161,8 @@ func resetAccess(tx *gorm.DB, site Site, actor uint, updates map[string]any) err
 	updates["approved_group_ids"] = nil
 	updates["failed_person_ids"] = nil
 	updates["employee_session_revocation"] = false
+	updates["local_web_scope"] = false
+	updates["gateway_local_web_scope"] = false
 	return nil
 }
 

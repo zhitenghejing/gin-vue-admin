@@ -88,3 +88,36 @@ func TestCustomerGrantLaunchAndRevocationThroughGateway(t *testing.T) {
 	_, err = s.StartLaunch(ctx, actor, site.ID)
 	require.ErrorIs(t, err, ErrDenied)
 }
+
+func TestCustomerBatchRegrantPreservesSiteLocalWebScope(t *testing.T) {
+	ctx := t.Context()
+	s := openService(t)
+	s.Issuer = testIssuer
+	input, directory, site := newEmployeeOpening(t, s)
+	_, err := s.OpenEmployee(ctx, 1, input, directory)
+	require.NoError(t, err)
+	now := time.Now()
+	batch := CustomerGrantInput{TenantID: site.TenantID, SiteID: site.ID, Channel: Web,
+		StartsAt: now.Add(-time.Minute), EndsAt: now.Add(time.Hour)}
+	require.NoError(t, s.ReportGatewayHealth(ctx, site.ID, site.GatewayFingerprint, true, true))
+	var previousID string
+	for i := 0; i < 2; i++ {
+		snapshot, err := s.Snapshot(ctx, site.ID)
+		require.NoError(t, err)
+		require.NoError(t, s.Acknowledge(ctx, site.ID, Ack{Version: snapshot.Version, Healthy: true, LocalWebScope: true}))
+		result, err := s.SaveCustomerGrants(ctx, 1, batch)
+		require.NoError(t, err)
+		require.Equal(t, customerGrantResult{Saved: 1}, result)
+		var grant Grant
+		require.NoError(t, s.DB.First(&grant, "site_id = ? AND person_id = ? AND channel = ?", site.ID, input.ID, Web).Error)
+		require.Equal(t, SiteLocalWebScope, grant.WebScope)
+		require.Empty(t, grant.GroupIDs)
+		require.True(t, grant.Active)
+		if i == 0 {
+			previousID = grant.ID
+			require.NoError(t, s.Revoke(ctx, 1, grant.ID))
+		} else {
+			require.Equal(t, previousID, grant.ID)
+		}
+	}
+}

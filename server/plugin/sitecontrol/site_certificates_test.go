@@ -40,7 +40,7 @@ func TestSiteCertificateIssuance(t *testing.T) {
 	issuer, err := loadSiteCertificateIssuer(cfg.CACertFile, cfg.CAKeyFile)
 	require.NoError(t, err)
 	_, admin := newEngineer(t, s)
-	api := API{service: s, certIssuer: issuer, admins: map[uint]bool{admin.ID: true}}
+	api := API{service: s, certIssuer: issuer, admins: operatorPolicy{users: map[uint]bool{admin.ID: true}}}
 	tenant, err := s.SaveTenant(ctx, admin.ID, Tenant{Name: "test customer"})
 	require.NoError(t, err)
 	issue := func(id uint, tenantID string) SiteCertificateBundle {
@@ -48,7 +48,7 @@ func TestSiteCertificateIssuance(t *testing.T) {
 		r := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(r)
 		c.Request = httptest.NewRequest("POST", "/site-control/site/certificates", strings.NewReader(fmt.Sprintf(`{"tenantId":%q}`, tenantID)))
-		c.Set("claims", &request.CustomClaims{BaseClaims: request.BaseClaims{ID: id}, SessionID: admin.SessionID})
+		c.Set("claims", &request.CustomClaims{BaseClaims: request.BaseClaims{ID: id, AuthorityId: admin.authorityID}, SessionID: admin.SessionID})
 		api.issueSiteCertificates(c)
 		require.Equal(t, "no-store", r.Header().Get("Cache-Control"))
 		var result struct {

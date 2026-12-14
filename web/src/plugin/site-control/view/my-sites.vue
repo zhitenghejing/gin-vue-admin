@@ -59,9 +59,10 @@ const states = {
   expired: { label: '已到期', tone: 'info', action: '联系授权管理员' },
   scheduled: { label: '尚未生效', tone: 'warning', action: '等待生效' },
   syncing: { label: '等待站点同步', tone: 'warning', action: '授权待同步' },
+  'mapping-error': { label: '夜莺账号关联失败', tone: 'danger', action: '联系站点管理员' },
   offline: { label: '站点不可用', tone: 'danger', action: '站点暂不可用' }
 }
-const status = (state) => Object.hasOwn(states, state) ? states[state] : states.unauthorized
+const status = (state) => Object.prototype.hasOwnProperty.call(states, state) ? states[state] : states.unauthorized
 const sites = ref([])
 const loading = ref(false)
 const opening = ref('')

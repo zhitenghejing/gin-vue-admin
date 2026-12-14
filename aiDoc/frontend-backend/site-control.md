@@ -1,6 +1,6 @@
 # V1.7 托管中控
 
-致慧 管客户、人员、站点与访问许可。Keycloak 管人员认证。夜莺使用原有角色、用户组及业务组权限，对有访问许可的用户逐个资源复核。院方线下确认的范围登记在站点中，由有权的 致慧 管理员配置。
+致慧管理客户、人员、站点、派工和访问时段。Keycloak 验证人员身份。支持本地分配模式的工程师 Web 授权由夜莺管理员管理角色、团队和业务组。旧版 Web 授权、小程序和告警通知继续使用中控登记的院方批准业务组。
 
 每个客户登记一个主站点。客户员工批准名册与夜莺旧账号关联只同步至该主站点。
 
@@ -25,13 +25,14 @@
 
 ## 开通顺序
 
-1. 为运行环境设置 致慧 的 Keycloak Client、回调及管理服务账号。在 Keycloak 的浏览器流程中配置实际 MFA，给应用启用与该流程对应的 ACR。站点中控使用 `identity.require-company-admission: true`、`identity.console-mfa-acr` 和 `GVA_SITE_CONTROL_ENABLED=true`。
-2. 迁移身份表后，用 `go run ./cmd/identity -config <private.yaml> -user-id <id> -console-admit` 准入首个已绑定的公司管理员。设置 `GVA_SITE_CONTROL_ADMIN_USER_IDS` 指定中控管理员。具备用户管理权限的中控管理员可在「新增用户」同时开通准入，也可在「用户管理」开通或撤销已有绑定账号的准入。启用且获准入的公司账号可用于工程师派工。管理命令的 `-console-deny` 也可撤销准入。
+1. 为运行环境设置致慧的 Keycloak Client、回调及管理服务账号。站点中控使用 `identity.require-company-admission: true`、与客户端浏览器流程匹配的 `identity.console-mfa-acr` 及 `GVA_SITE_CONTROL_ENABLED=true`。正式安装入口默认配置密码流程，可按部署设置启用二次认证。见[公司中控安装](../../deploy/company-install/README.md)。
+2. 公司安装器自动准入首个超级管理员。手工部署可在迁移身份表后，用 `go run ./cmd/identity -config <private.yaml> -user-id <id> -console-admit` 准入已绑定的公司管理员。默认按当前会话的超级管理员角色 `888` 授予管理权限，设置 `GVA_SITE_CONTROL_ADMIN_USER_IDS` 后以显式名单为准。两种模式均要求账号启用、已准入、当前角色有效。具备用户管理权限的中控管理员可在「新增用户」开通准入，也可在「用户管理」开通或撤销准入。管理命令的 `-console-deny` 也可撤销准入。
 3. 配置额外的机器 mTLS 入口。环境变量为 `GVA_SITE_CONTROL_TLS_BIND`、`GVA_SITE_CONTROL_TLS_CERT_FILE`、`GVA_SITE_CONTROL_TLS_KEY_FILE` 和 `GVA_SITE_CONTROL_TLS_CLIENT_CA_FILE`。客户端 TLS 证书按站点登记 SHA-256 指纹。机器入口只允许指定同步或远程网关接口。管理员使用普通 致慧 Web 入口。
-4. 自动接入按上节操作。使用「手动配置」时，在「客户与站点 → 客户站点」登记固定远程 HTTPS 地址、院方约定、站点同步及网关证书指纹。保存时为夜莺和 VPN Web 网关注册各自的 Keycloak Client。通过站点行下载 OIDC 配置包，将 `site-oidc.toml` 中的字段合入夜莺现有 `[Center.SiteAccess]`，安装配置指向的私有 `site-oidc.secret`，并将 `gateway-oidc.json` 的字段合入该站点网关配置。证书、签名密钥和 VPN 地址沿用站点的接入配置。若注册暂不可用，可从站点行重试。夜莺同步业务组后，可选院方允许的业务组。续期默认保留原范围。授权历史记录时间、范围、操作人和院方约定。
-5. 在「工程师派工」选客户并一次选择多名现有公司人员。派工可在建站前或建站后进行。站点就绪后另开通有有效期的 Web 授权。从客户派工名单移除人员时会结束该关系并撤销其在该客户的各渠道授权。
-6. 核对夜莺同步并确认所需权限。工程师从「我的客户」进入站点。网关和夜莺的回调分别为 `/access/callback`、`/site/v17/callback`，均注册在同一站点 HTTPS 入口，分别使用独立 Client。网关和夜莺分别认证同一 Keycloak 人员。
-7. 在「站点访问授权」可选指定人员或客户全员。批量授权针对操作时已启用且符合该渠道条件的员工，已有有效授权跳过。编辑更新授权版本，删除立即撤销访问并保存历史。客户通过「客户站点」里的「客户访问入口」完成 Keycloak 多因素登录，再经 VPN Web 网关打开获授权的夜莺。夜莺继续按当地角色和业务组权限复核。
+4. 自动接入按上节操作。使用「手动配置」时，在「客户与站点 → 客户站点」登记固定远程 HTTPS 地址、院方约定、站点同步及网关证书指纹。保存时为夜莺和 VPN Web 网关注册各自的 Keycloak Client。通过站点行下载 OIDC 配置包，将 `site-oidc.toml` 中的字段合入夜莺现有 `[Center.SiteAccess]`，安装配置指向的私有 `site-oidc.secret`，并将 `gateway-oidc.json` 的字段合入该站点网关配置。证书、签名密钥和 VPN 地址沿用站点的接入配置。若注册暂不可用，可从站点行重试。需要旧版 Web、小程序或告警通知时，可在夜莺同步后选院方允许的业务组。留空时取新开授权当时的全部同步组。旧版续期保留原批准范围，选择更新范围后才加入新组。
+5. 在「工程师派工」选客户并一次选择多名已准入的公司人员。派工可在建站前或建站后进行。站点就绪后另开通有有效期的 Web 授权。本人选项会禁用，须由其他管理员开通或续期。从客户派工名单移除人员时会结束该关系并撤销其在该客户的各渠道授权。
+6. 站点和远程网关都确认支持本地分配模式后，新开 Web 授权默认由夜莺管理数据范围。旧授权续期时保留原模式，管理员可以显式选择改为夜莺本地分配。切换产生新的授权版本，工程师重新进入；旧授权记录可在历史中查看。变更中控登记的业务组只影响仍依赖中控范围的授权。
+7. 核对夜莺同步并确认所需权限。工程师从「我的客户」进入站点。网关和夜莺的回调分别为 `/access/callback`、`/site/v17/callback`，均注册在同一站点 HTTPS 入口，分别使用独立 Client。网关和夜莺分别认证同一 Keycloak 人员。
+8. 在「站点访问授权」可选指定人员或客户全员。批量授权针对操作时已启用且符合该渠道条件的员工，已有有效授权跳过。编辑更新授权版本，删除立即撤销访问并保存历史。客户通过「客户站点」里的「客户访问入口」完成 Keycloak 多因素登录，再经 VPN Web 网关打开获授权的夜莺。夜莺继续按当地角色和业务组权限复核。
 
 客户访问入口读取 `GVA_SITE_CUSTOMER_OIDC_CONFIG` 指向的私有 JSON，包含 `clientId`、`clientSecret`、`requiredACR`。在同一 Realm 为这个独立 Client 注册 `/api/site-control/customer/callback`，绑定核验等级 2 的浏览器流程，并将 `acr` 和 `basic` 纳入默认客户端范围。设置 `browserFlowId` 可使新建的站点网关复用同一 MFA 流程。站点注册使用 Keycloak 服务账号的 `create-client` 权限。用于预览时，可在已有身份配置上执行 `scripts/preview_identity.py --site-control-oidc --customer-mfa-flow <流程名称>`。
 
@@ -45,6 +46,8 @@
 
 ## 客户员工开户
 
+新开户的登录账号在夜莺首次建档时用作用户名，最多 64 个字符。保留 root、admin 和 ZT_ 前缀，禁止空白。名册只向本客户主站点提供已完成开户且身份匹配的 username。localUsername 仅用于已核验旧账号，不能用同名自动关联。站点首次建档分配「员工只读」及「员工团队」，后续权限由夜莺管理员维护。已建档账号保留本地名称及原有权限。升级时先更新中控，再更新夜莺。
+
 1. 按[共享 Keycloak 部署手册](../../deploy/keycloak/SHARED.md)核对 Realm 的邮箱策略和开户身份标记。打开「客户与站点 → 客户人员 → 新增客户员工」，选择所属客户，填账号、姓、名和临时密码。手机和邮箱可选，作为 致慧 联系资料。开户人员私下交付临时密码。致慧 和夜莺保留业务及身份关联，凭据由 Keycloak 管理。
 2. 开户失败时在开户记录里继续同一申请。恢复已创建的身份会沿用首次写入的临时密码。原邮件邀请可查询。历史邀请若已在 Keycloak 建号，可核对后使用「登记已有身份」，再为该人员重置临时密码。旧账号关联失败时可更正已核验的用户名。
 3. 站点同步后，员工从自己的夜莺入口登录。Keycloak 验证临时密码并要求设置新密码。授权完成后，夜莺核对本站员工名册，再建立本地会话。院方管理员在夜莺按岗位分配业务角色和业务组。
@@ -55,6 +58,7 @@
 - 浏览器 `GET /site-control/my-sites` 按派工返回客户、站点和 Web 授权。未配置站点时状态为 `no-site`，页面禁止进入夜莺。其他状态为 `ready`、`unauthorized`、`scheduled`、`expired`、`syncing`、`offline`。浏览器 `POST /site-control/launch` 传 `siteId`，返回固定站点入口及短时一次性凭证。派工、本地权限、站点健康和授予访问的状态各自判断。
 - 后台 `GET /site-control/overview` 返回配置、开户记录和当前可派工的公司账号，`GET /site-control/person-status` 核对激活和名册，`GET /site-control/grant-history` 和 `GET /site-control/audit` 分页返回授权版本及访问记录。`POST /site-control/employee` 开户，`POST /site-control/employee/reset-password` 重置临时密码。`POST /site-control/{tenant,site,person,assignment,grant,revoke}` 执行其他管理动作。保存派工携带客户 ID、修改后的工程师 ID 列表以及打开表单时的名单，遇到并发修改需要刷新。续期携带授权 ID 和期望版本。
 - 机器 `GET /api/site-control/agent/snapshot` 获取该证书对应站点的完整版本，`POST /api/site-control/agent/ack` 确认本地已应用的版本、实际业务组、各渠道就绪权限和关联失败的人员。远程入口通过 `/api/site-control/gateway/consume`、`/api/site-control/gateway/check` 核验凭证、原始 致慧 会话及当前权限。退出发起跳转的 致慧 会话后，其远程维护会话也失效。
+- 工程师快照的 `username` 和 `name` 分别取致慧公司用户名和昵称，未设昵称时用用户名。`webScope: "site-local"` 表示由夜莺本地分配权限，业务组清单为空。缺少 `webScope` 的授权按旧版处理。站点 ACK 和网关健康报告各自使用 `localWebScope` 声明支持，二者失效时中控暂停此模式访问，已发放的本地分配模式继续要求夜莺确认当前授权版本。
 - 远程访问为每站点配置一个 `server/cmd/site-access-gateway` 实例，并经受控 OpenVPN 网络指向夜莺 mTLS 入口。上线只公开受控网关 origin，夜莺站点 mTLS 端口在批准的网段。关闭 Web 授权只撤对应站点的远程访问。
 
 ## 交付 OpenVPN 站点连接服务

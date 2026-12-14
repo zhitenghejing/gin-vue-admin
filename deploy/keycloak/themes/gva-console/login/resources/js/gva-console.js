@@ -1,29 +1,57 @@
-document.addEventListener('DOMContentLoaded', () => {
-    if (document.documentElement.lang === 'en') {
-        document.documentElement.lang = 'zh-Hans';
+(() => {
+    const storageKey = 'zhihui.login.theme';
+    const system = matchMedia('(prefers-color-scheme: dark)');
+    let mode = 'auto';
+    try {
+        const saved = localStorage.getItem(storageKey);
+        if (['light', 'dark', 'auto'].includes(saved)) mode = saved;
+    } catch {
+        // Storage can be unavailable in a private browsing context.
     }
 
-    if (document.body.dataset.pageId !== 'login-login') {
-        return;
+    function applyTheme() {
+        const dark = mode === 'auto' ? system.matches : mode === 'dark';
+        document.documentElement.classList.toggle('pf-v5-theme-dark', dark);
+        document.querySelectorAll('.gva-theme-mode-item').forEach(button => {
+            button.setAttribute('aria-pressed', String(button.value === mode));
+        });
     }
 
-    const heading = document.getElementById('kc-page-title');
-    const description = document.getElementById('gva-login-description');
-    if (heading && description) {
-        heading.after(description.content.cloneNode(true));
-    }
+    applyTheme();
+    system.addEventListener('change', applyTheme);
 
-    for (const id of ['username', 'password']) {
-        const input = document.getElementById(id);
-        const label = input?.labels?.[0]?.textContent.trim();
-        if (label) {
-            input.placeholder = '请输入' + label;
+    document.addEventListener('DOMContentLoaded', () => {
+        if (document.documentElement.lang === 'en') {
+            document.documentElement.lang = 'zh-Hans';
         }
-    }
 
-    const help = document.querySelector('.gva-login-help');
-    const resetLink = document.querySelector('#kc-form-login .pf-v5-c-form__helper-text a');
-    if (help && resetLink) {
-        help.replaceChildren(resetLink);
-    }
-});
+        const theme = document.getElementById('gva-login-theme');
+        if (theme) {
+            document.getElementById('kc-header')?.append(theme.content);
+            document.querySelectorAll('.gva-theme-mode-item').forEach(button => {
+                button.addEventListener('click', () => {
+                    mode = button.value;
+                    applyTheme();
+                    try {
+                        localStorage.setItem(storageKey, mode);
+                    } catch {
+                        // Keep the selected theme for this page.
+                    }
+                });
+            });
+            applyTheme();
+        }
+
+        if (document.body.dataset.pageId !== 'login-login') return;
+
+        const heading = document.getElementById('kc-page-title');
+        const description = document.getElementById('gva-login-description');
+        if (heading && description) heading.after(description.content);
+
+        for (const id of ['username', 'password']) {
+            const input = document.getElementById(id);
+            const label = input?.labels?.[0]?.textContent.trim();
+            if (label) input.placeholder = '请输入' + label;
+        }
+    });
+})();

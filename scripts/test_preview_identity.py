@@ -68,6 +68,7 @@ class IdentityPreviewTests(unittest.TestCase):
         self.assertFalse(definition['directAccessGrantsEnabled'])
         self.assertFalse(definition['publicClient'])
         self.assertEqual(definition['attributes']['pkce.code.challenge.method'], 'S256')
+        self.assertEqual(definition['attributes']['login_theme'], 'gva-console')
         self.assertEqual(definition['attributes']['post.logout.redirect.uris'], 'https://example.test/')
         self.assertEqual(definition['attributes']['backchannel.logout.url'],
                          'https://example.test/api/admin/auth/backchannel-logout')

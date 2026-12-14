@@ -6,6 +6,7 @@ import (
 	"net/mail"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/flipped-aurora/gin-vue-admin/server/service/system"
@@ -62,6 +63,14 @@ type employeeDirectory interface {
 
 func validEmployeePassword(password string) bool {
 	return len(password) <= 256 && utf8.ValidString(password) && utf8.RuneCountInString(password) >= 8
+}
+
+func (info EmployeeBasics) displayName() string {
+	separator := " "
+	if strings.ContainsFunc(info.LastName, func(r rune) bool { return unicode.Is(unicode.Han, r) }) {
+		separator = ""
+	}
+	return info.LastName + separator + info.FirstName
 }
 
 func normalizeEmployee(info *EmployeeBasics) error {
@@ -168,6 +177,13 @@ func reserveEmployeeOpening(db *gorm.DB, input EmployeeOpeningInput) (EmployeeOp
 		if !validEmployeePassword(input.Password) {
 			return errEmployeePassword
 		}
+		// Existing openings remain resumable. Reserve the site's local recovery
+		// and engineer names before creating a new directory identity.
+		if input.Username == "root" || input.Username == "admin" || strings.HasPrefix(input.Username, "zt_") ||
+			strings.ContainsFunc(input.Username, unicode.IsSpace) || utf8.RuneCountInString(input.Username) > 64 ||
+			utf8.RuneCountInString(input.displayName()) > 64 {
+			return ErrInvalid
+		}
 		var legacy int64
 		if err := tx.Model(&Invitation{}).Where("id = ?", input.ID).Count(&legacy).Error; err != nil {
 			return err
@@ -213,7 +229,7 @@ func (s Service) bindEmployeeOpening(db *gorm.DB, opening EmployeeOpening, profi
 		if err := system.ReserveCustomerEmployeeIdentity(tx, profile.Issuer, profile.Subject); err != nil {
 			return err
 		}
-		person := Person{ID: opening.ID, Name: opening.LastName + " " + opening.FirstName,
+		person := Person{ID: opening.ID, Name: opening.displayName(),
 			Kind: Employee, TenantID: opening.TenantID, Issuer: profile.Issuer, Subject: profile.Subject}
 		if err := tx.Create(&person).Error; err != nil {
 			return err
