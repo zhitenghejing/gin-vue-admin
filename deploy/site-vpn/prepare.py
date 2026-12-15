@@ -62,7 +62,7 @@ def atomic_write(path, content):
         Path(temporary).unlink(missing_ok=True)
 
 
-def prepare(registry, subnet, bind, site_port, output, alert_port=None):
+def prepare(registry, subnet, bind, site_port, output, alert_port=None, control_port=None, issuer_port=None):
     protocol = {'udp': 'udp4', 'tcp': 'tcp4-server'}.get(registry.get('protocol'))
     vpn_port = registry.get('remotePort')
     if not protocol or type(vpn_port) is not int or not 1 <= vpn_port <= 65535:
@@ -72,6 +72,14 @@ def prepare(registry, subnet, bind, site_port, output, alert_port=None):
     if alert_port is not None and (not 1 <= alert_port <= 65535 or alert_port == site_port
                                    or (alert_port == vpn_port and protocol != 'udp4')):
         raise ValueError('choose a valid alert port distinct from the site and TCP VPN ports')
+    if control_port is not None or issuer_port is not None:
+        ports = (control_port, issuer_port)
+        reserved = {site_port, alert_port}
+        if protocol != 'udp4':
+            reserved.add(vpn_port)
+        if (any(type(port) is not int or not 1 <= port <= 65535 or port in reserved for port in ports)
+                or control_port == issuer_port):
+            raise ValueError('choose two distinct control and issuer ports for site connections')
     if not 16 <= subnet.prefixlen <= 29 or not any(subnet.subnet_of(network) for network in PRIVATE_NETWORKS):
         raise ValueError('use a dedicated RFC 1918 subnet with prefix length between 16 and 29')
     server_ip = subnet.network_address + 1
@@ -139,6 +147,8 @@ def prepare(registry, subnet, bind, site_port, output, alert_port=None):
                 path.unlink()
         atomic_write(output / 'site-port', f'{site_port}\n')
         atomic_write(output / 'alert-ingress', f'{server_ip} {subnet} {alert_port}\n' if alert_port is not None else '')
+        atomic_write(output / 'site-ingress',
+                     f'{server_ip} {subnet} {control_port} {issuer_port}\n' if control_port is not None else '')
         atomic_write(output / 'server.conf', '\n'.join(directives) + '\n')
 
 
@@ -150,13 +160,16 @@ def main():
     parser.add_argument('--bind', default='0.0.0.0', type=ipaddress.IPv4Address, help='company host IPv4 bind address')
     parser.add_argument('--site-port', default=8443, type=int, help='tunnel-side Nightingale TCP port')
     parser.add_argument('--alert-port', type=int, help='enable a TCP port on the hub tunnel address for GVA alert ingestion')
+    parser.add_argument('--control-port', type=int, help='machine mTLS port on the OpenVPN server')
+    parser.add_argument('--issuer-port', type=int, help='fixed Keycloak TLS port on the OpenVPN server')
     args = parser.parse_args()
     try:
         with args.config.open(encoding='utf-8') as stream:
             registry = json.load(stream, object_pairs_hook=unique_fields)
         if not isinstance(registry, dict):
             raise ValueError('VPN registry must be a JSON object')
-        prepare(registry, args.subnet, args.bind, args.site_port, args.output, args.alert_port)
+        prepare(registry, args.subnet, args.bind, args.site_port, args.output, args.alert_port,
+                args.control_port, args.issuer_port)
     except (OSError, ValueError, TypeError) as exc:
         parser.exit(1, f'{exc}\n')
 

@@ -55,14 +55,16 @@ type vpnHubEnrollment struct {
 	SiteIDs       []string          `json:"siteIds"`
 	SiteAddresses map[string]string `json:"siteAddresses"`
 	ManagedSubnet string            `json:"managedSubnet,omitempty"`
+	ManagedPool   string            `json:"managedPool,omitempty"`
 	ManagedSites  []vpnManagedSite  `json:"managedSites,omitempty"`
 }
 
 type vpnHubOverview struct {
-	Enrollment *vpnHubEnrollment `json:"enrollment,omitempty"`
-	Enabled    bool              `json:"enabled"`
-	Config     vpnHubConfig      `json:"config"`
-	Clients    []vpnHubClient    `json:"clients"`
+	Enrollment *vpnHubEnrollment    `json:"enrollment,omitempty"`
+	Connection *vpnServerConnection `json:"connection,omitempty"`
+	Enabled    bool                 `json:"enabled"`
+	Config     vpnHubConfig         `json:"config"`
+	Clients    []vpnHubClient       `json:"clients"`
 }
 
 func (s vpnHubSettings) valid() bool {

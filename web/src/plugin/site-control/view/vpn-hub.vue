@@ -1,48 +1,71 @@
 <template>
   <div v-loading="loading" class="min-h-24">
+    <section v-if="hub?.connection" class="mb-6 max-w-3xl">
+      <div class="mb-3 flex flex-wrap items-center gap-3">
+        <h3 class="font-semibold">OpenVPN 服务端连接</h3>
+        <el-tag v-if="hub.enabled" type="success">{{ hub.enrollment ? '已连接 · 可签发接入码' : '已连接 · 只读' }}</el-tag>
+        <el-tag v-else-if="hub.connection.selectedId" type="warning">连接暂不可用</el-tag>
+        <el-tag v-else type="info">未连接</el-tag>
+      </div>
+      <el-form label-position="top" @submit.prevent="connectServer">
+        <el-form-item label="选择服务端">
+          <div class="flex w-full flex-wrap items-center gap-2">
+            <el-select v-model="profileDraft" class="!w-72" placeholder="选择部署时登记的服务端" :disabled="connecting">
+              <el-option v-for="profile in hub.connection.profiles" :key="profile.id"
+                :label="`${profile.label}（${profile.remoteHost}:${profile.remotePort}/${profile.protocol.toUpperCase()}）`" :value="profile.id" />
+            </el-select>
+            <el-button type="primary" native-type="submit" :disabled="!profileDraft || loading" :loading="connecting">
+              {{ profileDraft === hub.connection.selectedId ? '重新测试' : '测试并连接' }}
+            </el-button>
+          </div>
+        </el-form-item>
+      </el-form>
+      <el-alert v-if="connectionError" :title="connectionError" type="error" :closable="false" />
+      <el-alert v-else-if="hub.connection.unavailable" title="暂时无法读取服务端。确认 OpenVPN 正在运行后重新测试。"
+        type="warning" :closable="false" />
+    </section>
     <el-alert v-if="error" :title="error" type="error" :closable="false" class="mb-4" />
-    <el-alert v-else-if="hub && !hub.enabled" title="当前 GVA 未连接 OpenVPN 服务端" type="info" :closable="false" class="mb-4" />
+    <el-alert v-else-if="hub && !hub.enabled && !hub.connection" title="当前 GVA 未连接 OpenVPN 服务端。请在部署时登记可用连接。" type="info" :closable="false" class="mb-4" />
+    <section v-if="hub?.enrollment" class="mb-6">
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h3 class="font-semibold">客户 VPN 配置</h3>
+        <span class="text-sm">服务端 {{ hub.enrollment.remoteHost }}:{{ hub.enrollment.remotePort }}/{{ hub.enrollment.protocol.toUpperCase() }}</span>
+      </div>
+      <div class="mb-3 flex flex-wrap items-center gap-2">
+        <el-button v-if="hub.enrollment.managedSubnet" type="primary" @click="openSiteForm">新建 VPN 配置</el-button>
+        <el-select v-model="siteId" aria-label="筛选 VPN 站点" placeholder="全部 VPN 站点" clearable filterable class="!w-72">
+          <el-option v-for="site in vpnSites" :key="site.id" :label="`${site.name}（${site.tunnelAddress}）`" :value="site.id" />
+        </el-select>
+      </div>
+      <el-table :data="visibleSites" row-key="id" empty-text="暂无 VPN 站点">
+        <el-table-column label="客户 / VPN 站点" min-width="185" show-overflow-tooltip>
+          <template #default="{ row }">
+            {{ row.name }}
+            <el-tag v-if="!row.tenantId" class="ml-1" size="small" type="info">未关联客户</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="tunnelAddress" label="固定隧道 IP" min-width="135" />
+        <el-table-column label="连接状态" width="110">
+          <template #default="{ row }">
+            <el-tag :type="row.connection && !error ? 'success' : 'info'">{{ error ? '状态暂不可用' : row.connection ? '已连接' : '未连接' }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="来源地址" min-width="160" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.connection?.realAddress || '—' }}</template>
+        </el-table-column>
+        <el-table-column label="连接时间" min-width="170">
+          <template #default="{ row }">{{ row.connection ? formatDate(row.connection.connectedAt) : '—' }}</template>
+        </el-table-column>
+        <el-table-column prop="notes" label="备注" min-width="140" show-overflow-tooltip />
+        <el-table-column label="操作" width="175">
+          <template #default="{ row }">
+            <el-button type="primary" link :disabled="working" @click="enrollSite(row)">获取接入码</el-button>
+            <el-button v-if="row.vpnOnly || hub.enrollment.managedSubnet" type="danger" link :disabled="working" :loading="deleting === row.id" @click="deleteSite(row)">{{ row.vpnOnly ? '删除' : '移除 VPN' }}</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </section>
     <template v-if="hub?.enabled">
-      <section v-if="hub.enrollment" class="mb-6">
-        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h3 class="font-semibold">客户 VPN 配置</h3>
-          <span class="text-sm">服务端 {{ hub.enrollment.remoteHost }}:{{ hub.enrollment.remotePort }}/{{ hub.enrollment.protocol.toUpperCase() }}</span>
-        </div>
-        <div class="mb-3 flex flex-wrap items-center gap-2">
-          <el-button v-if="hub.enrollment.managedSubnet" type="primary" @click="openSiteForm">新建 VPN 配置</el-button>
-          <el-select v-model="siteId" aria-label="筛选 VPN 站点" placeholder="全部 VPN 站点" clearable filterable class="!w-72">
-            <el-option v-for="site in vpnSites" :key="site.id" :label="`${site.name}（${site.tunnelAddress}）`" :value="site.id" />
-          </el-select>
-        </div>
-        <el-table :data="visibleSites" row-key="id" empty-text="暂无 VPN 站点">
-          <el-table-column label="客户 / VPN 站点" min-width="185" show-overflow-tooltip>
-            <template #default="{ row }">
-              {{ row.name }}
-              <el-tag v-if="!row.tenantId" class="ml-1" size="small" type="info">未关联客户</el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="tunnelAddress" label="固定隧道 IP" min-width="135" />
-          <el-table-column label="连接状态" width="110">
-            <template #default="{ row }">
-              <el-tag :type="row.connection && !error ? 'success' : 'info'">{{ error ? '状态暂不可用' : row.connection ? '已连接' : '未连接' }}</el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column label="来源地址" min-width="160" show-overflow-tooltip>
-            <template #default="{ row }">{{ row.connection?.realAddress || '—' }}</template>
-          </el-table-column>
-          <el-table-column label="连接时间" min-width="170">
-            <template #default="{ row }">{{ row.connection ? formatDate(row.connection.connectedAt) : '—' }}</template>
-          </el-table-column>
-          <el-table-column prop="notes" label="备注" min-width="140" show-overflow-tooltip />
-          <el-table-column label="操作" width="175">
-            <template #default="{ row }">
-              <el-button type="primary" link :disabled="working" @click="enrollSite(row)">获取接入码</el-button>
-              <el-button v-if="row.vpnOnly || hub.enrollment.managedSubnet" type="danger" link :disabled="working" :loading="deleting === row.id" @click="deleteSite(row)">{{ row.vpnOnly ? '删除' : '移除 VPN' }}</el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-      </section>
-
       <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
         <h3 class="font-semibold">在线客户端 · {{ hub.clients.length }}</h3>
         <div class="flex flex-wrap items-center gap-2">
@@ -51,7 +74,7 @@
         </div>
       </div>
       <el-table :data="clients" row-key="session" empty-text="没有符合条件的在线客户端">
-        <el-table-column label="VPN 站点" min-width="140" show-overflow-tooltip>
+        <el-table-column v-if="hub.enrollment" label="VPN 站点" min-width="140" show-overflow-tooltip>
           <template #default="{ row }">{{ siteName(row) }}</template>
         </el-table-column>
         <el-table-column prop="name" label="客户端证书名" min-width="185" show-overflow-tooltip />
@@ -63,7 +86,7 @@
         <el-table-column label="接收 / 发送" min-width="145">
           <template #default="{ row }">{{ bytes(row.received) }} / {{ bytes(row.sent) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="110">
+        <el-table-column v-if="!hub.connection" label="操作" width="110">
           <template #default="{ row }">
             <el-button type="danger" link :disabled="working || loading" :loading="disconnecting === row.session" @click="disconnect(row)">临时断开</el-button>
           </template>
@@ -74,7 +97,7 @@
         <el-collapse-item title="服务端配置" name="settings">
           <div class="mb-5 max-w-3xl">
             <el-form label-position="top">
-              <div class="grid gap-x-4 sm:grid-cols-3">
+              <div v-if="!hub.connection" class="grid gap-x-4 sm:grid-cols-3">
                 <el-form-item label="心跳间隔（秒）">
                   <el-input-number v-model="draft.ping" :min="1" :max="120" :disabled="working" />
                 </el-form-item>
@@ -88,9 +111,11 @@
               <el-form-item label="当前文件 settings.conf">
                 <el-input :model-value="hub.config.file.trimEnd()" type="textarea" :rows="2" readonly />
               </el-form-item>
-              <el-button type="primary" :disabled="!changed || !valid || loading" :loading="saving" @click="save">保存并重载</el-button>
-              <el-button v-if="changed" :disabled="working || loading" @click="load(true)">放弃修改</el-button>
-              <span v-if="!valid" class="ml-3 text-sm text-red-600">断线超时至少为心跳间隔的两倍。</span>
+              <template v-if="!hub.connection">
+                <el-button type="primary" :disabled="!changed || !valid || loading" :loading="saving" @click="save">保存并重载</el-button>
+                <el-button v-if="changed" :disabled="working || loading" @click="load(true)">放弃修改</el-button>
+                <span v-if="!valid" class="ml-3 text-sm text-red-600">断线超时至少为心跳间隔的两倍。</span>
+              </template>
             </el-form>
           </div>
         </el-collapse-item>
@@ -108,8 +133,9 @@
         <el-form-item label="固定隧道 IP" required>
           <div class="flex w-full flex-wrap items-center gap-2">
             <el-input :model-value="hub?.enrollment?.managedSubnet" aria-label="固定网段" readonly class="!w-40" />
-            <el-input-number v-model="newSite.host" aria-label="主机位" :min="2" :max="hostLimit" :precision="0" :disabled="creating" />
+            <el-input-number v-model="newSite.host" aria-label="主机位" :min="hostRange.min" :max="hostRange.max" :precision="0" :disabled="creating" />
           </div>
+          <div v-if="hub?.enrollment?.managedPool" class="mt-1 text-sm">可分配地址段 {{ hub.enrollment.managedPool }}</div>
           <div class="mt-1 text-sm">固定网段 + 主机位偏移 → {{ tunnelAddress || '—' }}</div>
         </el-form-item>
         <el-form-item label="备注">
@@ -128,12 +154,15 @@
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { formatDate } from '@/utils/format'
-import { getVPNHub, saveVPNHub, disconnectVPNHub, createVPNHubSite, deleteVPNHubSite } from '../api/site-control.js'
+import { getVPNHub, selectVPNServer, saveVPNHub, disconnectVPNHub, createVPNHubSite, deleteVPNHubSite } from '../api/site-control.js'
 
 const props = defineProps({ sites: { type: Array, required: true }, tenants: { type: Array, required: true } })
-const emit = defineEmits(['enroll'])
+const emit = defineEmits(['enroll', 'changed'])
 
 const hub = ref(null)
+const profileDraft = ref('')
+const connecting = ref(false)
+const connectionError = ref('')
 const siteId = ref('')
 const siteFormOpen = ref(false)
 const siteFormError = ref('')
@@ -149,17 +178,26 @@ const availableCustomers = computed(() => {
   const configured = new Set(vpnSites.value.map((site) => site.tenantId).filter(Boolean))
   return props.tenants.filter((tenant) => !configured.has(tenant.id))
 })
-const network = computed(() => {
-  const [address, prefix] = (hub.value?.enrollment?.managedSubnet ?? '').split('/')
+function parseSubnet(subnet = '') {
+  const [address, prefix] = subnet.split('/')
   return {
     base: address.split('.').reduce((sum, octet) => sum * 256 + Number(octet), 0),
-    bits: Number(prefix)
+    size: 2 ** (32 - Number(prefix))
   }
+}
+
+const network = computed(() => parseSubnet(hub.value?.enrollment?.managedSubnet))
+const hostRange = computed(() => {
+  const subnet = network.value
+  const pool = hub.value?.enrollment?.managedPool
+  if (!pool) return { min: 2, max: subnet.size - 2 }
+  const addresses = parseSubnet(pool)
+  const offset = addresses.base - subnet.base
+  return { min: Math.max(2, offset), max: Math.min(subnet.size - 2, offset + addresses.size - 1) }
 })
-const hostLimit = computed(() => 2 ** (32 - network.value.bits) - 2)
 const tunnelAddress = computed(() => {
   const host = newSite.host
-  if (!Number.isInteger(host) || host < 2 || !(host <= hostLimit.value)) return ''
+  if (!Number.isInteger(host) || host < hostRange.value.min || !(host <= hostRange.value.max)) return ''
   const ip = network.value.base + host
   return [24, 16, 8, 0].map((shift) => (ip >>> shift) & 255).join('.')
 })
@@ -173,7 +211,10 @@ const vpnSites = computed(() => {
     tenantId: site.tenantId,
     tunnelAddress: addresses[site.id]
   }))
-  const managed = (enrollment?.managedSites ?? []).map((site) => ({ ...site, name: tenantNames.value.get(site.tenantId) ?? site.name, vpnOnly: true }))
+  const auto = new Set(props.sites.filter((site) => site.autoConnect).map((site) => site.vpnSiteId))
+  const managed = (enrollment?.managedSites ?? []).map((site) => ({
+    ...site, name: tenantNames.value.get(site.tenantId) ?? site.name, vpnOnly: !auto.has(site.id), autoConnect: auto.has(site.id)
+  }))
   return [...business, ...managed].map((site) => ({
     ...site,
     connection: connections.value.get(site.id + '/' + site.tunnelAddress)
@@ -187,12 +228,14 @@ function siteName(row) {
 }
 
 function enrollSite(site) {
-  emit('enroll', { id: site.id, name: site.name, tunnelAddress: site.tunnelAddress, vpnOnly: site.vpnOnly, autoIssue: site.autoIssue })
+  emit('enroll', { id: site.id, tenantId: site.tenantId, name: site.name, tunnelAddress: site.tunnelAddress, vpnOnly: site.vpnOnly, autoIssue: site.autoIssue })
 }
 
 async function deleteSite(site) {
   try {
-    const message = site.vpnOnly
+    const message = site.autoConnect
+      ? `移除「${site.name}」的 VPN 会断开连接、清除配对凭据并撤销本站现有授权。站点资料会保留，重新配对后需再次授权。`
+      : site.vpnOnly
       ? `删除「${site.name}」将断开 VPN 会话、停用原接入凭据并释放 ${site.tunnelAddress}。`
       : `移除「${site.name}」的 VPN 接入将断开其会话、停用原接入凭据并释放 ${site.tunnelAddress}，业务站点资料会保留。`
     await ElMessageBox.confirm(message,
@@ -209,6 +252,7 @@ async function deleteSite(site) {
     if (siteId.value === site.id) siteId.value = ''
     ElMessage.success(site.vpnOnly ? 'VPN 站点已删除' : 'VPN 接入已移除')
     await load()
+    emit('changed')
   } catch {
     ElMessage.error('操作未完成，请刷新后确认当前状态')
   } finally {
@@ -218,8 +262,8 @@ async function deleteSite(site) {
 
 function openSiteForm() {
   const used = new Set(vpnSites.value.map((site) => site.tunnelAddress))
-  Object.assign(newSite, { tenantId: '', host: 2, notes: '' })
-  while (used.has(tunnelAddress.value) && newSite.host < hostLimit.value) newSite.host++
+  Object.assign(newSite, { tenantId: '', host: hostRange.value.min, notes: '' })
+  while (used.has(tunnelAddress.value) && newSite.host < hostRange.value.max) newSite.host++
   siteFormError.value = ''
   siteFormOpen.value = true
 }
@@ -236,6 +280,7 @@ async function createSite() {
     }
     siteFormOpen.value = false
     await load()
+    emit('changed')
     enrollSite({ ...res.data, vpnOnly: true, autoIssue: true })
   } catch {
     siteFormError.value = '登记 VPN 站点失败'
@@ -249,7 +294,7 @@ const error = ref('')
 const loading = ref(false)
 const saving = ref(false)
 const disconnecting = ref('')
-const working = computed(() => saving.value || Boolean(disconnecting.value) || Boolean(deleting.value))
+const working = computed(() => connecting.value || saving.value || Boolean(disconnecting.value) || Boolean(deleting.value))
 const changed = computed(() => ['ping', 'timeout', 'verb'].some((key) => draft[key] !== hub.value?.config[key]))
 const valid = computed(() => Number.isInteger(draft.ping) && Number.isInteger(draft.timeout) &&
   Number.isInteger(draft.verb) && draft.timeout >= 2 * draft.ping)
@@ -286,7 +331,13 @@ async function load(reset = false, silent = false) {
       return
     }
     error.value = ''
-    if (!reset && hub.value?.enabled && changed.value && res.data.enabled) {
+    if (res.data.connection) {
+      const selected = res.data.connection.selectedId
+      if (reset || selected !== hub.value?.connection?.selectedId) {
+        profileDraft.value = res.data.connection.profiles.some((profile) => profile.id === selected) ? selected : ''
+      }
+      hub.value = res.data
+    } else if (!reset && hub.value?.enabled && changed.value && res.data.enabled) {
       hub.value.clients = res.data.clients
       hub.value.enrollment = res.data.enrollment
     } else {
@@ -300,6 +351,25 @@ async function load(reset = false, silent = false) {
       loading.value = false
       refreshing = false
     }
+  }
+}
+
+async function connectServer() {
+  if (connecting.value || !profileDraft.value) return
+  connecting.value = true
+  connectionError.value = ''
+  try {
+    const res = await selectVPNServer({ profileId: profileDraft.value, previousId: hub.value.connection.selectedId })
+    if (res.code === 0) {
+      ElMessage.success('OpenVPN 服务端连接验证成功')
+    } else {
+      connectionError.value = res.msg || '连接 OpenVPN 服务端失败'
+    }
+  } catch {
+    connectionError.value = '连接 OpenVPN 服务端失败'
+  } finally {
+    await load()
+    connecting.value = false
   }
 }
 

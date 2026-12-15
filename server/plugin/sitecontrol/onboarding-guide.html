@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'">
+<title>致慧中控 · 夜莺站点接入指南</title>
+<style>
+*{box-sizing:border-box} body{margin:0;background:#f3f6fa;color:#203048;font:16px/1.75 system-ui,"Microsoft YaHei",sans-serif} main{max-width:870px;padding:36px 52px;margin:26px auto;background:#fff;border-radius:16px} header{border-bottom:2px solid #18776c;padding-bottom:12px} h1,h2{line-height:1.35;color:#19334b} h1{margin:.25em 0;font-size:2em}h2{font-size:1.25em;margin-top:1.55em}small,b{color:#13675e} small{font-weight:700;letter-spacing:.09em} p{margin:.55em 0} li{margin:.45em 0}ol,ul{padding-left:1.4em} aside{background:#ecf8f5;border-left:4px solid #18776c;padding:11px 16px;margin:20px 0} code{font-size:.94em;overflow-wrap:anywhere} table{border-collapse:collapse;width:100%}td,th{padding:9px 12px;border-bottom:1px solid #d8e3eb;text-align:left;vertical-align:top} th{background:#f3f7fa}td:first-child{width:25%;font-weight:600}footer{margin:24px 0 0;color:#4d5e72;font-size:.9em}
+@media(max-width:660px){main{margin:0;border-radius:0;padding:24px 18px}h1{font-size:1.6em}td,th{padding:8px 5px}td:first-child{width:30%}}
+@media print{body{background:#fff;font-size:11pt}main{margin:0;max-width:none;padding:0}h2{break-after:avoid}tr,aside{break-inside:avoid}}
+</style>
+</head>
+<body><main>
+<header><small>致慧中控　/　客户站点</small>
+<h1>用一次性接入码连接夜莺</h1>
+<p>中控管理员登记站点，院方管理员在夜莺粘贴接入码。连接服务自动申请和续签证书，现场无需打包传递私钥或手填两张证书指纹。</p></header>
+<aside><b>开始前</b>　请使用支持新版接入码的夜莺和连接服务。标准离线包已配置内部转发，配对时不用改部署文件。连接服务所在主机需要能出站访问中控 HTTPS 和中控下发的 OpenVPN 地址与端口。医院无需对公网开放入站端口。中控侧应事先配置可达的 VPN 服务、统一登录和站点 HTTPS 路由。</aside>
+<h2>一　中控管理员登记站点</h2>
+<ol>
+<li>打开「托管中控 → 客户与站点 → 客户站点 → 新增站点」，选择「自动接入」，核对所属客户和站点名称。已有手动站点继续沿用原配置。</li>
+<li>填写院内夜莺地址，例如 <code>http://192.168.0.30:17000</code>。仅支持私网 IPv4 地址，可带端口。院方线下约定请按院方实际确认的用途、授权对象、范围和期限填写。</li>
+<li>保存后，中控关联 VPN 地址并注册远程网关。核对客户和站点后，通过可信渠道只把完整的站点接入码交给现场管理员。接入码仅能使用一次，10 分钟内有效。重新生成会使旧码失效。</li>
+</ol>
+<h2>二　院方管理员配对并核对身份</h2>
+<ol>
+<li>用本地管理员登录本站夜莺，打开「系统配置 → 站点设置 → OpenVPN 客户端」。只需粘贴站点接入码，点击「保存并连接」。连接服务自动识别中控地址、启用 VPN 并领取证书和同步参数。接入码及续签不会设置夜莺 SSO。已有 VPN 的站点保留原连接，在原设备粘贴新站点码即可。</li>
+<li>点击「测试连接」，核对客户、站点和隧道 IP。中控管理员回到「客户站点 → 接入详情」，确认站点同步和远程网关探测结果。</li>
+<li>需要单点登录时，在中控「客户站点 → SSO 配置」生成并复制完整配置。将其粘贴至夜莺「系统配置 → 单点登录管理 → OIDC」，保存后从登记的院内地址验证。配置包含密钥，限本站管理员使用。未启用 OIDC 时保留本地登录，远程用户无法单点登录。</li>
+<li>确认同步的业务组、院方许可范围和人员身份，在「站点访问授权」中按需授权。分别验证获准账号能打开本站、未获准账号被拒绝。配对本身不会向所有员工授权。</li>
+</ol>
+<h2>三　院内电脑不能访问互联网时</h2>
+<p>以下为院内浏览器离线登录的额外网络准备，不影响正常站点配对。由院方 IT 启用仅对院内开放的 HTTPS 监听。上游必须能经 VPN 或指定出口到达，避免解析回连接服务自身。</p>
+<ul>
+<li>在「接入详情 → 院内无外网时如何配置登录」核对两个域名。将站点域名和统一登录域名的<b>院内 DNS</b> 指向连接服务的内网地址。登录时使用与 OIDC 回调相同的院内地址，保留原发行者域名。</li>
+<li>从夜莺下载本站公开根证书，经独立可信渠道与中控核对 SHA-256 指纹，仅在指定受管设备安装。不要关闭浏览器证书校验。</li>
+<li>使用无法直连外网的院内电脑实际完成一次登录，再从院外通过致慧中控验证远程访问。院外使用中控网关的公网解析，院内使用上述内网解析。</li>
+</ul>
+<h2>四　按接入状态排查</h2>
+<table><thead><tr><th>页面现象</th><th>下一步</th></tr></thead><tbody>
+<tr><td>网关待注册</td><td>检查统一登录服务及客户端注册权限，在原站点点击「重试网关注册」。无需重复建站。</td></tr>
+<tr><td>待配对或码过期</td><td>确认两端版本和时间。VPN 已连接也可能尚未领取业务证书。请从「客户站点」获取新码，在原设备保存并连接，勿删除原 VPN。</td></tr>
+<tr><td>同步离线或待同步</td><td>先测 VPN 握手，再检查夜莺连接服务、机器入口、证书时间与名册回执。</td></tr>
+<tr><td>网关未就绪</td><td>核对固定隧道 IP、夜莺受控入口和网关探测。若已就绪但院外打不开，另查站点的公网 DNS 与 HTTPS 路由。</td></tr>
+<tr><td>根证书将到期</td><td>在到期前 90 天内安排重新配对，核对新指纹并更新院内受管设备的信任根。</td></tr>
+</tbody></table>
+<footer>原机正常续签保留授权。更换设备密钥或解除 VPN 绑定会撤销本站原有授权，重新接入后需复核并授权。请勿把接入码、私钥或续期凭据写进工单。</footer>
+</main></body></html>

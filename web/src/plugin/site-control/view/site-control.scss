@@ -102,6 +102,33 @@
   overflow-wrap: anywhere;
 }
 
+.site-control-fingerprint {
+  display: block;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+  padding: 8px;
+  border-radius: var(--gva-radius, 6px);
+  background-color: var(--el-fill-color-light);
+}
+
+.site-control-origin {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.site-control-vpn-status {
+  .el-descriptions__label {
+    min-width: 106px;
+    white-space: nowrap;
+  }
+
+  .el-descriptions__content {
+    overflow-wrap: anywhere;
+    word-break: break-all;
+  }
+}
+
 .site-control-note--field {
   margin: 8px 0 0;
 }
@@ -151,4 +178,10 @@
   .site-control-filters .el-select {
     flex: 1 1 112px;
   }
+}
+
+.site-control-endpoint-warning {
+  color: var(--el-color-warning-dark-2);
+  font-size: var(--el-font-size-small);
+  line-height: 1.5;
 }

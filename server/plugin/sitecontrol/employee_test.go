@@ -85,7 +85,8 @@ func TestOpenCustomerEmployeeWithoutEmailAndScopeByTenant(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, otherSnapshot.People)
 	require.ErrorIs(t, scopeAllowed(s.DB, other, person, false), ErrDenied)
-	require.ErrorIs(t, scopeAllowed(s.DB, site, person, true), ErrDenied)
+	require.NoError(t, scopeAllowed(s.DB, site, person, true))
+	require.ErrorIs(t, scopeAllowed(s.DB, other, person, true), ErrDenied)
 
 	var persisted EmployeeOpening
 	require.NoError(t, s.DB.First(&persisted, "id = ?", input.ID).Error)

@@ -1,5 +1,7 @@
 # 夜莺远程 Web 入口
 
+使用「自动接入」的站点由 GVA 内置网关根据配对登记和证书轮换自动加载。部署时参见[自动接入与独立网络空间](../../../deploy/site-vpn/README.md#自动接入与独立网络空间)。以下独立进程用于沿用手动配置的站点。
+
 从 `server/` 执行 `go build -o site-access-gateway ./cmd/site-access-gateway`。每个实例使用独立配置并绑定一个固定 HTTPS 站点。用 `site-access-gateway -config /private/site-gateway.json` 启动。配置权限为 `0600`。
 
 ```json

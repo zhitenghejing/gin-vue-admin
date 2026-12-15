@@ -105,15 +105,47 @@ func (Plugin) Register(engine *gin.Engine) {
 		zap.L().Error("site control menu or policy registration failed", zap.Error(err))
 		return
 	}
-	vpn, err := loadVPNConfig(strings.TrimSpace(os.Getenv("GVA_SITE_VPN_CONFIG")))
+	enrollmentFile := strings.TrimSpace(os.Getenv("GVA_SITE_VPN_CONFIG"))
+	vpn, err := loadVPNConfig(enrollmentFile)
 	if err != nil {
 		zap.L().Error("site VPN enrollment is disabled", zap.Error(err))
 	}
 	api := API{service: service, admins: admins, vpn: vpn}
-	if dir := strings.TrimSpace(os.Getenv("GVA_SITE_VPN_HUB_CONTROL")); filepath.IsAbs(dir) {
+	if os.Getenv("GVA_SITE_CONTROL_TLS_BIND") != "" {
+		api.certIssuer, err = loadSiteCertificateIssuer(os.Getenv("GVA_SITE_CONTROL_TLS_CLIENT_CA_FILE"), os.Getenv("GVA_SITE_CONTROL_TLS_CLIENT_CA_KEY_FILE"))
+		if err != nil {
+			zap.L().Error("site client certificate issuance is unavailable, check client CA and signing key permissions")
+		}
+	}
+	dir := strings.TrimSpace(os.Getenv("GVA_SITE_VPN_HUB_CONTROL"))
+	if filepath.IsAbs(dir) {
 		api.hub = &vpnHub{dir: dir}
 	}
+	if file := strings.TrimSpace(os.Getenv("GVA_SITE_VPN_SERVER_PROFILES")); file != "" {
+		if dir != "" || enrollmentFile != "" {
+			zap.L().Error("shared VPN server profiles require their own management and enrollment configuration")
+		} else if api.vpnServers, err = loadVPNServerCatalog(file); err != nil {
+			zap.L().Error("shared VPN server profiles are unavailable", zap.Error(err))
+		} else {
+			api.vpn = api.vpnServers.enrollment
+		}
+	}
 	base := global.GVA_CONFIG.System.RouterPrefix + "/site-control"
+	api.portal, err = loadCustomerPortal(strings.TrimSpace(os.Getenv("GVA_SITE_CUSTOMER_OIDC_CONFIG")), base+"/customer")
+	if err != nil {
+		zap.L().Error("customer site portal configuration is invalid")
+	}
+	automation, autoErr := loadSiteAutomation(strings.TrimSpace(os.Getenv("GVA_SITE_AUTOMATION_CONFIG")), api.vpn, api.certIssuer, global.GVA_CONFIG.Identity.RedirectURL)
+	if autoErr != nil {
+		zap.L().Error("automatic site onboarding disabled, check private config, VPN pool and machine TLS")
+	} else if automation != nil {
+		api.service.automation = automation
+		engine.GET(base+"/onboarding-guide", api.guide)
+		configuredGateways.Store(newGatewayManager(api.service, api.siteACR()))
+	}
+	if api.portal != nil && err == nil {
+		api.registerCustomerPortal(engine)
+	}
 	company := engine.Group(base, middleware.JWTAuth())
 	company.GET("/my-sites", api.mySites)
 	company.POST("/launch", api.launch)
@@ -130,23 +162,29 @@ func (Plugin) Register(engine *gin.Engine) {
 	admin.POST("/tenant/delete", api.deleteCustomer)
 	admin.GET("/vpn/customers", api.customerVPN)
 	admin.POST("/site", api.site)
+	admin.POST("/site/certificates", api.issueSiteCertificates)
+	admin.POST("/site/oidc", api.provisionSiteOIDC)
+	admin.POST("/site/oidc/native", api.nativeOIDC)
+	admin.GET("/site/oidc", api.downloadSiteOIDC)
 	admin.POST("/person", api.person)
 	admin.POST("/invite", api.invite)
 	admin.POST("/employee", api.openEmployee)
 	admin.POST("/employee/reset-password", api.resetEmployeePassword)
 	admin.POST("/assignment", api.assignment)
 	admin.POST("/grant", api.grant)
+	admin.POST("/grant/customer", api.saveCustomerGrants)
 	admin.POST("/revoke", api.revoke)
 	admin.GET("/vpn/status", api.getVPNStatus)
 	admin.POST("/vpn/code", api.createVPNCode)
 	admin.GET("/vpn/hub", api.getVPNHub)
 	admin.POST("/vpn/hub", api.saveVPNHub)
+	admin.POST("/vpn/hub/server", api.selectVPNServer)
 	admin.POST("/vpn/hub/disconnect", api.disconnectVPNHub)
 	admin.POST("/vpn/hub/sites", api.createVPNHubSite)
 	admin.POST("/vpn/hub/sites/delete", api.deleteVPNHubSite)
 	engine.POST(base+"/alerts/ingest", api.ingestAlert)
 
-	if vpn != nil {
+	if api.vpn != nil {
 		connector := engine.Group(global.GVA_CONFIG.System.RouterPrefix + "/site-vpn")
 		connector.POST("/enroll", api.vpnEnroll)
 		connector.POST("/renew", api.vpnRenew)
@@ -185,6 +223,10 @@ var adminEndpoints = []endpoint{
 	{http.MethodPost, "/site-control/tenant/delete", "删除离线或未配置 VPN 的客户"},
 	{http.MethodGet, "/site-control/vpn/customers", "查看客户 VPN 配置和状态"},
 	{http.MethodPost, "/site-control/site", "设置站点"},
+	{http.MethodPost, "/site-control/site/certificates", "签发站点客户端证书"},
+	{http.MethodPost, "/site-control/site/oidc", "生成站点 OIDC 配置"},
+	{http.MethodGet, "/site-control/site/oidc", "下载站点 OIDC 配置"},
+	{http.MethodPost, "/site-control/site/oidc/native", "生成夜莺单点登录 TOML"},
 	{http.MethodPost, "/site-control/person", "设置业务人员"},
 	{http.MethodGet, "/site-control/person-status", "核对业务人员激活与名册同步"},
 	{http.MethodPost, "/site-control/invite", "邀请客户员工"},
@@ -192,12 +234,14 @@ var adminEndpoints = []endpoint{
 	{http.MethodPost, "/site-control/employee/reset-password", "重置客户员工临时密码"},
 	{http.MethodPost, "/site-control/assignment", "工程师派工"},
 	{http.MethodPost, "/site-control/grant", "设置站点授权"},
+	{http.MethodPost, "/site-control/grant/customer", "按客户批量设置站点授权"},
 	{http.MethodGet, "/site-control/grant-history", "查看授权版本历史"},
 	{http.MethodPost, "/site-control/revoke", "撤销站点授权"},
 	{http.MethodGet, "/site-control/vpn/status", "查看站点 VPN 接入状态"},
 	{http.MethodPost, "/site-control/vpn/code", "生成站点 VPN 接入码"},
 	{http.MethodGet, "/site-control/vpn/hub", "查看 OpenVPN 服务和客户端"},
 	{http.MethodPost, "/site-control/vpn/hub", "保存 OpenVPN 服务配置"},
+	{http.MethodPost, "/site-control/vpn/hub/server", "测试并连接 OpenVPN 服务端"},
 	{http.MethodPost, "/site-control/vpn/hub/disconnect", "断开 OpenVPN 客户端"},
 	{http.MethodPost, "/site-control/vpn/hub/sites", "登记 VPN 站点及隧道地址"},
 	{http.MethodPost, "/site-control/vpn/hub/sites/delete", "移除站点 VPN 接入"},

@@ -37,7 +37,10 @@ type Endpoint struct {
 	NotifyTLSKeyFile      string `json:"notifyTLSKeyFile"`
 }
 
-type Client struct{ peers map[string]peer }
+type Client struct {
+	peers   map[string]peer
+	resolve func(sitecontrol.Site, string) (sitecontrol.ChannelPeer, bool)
+}
 
 type peer struct {
 	origin  url.URL
@@ -71,7 +74,7 @@ func Load(path string) (*Client, error) {
 	if decoder.Decode(&endpoints) != nil || decoder.Decode(new(any)) != io.EOF {
 		return nil, errors.New("微信站点配置 JSON 无效")
 	}
-	client := &Client{peers: make(map[string]peer, len(endpoints))}
+	client := &Client{peers: make(map[string]peer, len(endpoints)), resolve: sitecontrol.ManagedChannel}
 	for _, endpoint := range endpoints {
 		if endpoint.SiteID == "" || client.peers[endpoint.SiteID].clients != nil {
 			return nil, errors.New("微信站点标识缺失或重复")
@@ -182,7 +185,14 @@ func (c *Client) open(ctx context.Context, site sitecontrol.Site, grant sitecont
 		return nil, ResponseError(http.StatusForbidden)
 	}
 	p, ok := c.peers[site.ID]
-	if !ok || len(p.keys[grant.Channel]) == 0 {
+	if !ok && c.resolve != nil {
+		var source sitecontrol.ChannelPeer
+		source, ok = c.resolve(site, grant.Channel)
+		if ok {
+			p = peer{origin: source.Origin, clients: map[string]*http.Client{grant.Channel: source.Client}, keys: map[string][]byte{grant.Channel: source.Key}}
+		}
+	}
+	if !ok || p.clients[grant.Channel] == nil || len(p.keys[grant.Channel]) < sha256.Size {
 		return nil, ResponseError(http.StatusServiceUnavailable)
 	}
 	var body []byte

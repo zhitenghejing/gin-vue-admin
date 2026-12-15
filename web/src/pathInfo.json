@@ -99,7 +99,10 @@
   "/src/plugin/site-control/view/employee-credential-dialog.vue": "EmployeeCredentialDialog",
   "/src/plugin/site-control/view/manage.vue": "SiteControlManage",
   "/src/plugin/site-control/view/my-sites.vue": "SiteControlMySites",
+  "/src/plugin/site-control/view/native-oidc-dialog.vue": "NativeOidcDialog",
+  "/src/plugin/site-control/view/site-certificate-dialog.vue": "SiteCertificateDialog",
   "/src/plugin/site-control/view/site-vpn-dialog.vue": "SiteVpnDialog",
+  "/src/plugin/site-control/view/site-wechat-drawer.vue": "SiteWechatDrawer",
   "/src/plugin/site-control/view/vpn-hub.vue": "VpnHub",
   "/src/plugin/site-control/view/wechat.vue": "SiteControlWechat"
 }

@@ -218,6 +218,24 @@ def client_config(client, origin, development_http_host=''):
                            'backchannel.logout.revoke.offline.tokens': 'true'}}
 
 
+def preserved_settings(home, origin, old_identity, issuer):
+    """Keep explicitly enabled portal services when refreshing this same client."""
+    if old_identity.get('issuer') and old_identity['issuer'] != issuer:
+        raise RuntimeError('issuer change requires explicit identity migration')
+    metadata = home / 'identity.json'
+    previous = json.loads(metadata.read_text()) if metadata.exists() else {}
+    site = {key: value for key, value in previous.items() if key.startswith('siteControl')}
+    if site and previous.get('origin') != origin:
+        raise RuntimeError('site control origin change requires explicit migration')
+    preview.site_control_environment(site)
+    retained = ('require-company-admission', 'console-mfa-acr', 'directory-base-url', 'encryption-key',
+                'default-authority-id', 'auto-provision')
+    # InitDB writes a disabled identity block with zero values. Only an
+    # already-configured realm has a provisioning policy to carry forward.
+    policy = {key: old_identity[key] for key in retained if key in old_identity and old_identity.get('issuer')}
+    return site, policy
+
+
 def configure(args):
     home = preview.directory()
     record = preview.load()
@@ -233,7 +251,15 @@ def configure(args):
     shared = args.shared_home.resolve()
     shared_settings = json.loads((shared / 'shared.json').read_text())
     issuer = shared_settings['issuer']
-    https_proxy = shared_settings.get('httpsProxy')
+    config_file = home / 'config.yaml'
+    original = config_file.read_text()
+    config = read_config(config_file)
+    site, policy = preserved_settings(home, origin, config.get('identity', {}), issuer)
+    if network.get('identityRelay') is True:
+        preview_network.ensure_identity_relay(home)
+        https_proxy = network['httpsProxy']
+    else:
+        https_proxy = shared_settings.get('httpsProxy')
     credentials_file = shared / 'credentials.json'
     credentials = json.loads(credentials_file.read_text())
     opener = browser(https_proxy)
@@ -282,28 +308,24 @@ def configure(args):
         kc('/clients', definition, expected=201)
         remote_id = kc('/clients?' + urllib.parse.urlencode({'clientId': identifier}))[0]['id']
     secret = kc('/clients/' + remote_id + '/client-secret')['value']
-    config_file = home / 'config.yaml'
-    original = config_file.read_text()
-    config = read_config(config_file)
-    old_identity = config.get('identity', {})
-    if old_identity.get('issuer') and old_identity['issuer'] != issuer:
-        raise RuntimeError('issuer change requires explicit identity migration')
-    config['identity'] = {'enabled': True, 'auto-provision': True, 'default-authority-id': 999001,
+    config['identity'] = {'enabled': True, 'auto-provision': True, 'default-authority-id': 999001, **policy,
                           'issuer': issuer, 'client-id': identifier, 'client-secret': secret,
                           'service-client-id': 'gva-directory', 'service-client-secret': credentials['directory_secret'],
-                          'encryption-key': old_identity.get('encryption-key') or base64.b64encode(secrets.token_bytes(32)).decode(),
+                          'encryption-key': policy.get('encryption-key') or base64.b64encode(secrets.token_bytes(32)).decode(),
                           'redirect-url': origin + '/api/admin/auth/callback',
                           'frontend-url': origin + '/#/auth/callback', 'logout-redirect-url': origin + '/'}
     if development_http_host:
         config['identity']['development-http-host'] = development_http_host
     preview.stop(record)
+    identity_path = home / 'identity.json'
+    original_identity = json.loads(identity_path.read_text()) if identity_path.exists() else None
     try:
         preview.private_json(config_file, config)
         for operation in (['--migrate'], ['--init-login-role'], ['--user-id', '1', '--subject', selected]):
             subprocess.run(['go', 'run', './cmd/identity', '--config', str(config_file)] + operation,
                            cwd=preview.ROOT / 'server', check=True, stdout=sys.stderr,
                            env={**preview.os.environ, 'GVA_IDENTITY_HTTP_PROXY': https_proxy or ''})
-        preview.private_json(home / 'identity.json', {'origin': origin, 'username': check_credentials['username'],
+        preview.private_json(home / 'identity.json', {**site, 'origin': origin, 'username': check_credentials['username'],
                                                     'adminUsername': args.admin_username, 'sharedHome': str(shared),
                                                     'credentialsFile': str(check_file), 'clientId': identifier,
                                                     'httpsProxy': https_proxy})
@@ -315,19 +337,101 @@ def configure(args):
         # Preserve the exact original YAML/JSON rather than converting again.
         with open(config_file, 'w') as stream:
             stream.write(original)
+        if original_identity is not None:
+            preview.private_json(identity_path, original_identity)
+        else:
+            identity_path.unlink(missing_ok=True)
         preview.spawn(record)
         raise
     print(json.dumps({'issuer': issuer, 'clientId': identifier, 'origin': origin,
                       'status': 'configured; run make preview to start'}, indent=2))
 
 
+def configure_site_oidc(home, mfa_flow):
+    metadata = json.loads((home / 'identity.json').read_text())
+    if not metadata.get('siteControlAdminIds'):
+        raise RuntimeError('enable site control before configuring its customer portal')
+    issuer = read_config(home / 'config.yaml')['identity']['issuer']
+    if not issuer.endswith('/realms/gva-local'):
+        raise RuntimeError('site OIDC preview expects the shared gva-local realm')
+    origin = origin_url(metadata['origin'])
+    shared = Path(metadata['sharedHome'])
+    credentials = json.loads((shared / 'credentials.json').read_text())
+    opener = browser(metadata.get('httpsProxy'))
+    base = issuer.split('/realms/', 1)[0]
+    form = urllib.parse.urlencode({'grant_type': 'password', 'client_id': 'admin-cli', 'username': 'bootstrap-admin',
+                                  'password': credentials['bootstrap_password']}).encode()
+    token = fetch(opener, base + '/realms/master/protocol/openid-connect/token', form,
+                  {'Content-Type': 'application/x-www-form-urlencoded'})['access_token']
+    admin = issuer.replace('/realms/', '/admin/realms/', 1)
+
+    def kc(path, body=None, expected=200, method=None):
+        headers = {'Authorization': 'Bearer ' + token}
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode()
+            headers['Content-Type'] = 'application/json'
+        return fetch(opener, admin + path, data, headers, method=method, expected=expected)
+
+    def client(identifier):
+        return kc('/clients?' + urllib.parse.urlencode({'clientId': identifier}))
+
+    directory = client(read_config(home / 'config.yaml')['identity']['service-client-id'])[0]['id']
+    realm_management = client('realm-management')[0]['id']
+    service_account = kc(f'/clients/{directory}/service-account-user')['id']
+    roles_url = f'/users/{service_account}/role-mappings/clients/{realm_management}'
+    if not any(role['name'] == 'create-client' for role in kc(roles_url)):
+        role = kc(f'/clients/{realm_management}/roles/create-client')
+        kc(roles_url, [role], expected=204)
+
+    identifier = metadata['clientId'] + '-customers'
+    callback = origin + '/api/site-control/customer/callback'
+    existing = client(identifier)
+    flows = [flow for flow in kc('/authentication/flows') if flow['topLevel'] and flow['alias'] == mfa_flow]
+    if len(flows) != 1:
+        raise RuntimeError('select an existing Keycloak browser flow that enforces level-2 MFA')
+    client_definition = {'clientId': identifier, 'name': '致慧客户站点', 'enabled': True, 'protocol': 'openid-connect',
+                         'publicClient': False, 'standardFlowEnabled': True, 'directAccessGrantsEnabled': False,
+                         'implicitFlowEnabled': False, 'serviceAccountsEnabled': False, 'redirectUris': [callback],
+                         'fullScopeAllowed': False, 'defaultClientScopes': ['basic', 'profile', 'acr'],
+                         'attributes': {'pkce.code.challenge.method': 'S256', 'acr.loa.map': '{"mfa":2}', 'default.acr.values': 'mfa'},
+                         'authenticationFlowBindingOverrides': {'browser': flows[0]['id']}}
+    if not existing:
+        kc('/clients', client_definition, expected=201)
+        existing = client(identifier)
+    if len(existing) != 1 or existing[0].get('redirectUris') != [callback] or existing[0].get('publicClient'):
+        raise RuntimeError('customer portal client conflicts with the configured preview origin')
+    if existing[0].get('authenticationFlowBindingOverrides') != client_definition['authenticationFlowBindingOverrides']:
+        kc('/clients/' + existing[0]['id'], client_definition, method='PUT', expected=204)
+    client_path = '/clients/' + existing[0]['id']
+    default_scopes = kc(client_path + '/default-client-scopes')
+    if not any(scope['name'] == 'acr' for scope in default_scopes):
+        acr = next(scope for scope in kc('/client-scopes') if scope['name'] == 'acr')
+        kc(client_path + '/default-client-scopes/' + acr['id'], method='PUT', expected=204)
+    secret = kc(client_path + '/client-secret')['value']
+    portal_file = home / 'customer-site-oidc.json'
+    preview.private_json(portal_file, {'clientId': identifier, 'clientSecret': secret, 'requiredACR': 'mfa',
+                                       'browserFlowId': flows[0]['id']})
+    preview.private_json(home / 'identity.json', {**metadata, 'siteControlCustomerOIDCConfig': str(portal_file)})
+    print(json.dumps({'customerURL': origin + '/api/site-control/customer', 'clientId': identifier}))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--shared-home', type=Path, default=Path.home() / '.local/state/gva-keycloak')
-    parser.add_argument('--admin-username', required=True, help='Explicit shared account bound to local administrator ID 1')
+    parser.add_argument('--admin-username', help='Explicit shared account bound to local administrator ID 1')
+    parser.add_argument('--site-control-oidc', action='store_true', help='Prepare the customer portal for an existing site-control preview')
+    parser.add_argument('--customer-mfa-flow', help='Keycloak browser flow that verifies level-2 MFA for customer access')
     args = parser.parse_args()
     with preview.locked():
-        configure(args)
+        if args.site_control_oidc:
+            if not args.customer_mfa_flow:
+                parser.error('--customer-mfa-flow is required when configuring the customer portal')
+            configure_site_oidc(preview.directory(), args.customer_mfa_flow)
+        else:
+            if not args.admin_username:
+                parser.error('--admin-username is required when configuring the platform identity')
+            configure(args)
 
 
 if __name__ == '__main__':

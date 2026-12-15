@@ -21,6 +21,8 @@ type miniLoginChallenge struct {
 	TicketDigest string    `gorm:"size:64;not null;uniqueIndex"`
 	AppID        string    `gorm:"size:80;not null"`
 	CodeDigest   string    `gorm:"size:64;not null"`
+	ResumeDigest string    `gorm:"size:64;not null;default:''"`
+	Confirmed    bool      `gorm:"not null;default:false"`
 	Issuer       string    `gorm:"size:255"`
 	Subject      string    `gorm:"size:191"`
 	ExpiresAt    time.Time `gorm:"index;not null"`
@@ -93,7 +95,8 @@ func (e endpoint) exchangeMiniLogin(ctx context.Context, ticket, code string) (m
 	}
 	now := time.Now().UTC()
 	db := e.registry.DB.WithContext(ctx)
-	match := db.Where("ticket_digest = ? AND code_digest = ? AND app_id = ? AND expires_at > ?", digest(ticket), digest(code), e.config.MiniAppID, now)
+	match := db.Where("ticket_digest = ? AND app_id = ? AND expires_at > ?", digest(ticket), e.config.MiniAppID, now).
+		Where("code_digest = ? OR (confirmed = ? AND resume_digest = ?)", digest(code), true, digest(code))
 	var row miniLoginChallenge
 	if err := match.First(&row).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {

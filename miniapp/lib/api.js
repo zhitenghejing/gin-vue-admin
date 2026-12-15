@@ -61,6 +61,10 @@ async function startSSO() {
   return value
 }
 
+function resumeSSO(ticket, proof) {
+  return wxRequest('/sso/resume', 'POST', { ticket, proof })
+}
+
 async function exchangeSSO(ticket, receipt) {
   const value = await wxRequest('/sso/exchange', 'POST', { ticket, code: receipt })
   if (!value?.authenticated || !value.token) throw new Error('账号登录未完成')
@@ -96,4 +100,4 @@ async function logout() {
   session = null
 }
 
-module.exports = { call, login, resume, startSSO, exchangeSSO, link, unlink, logout }
+module.exports = { call, login, resume, startSSO, resumeSSO, exchangeSSO, link, unlink, logout }

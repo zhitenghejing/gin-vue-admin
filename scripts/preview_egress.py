@@ -53,7 +53,66 @@ def resolve(host):
     return addresses
 
 
+def read_exact(stream, size):
+    result = bytearray()
+    while len(result) < size:
+        data = stream.read(size - len(result))
+        if not data:
+            raise OSError('incomplete TLS handshake')
+        result.extend(data)
+    return bytes(result)
+
+
+def connect_hello(stream, addresses):
+    """Fail over before the first upstream byte, forwarding only ClientHello.
+
+    No TLS termination. Never read application data, retry a TLS alert, or
+    switch servers after forwarding any response to the original client.
+    """
+    message = bytearray()
+    wire = bytearray()
+    for _ in range(16):
+        header = read_exact(stream, 5)
+        size = int.from_bytes(header[3:], 'big')
+        if header[:2] != b'\x16\x03' or not 1 <= size <= 16384 or len(message) + size > 65536:
+            raise OSError('expected TLS handshake record')
+        payload = read_exact(stream, size)
+        wire.extend(header + payload)
+        message.extend(payload)
+        if message[0] != 1:
+            raise OSError('expected ClientHello')
+        if len(message) >= 4:
+            expected = int.from_bytes(message[1:4], 'big') + 4
+            if len(message) > expected:
+                raise OSError('unexpected data after ClientHello')
+            if len(message) == expected:
+                break
+    else:
+        raise OSError('fragmented TLS handshake too large')
+    deadline = time.monotonic() + 7.5
+    for address in (addresses * 3)[:3]:
+        upstream = None
+        try:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            upstream = socket.create_connection((address, 443), timeout=min(2.5, remaining))
+            upstream.settimeout(max(0.01, min(2.5, deadline - time.monotonic())))
+            upstream.sendall(bytes(wire))
+            if upstream.recv(1, socket.MSG_PEEK):
+                return upstream
+        except OSError:
+            pass
+        if upstream is not None:
+            upstream.close()
+    raise OSError('upstream TLS handshake unavailable')
+
+
 class Relay(http.server.BaseHTTPRequestHandler):
+    # After CONNECT we use the socket directly. Do not prefetch a pipelined
+    # TLS record into the HTTP header reader.
+    rbufsize = 0
+
     def log_message(self, *args):
         pass  # Never log request targets, credentials or tunnel contents.
 
@@ -65,35 +124,41 @@ class Relay(http.server.BaseHTTPRequestHandler):
             return
         upstream = None
         try:
-            for address in resolve(host):
-                try:
-                    upstream = socket.create_connection((address, 443), timeout=5)
-                    break
-                except OSError:
-                    pass
-            if upstream is None:
-                raise OSError('upstream connection failed')
+            addresses = resolve(host)
+            if not settings.get('retryHello'):
+                for address in addresses:
+                    try:
+                        upstream = socket.create_connection((address, 443), timeout=5)
+                        break
+                    except OSError:
+                        pass
+                if upstream is None:
+                    raise OSError('upstream connection failed')
         except (OSError, ValueError):
             self.send_error(502)
             return
-        self.send_response(200, 'Connection established')
-        self.end_headers()
-        self.connection.settimeout(None)
-        upstream.settimeout(None)
         try:
-            with upstream:
-                while True:
-                    ready, _, _ = select.select([self.connection, upstream], [], [], 120)
-                    if not ready:
+            self.send_response(200, 'Connection established')
+            self.end_headers()
+            if upstream is None:
+                self.connection.settimeout(8)
+                upstream = connect_hello(self.rfile, addresses)
+            self.connection.settimeout(None)
+            upstream.settimeout(None)
+            while True:
+                ready, _, _ = select.select([self.connection, upstream], [], [], 120)
+                if not ready:
+                    return
+                for source in ready:
+                    data = source.recv(65536)
+                    if not data:
                         return
-                    for source in ready:
-                        data = source.recv(65536)
-                        if not data:
-                            return
-                        (upstream if source is self.connection else self.connection).sendall(data)
+                    (upstream if source is self.connection else self.connection).sendall(data)
         except OSError:
             return
         finally:
+            if upstream is not None:
+                upstream.close()
             self.close_connection = True
 
 

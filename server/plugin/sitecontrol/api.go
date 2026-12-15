@@ -19,22 +19,30 @@ import (
 )
 
 type API struct {
-	service Service
-	admins  operatorPolicy
-	vpn     *vpnConfig
-	hub     *vpnHub
+	service    Service
+	admins     operatorPolicy
+	vpn        *vpnConfig
+	hub        *vpnHub
+	vpnServers *vpnServerCatalog
+	portal     *customerPortal
+	certIssuer *siteCertificateIssuer
 }
 
 type Overview struct {
-	Tenants          []Tenant             `json:"tenants"`
-	Sites            []Site               `json:"sites"`
-	People           []Person             `json:"people"`
-	Engineers        []EngineerCandidate  `json:"engineers"`
-	Assignments      []CustomerAssignment `json:"assignments"`
-	Grants           []Grant              `json:"grants"`
-	Invites          []Invitation         `json:"invites"`
-	EmployeeOpenings []EmployeeOpening    `json:"employeeOpenings"`
-	WechatEnabled    bool                 `json:"wechatEnabled"`
+	AutoConnect         bool                 `json:"autoConnect"`
+	OnboardingGuide     string               `json:"onboardingGuide,omitempty"`
+	CertificateIssuance bool                 `json:"certificateIssuance"`
+	Tenants             []Tenant             `json:"tenants"`
+	Sites               []Site               `json:"sites"`
+	People              []Person             `json:"people"`
+	Engineers           []EngineerCandidate  `json:"engineers"`
+	Assignments         []CustomerAssignment `json:"assignments"`
+	Grants              []Grant              `json:"grants"`
+	Invites             []Invitation         `json:"invites"`
+	EmployeeOpenings    []EmployeeOpening    `json:"employeeOpenings"`
+	WechatEnabled       bool                 `json:"wechatEnabled"`
+	OfficialEnabled     bool                 `json:"officialEnabled"`
+	CustomerPortal      string               `json:"customerPortal,omitempty"`
 }
 
 func readJSON(c *gin.Context, dst any) error {
@@ -47,7 +55,7 @@ func readJSON(c *gin.Context, dst any) error {
 
 func errBrief(err error) string {
 	switch {
-	case errors.Is(err, ErrInvalid), errors.Is(err, ErrDenied), errors.Is(err, ErrConflict), errors.Is(err, ErrUnavailable), errors.Is(err, errVPNHubUnavailable),
+	case errors.Is(err, errSiteEnrollmentOrigin), errors.Is(err, errSiteLAN), errors.Is(err, errSiteRemote), errors.Is(err, errSitePool), errors.Is(err, errAutoDisabled), errors.Is(err, errSiteCertificatePair), errors.Is(err, ErrInvalid), errors.Is(err, ErrDenied), errors.Is(err, ErrConflict), errors.Is(err, ErrUnavailable), errors.Is(err, errVPNHubUnavailable),
 		errors.Is(err, errVPNTunnelAddress), errors.Is(err, errVPNAddressInUse),
 		errors.Is(err, errCustomerVPNConfigured), errors.Is(err, errCustomerVPNOnline),
 		errors.Is(err, errEmployeePassword), errors.Is(err, errEmployeeSiteUpgrade):
@@ -62,6 +70,8 @@ func errBrief(err error) string {
 		return system.ErrCustomerPasswordRejected.Error()
 	case errors.Is(err, system.ErrIdentityUnavailable):
 		return system.ErrIdentityUnavailable.Error()
+	case errors.Is(err, system.ErrSiteClientPermission), errors.Is(err, system.ErrSiteClientConflict):
+		return err.Error()
 	case errors.Is(err, system.ErrIdentityDenied):
 		return ErrDenied.Error()
 	case errors.Is(err, gorm.ErrRecordNotFound):
@@ -114,9 +124,18 @@ func (a API) overview(c *gin.Context) {
 		return
 	}
 	data := Overview{
-		Tenants: []Tenant{}, Sites: []Site{}, People: []Person{}, Assignments: []CustomerAssignment{}, Engineers: engineers,
+		AutoConnect:         a.service.automation != nil,
+		CertificateIssuance: a.certIssuer.available(),
+		Tenants:             []Tenant{}, Sites: []Site{}, People: []Person{}, Assignments: []CustomerAssignment{}, Engineers: engineers,
 		Grants: []Grant{}, Invites: []Invitation{}, EmployeeOpenings: []EmployeeOpening{},
-		WechatEnabled: strings.TrimSpace(os.Getenv("GVA_SITE_WECHAT_CONFIG")) != "",
+		WechatEnabled:   strings.TrimSpace(os.Getenv("GVA_SITE_WECHAT_CONFIG")) != "",
+		OfficialEnabled: strings.TrimSpace(os.Getenv("GVA_SITE_OFFICIAL_CONFIG")) != "",
+	}
+	if data.AutoConnect {
+		data.OnboardingGuide = onboardingGuideURL()
+	}
+	if a.portal != nil {
+		data.CustomerPortal = a.portal.path
 	}
 	for _, collection := range []any{&data.Tenants, &data.Sites, &data.People, &data.Assignments, &data.Grants, &data.Invites, &data.EmployeeOpenings} {
 		if err := db.Find(collection).Error; err != nil {
@@ -127,11 +146,33 @@ func (a API) overview(c *gin.Context) {
 	for i := range data.EmployeeOpenings {
 		data.EmployeeOpenings[i].NeedsPassword = data.EmployeeOpenings[i].Subject == ""
 	}
+	var installed []siteInstallation
+	if err := db.Omit("sealed").Find(&installed).Error; err != nil {
+		writeResult(c, nil, err)
+		return
+	}
+	installs := make(map[string]siteInstallation, len(installed))
+	for _, row := range installed {
+		installs[row.SiteID] = row
+	}
 	sites := make(map[string]Site, len(data.Sites))
+	var registeredSites []string
+	if err := db.Model(&siteOIDC{}).Where("ready = ?", true).Pluck("site_id", &registeredSites).Error; err != nil {
+		writeResult(c, nil, err)
+		return
+	}
+	registered := make(map[string]bool, len(registeredSites))
+	for _, id := range registeredSites {
+		registered[id] = true
+	}
 	now := time.Now()
 	for i := range data.Sites {
 		site := &data.Sites[i]
 		site.Healthy, site.GatewayHealthy = siteFresh(*site, now), gatewayFresh(*site, now)
+		site.OIDCReady = registered[site.ID]
+		if row, ok := installs[site.ID]; ok {
+			row.describe(site)
+		}
 		site.LocalWebScopeReady = localWebScopeReady(*site, now)
 		sites[site.ID] = *site
 	}
@@ -246,6 +287,15 @@ func (a API) site(c *gin.Context) {
 		return
 	}
 	value, err := a.service.SaveSite(c.Request.Context(), actor.ID, input)
+	if err == nil && input.ID == "" {
+		provisionErr := a.ensureSiteOIDC(c.Request.Context(), value.ID, actor.ID)
+		if provisionErr != nil {
+			c.Header("Cache-Control", "no-store")
+			response.OkWithDetailed(value, "站点已保存，可继续配对。请在客户站点重试远程网关注册。"+errBrief(provisionErr), c)
+			return
+		}
+		value.OIDCReady = true
+	}
 	writeResult(c, value, err)
 }
 

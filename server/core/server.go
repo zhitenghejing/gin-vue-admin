@@ -12,6 +12,7 @@ import (
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/preview"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/webui"
 	mcpTool "github.com/flipped-aurora/gin-vue-admin/server/mcp"
+	"github.com/flipped-aurora/gin-vue-admin/server/plugin/sitecontrol"
 	"github.com/flipped-aurora/gin-vue-admin/server/service/system"
 	"go.uber.org/zap"
 )
@@ -41,6 +42,12 @@ func RunServer() {
 		return
 	}
 	defer stopSiteControlTLS()
+	stopGateways, err := sitecontrol.StartAutomaticGateways()
+	if err != nil {
+		zap.L().Fatal("自动站点网关启动失败", zap.Error(err))
+		return
+	}
+	defer stopGateways()
 	handler, err := webui.Wrap(Router, global.GVA_CONFIG.System.RouterPrefix)
 	if err != nil {
 		zap.L().Fatal("初始化内嵌前端失败", zap.Error(err))

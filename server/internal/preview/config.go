@@ -25,6 +25,9 @@ func Configure(cfg *config.Server, dataDir string, port int) error {
 	cfg.DBList = nil
 	cfg.RedisList = nil
 	cfg.Sqlite.Path = dataDir
+	// InitDB writes the shared connection pool defaults back to config.yaml.
+	// Preview sync, login and gateway transactions share a single SQLite file.
+	cfg.Sqlite.MaxOpenConns, cfg.Sqlite.MaxIdleConns = 1, 1
 	if cfg.Sqlite.Dbname != "" {
 		cfg.Sqlite.Dbname = "preview"
 	}

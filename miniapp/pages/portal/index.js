@@ -42,7 +42,10 @@ Page({
       await new Promise((resolve, reject) => wx.navigateTo({
         url: '/pages/account/index?src=' + encodeURIComponent(loginUrl),
         events: { accountReceipt: (receipt) => this.completeLogin(ticket, receipt) },
-        success: resolve,
+        success: ({ eventChannel }) => {
+          eventChannel.emit('accountTicket', ticket)
+          resolve()
+        },
         fail: () => reject(new Error('无法打开账号登录页'))
       }))
     } catch (error) {

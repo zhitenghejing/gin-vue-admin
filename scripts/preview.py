@@ -168,7 +168,8 @@ def stop(record):
 
 def site_control_environment(identity):
     if not any(key in identity for key in ('siteControlAdminIds', 'siteControlViewRoleIds', 'siteControlMachineTLS',
-                                           'siteControlVPNHub', 'siteControlWechatConfig')):
+                                           'siteControlVPNHub', 'siteControlWechatConfig', 'siteControlCustomerOIDCConfig',
+                                           'siteControlAutomationConfig')):
         return {}
     admins = identity.get('siteControlAdminIds')
     viewers = identity.get('siteControlViewRoleIds', [])
@@ -182,6 +183,8 @@ def site_control_environment(identity):
     if 'siteControlMachineTLS' in identity:
         tls = identity['siteControlMachineTLS']
         files = {'certificateFile': 'CERT_FILE', 'keyFile': 'KEY_FILE', 'clientCAFile': 'CLIENT_CA_FILE'}
+        if isinstance(tls, dict) and 'clientCAKeyFile' in tls:
+            files['clientCAKeyFile'] = 'CLIENT_CA_KEY_FILE'
         if not isinstance(tls, dict) or set(tls) != {'bind', *files} or any(not isinstance(value, str) for value in tls.values()):
             raise RuntimeError('site control machine TLS needs bind, certificateFile, keyFile and clientCAFile')
         host, _, port = tls['bind'].rpartition(':')
@@ -193,16 +196,29 @@ def site_control_environment(identity):
         env.update({'GVA_SITE_CONTROL_TLS_' + suffix: tls[key] for key, suffix in files.items()})
     if 'siteControlVPNHub' in identity:
         hub = identity['siteControlVPNHub']
-        paths = {'controlDir': 'GVA_SITE_VPN_HUB_CONTROL', 'enrollmentFile': 'GVA_SITE_VPN_CONFIG'}
-        if (not isinstance(hub, dict) or 'controlDir' not in hub or hub.keys() - paths.keys()
+        paths = {'controlDir': 'GVA_SITE_VPN_HUB_CONTROL', 'enrollmentFile': 'GVA_SITE_VPN_CONFIG',
+                 'profilesFile': 'GVA_SITE_VPN_SERVER_PROFILES'}
+        if (not isinstance(hub, dict) or hub.keys() - paths.keys()
+                or ('profilesFile' in hub and len(hub) != 1)
+                or ('profilesFile' not in hub and 'controlDir' not in hub)
                 or any(not isinstance(value, str) or not Path(value).is_absolute() for value in hub.values())):
             raise RuntimeError('site control VPN preview needs absolute paths for controlDir and optional enrollmentFile')
         env.update({paths[key]: value for key, value in hub.items()})
+    if 'siteControlAutomationConfig' in identity:
+        automation = identity['siteControlAutomationConfig']
+        if not isinstance(automation, str) or not Path(automation).is_absolute():
+            raise RuntimeError('automatic site preview needs an absolute configuration path')
+        env['GVA_SITE_AUTOMATION_CONFIG'] = automation
     if 'siteControlWechatConfig' in identity:
         wechat = identity['siteControlWechatConfig']
         if not isinstance(wechat, str) or not Path(wechat).is_absolute():
             raise RuntimeError('site control WeChat preview needs an absolute configuration path')
         env['GVA_SITE_WECHAT_CONFIG'] = wechat
+    if 'siteControlCustomerOIDCConfig' in identity:
+        portal = identity['siteControlCustomerOIDCConfig']
+        if not isinstance(portal, str) or not Path(portal).is_absolute():
+            raise RuntimeError('customer portal preview needs an absolute OIDC configuration path')
+        env['GVA_SITE_CUSTOMER_OIDC_CONFIG'] = portal
     return env
 
 
@@ -279,7 +295,31 @@ def check(record, login=False):
         status, _ = request(record, '/api/user/getUserInfo')
         if status != 401:
             raise RuntimeError('anonymous user request was not rejected')
-        if (directory() / 'identity.json').exists():
+        profile_file = directory() / 'identity.json'
+        if profile_file.exists():
+            profile = json.loads(profile_file.read_text())
+            if profile.get('siteControlAdminIds'):
+                status, _ = request(record, '/api/site-control/overview')
+                if status != 401:
+                    raise RuntimeError('configured site control route is unavailable')
+            if profile.get('siteControlVPNHub', {}).get('enrollmentFile'):
+                status, body = request(record, '/api/site-vpn/enroll', {})
+                if status != 200 or json.loads(body).get('code') != 7:
+                    raise RuntimeError('configured VPN enrollment route is unavailable')
+            if profile.get('siteControlAutomationConfig'):
+                import preview_network
+                preview_network.check_automatic_gateway(directory())
+            if wechat_config := profile.get('siteControlWechatConfig'):
+                wechat = json.loads(Path(wechat_config).read_text())
+                status, body = request(record, '/api/site-wechat/mini/auth-options')
+                if status != 200:
+                    raise RuntimeError(f'configured /api/site-wechat/mini/auth-options returned HTTP {status}')
+                options = json.loads(body)
+                local_id = wechat.get('localUserId')
+                expected = {'sso': bool(wechat.get('enableSSO')),
+                            'localPassword': bool(local_id and uuid.UUID(local_id).int)}
+                if options.get('code') != 0 or options.get('data') != expected:
+                    raise RuntimeError('configured mini program login methods are unavailable')
             import preview_identity
             preview_identity.check(record)
         else:
@@ -288,9 +328,11 @@ def check(record, login=False):
 
 
 def up(refresh=False):
+    import preview_network
     previous = load()
+    # Automatic site OIDC discovery uses this relay during server startup.
+    preview_network.ensure_identity_relay(directory())
     if previous and owns_process(previous) and not refresh:
-        import preview_network
         preview_network.start(directory(), ROOT)
         return status()
     before = source_identity()
@@ -320,12 +362,28 @@ def up(refresh=False):
         record['url'] = f'http://127.0.0.1:{port}'
     else:
         database = home / 'data/preview.db'
+        old_config = (home / 'config.yaml').read_bytes()
+        was_running = owns_process(previous)
+        # Finish existing SQLite transactions before backing up. Otherwise the
+        # backup can wait indefinitely on the server or miss a final grant.
+        stop(previous)
         if database.exists():
             backup = home / 'data' / (build_id + '.backup.db')
-            with contextlib.closing(sqlite3.connect(database)) as source, contextlib.closing(sqlite3.connect(backup)) as target:
-                source.backup(target)
-        old_config = (home / 'config.yaml').read_bytes()
-        stop(previous)
+            try:
+                deadline = time.monotonic() + 30
+
+                def check_timeout(status, remaining, total):
+                    if status != sqlite3.SQLITE_DONE and time.monotonic() >= deadline:
+                        raise RuntimeError('preview database backup timed out')
+
+                with contextlib.closing(sqlite3.connect(database)) as source, contextlib.closing(sqlite3.connect(backup)) as target:
+                    source.backup(target, pages=256, progress=check_timeout)
+                    if target.execute('PRAGMA quick_check').fetchall() != [('ok',)]:
+                        raise RuntimeError('preview database backup is not consistent')
+            except Exception:
+                if was_running:
+                    spawn(previous)
+                raise
         record['url'] = previous['url']
         # The private config retains SQLite and the initialized JWT key.
     try:
@@ -337,12 +395,10 @@ def up(refresh=False):
             spawn(record)
         # OIDC callbacks require the stable public route during acceptance.
         # Network lifetime remains owned by this preview, never by shared auth.
-        import preview_network
         preview_network.start(directory(), ROOT, refresh=refresh)
         check(record, login=True)
     except Exception:
-        import preview_network
-        preview_network.stop(directory())
+        preview_network.stop(directory(), keep_relay=bool(previous))
         stop(record)
         # Failed refreshes keep prior runtime and data; restore its process when possible.
         if previous:
@@ -352,7 +408,6 @@ def up(refresh=False):
                 shutil.copy2(backup, home / 'data/preview.db')
             (home / 'config.yaml').write_bytes(old_config)
             spawn(previous)
-            import preview_network
             preview_network.start(directory(), ROOT, refresh=True)
         raise
     if backup:

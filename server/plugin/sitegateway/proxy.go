@@ -201,7 +201,8 @@ func (g *Gateway) forward(w http.ResponseWriter, r *http.Request) {
 		// Clear this entry whether or not the upstream is presently reachable.
 		g.forgetSession(w, hash)
 	}
-	if err := g.control.call(r.Context(), "/api/site-control/gateway/check", session, http.StatusNoContent, nil); err != nil {
+	control, night := g.peers()
+	if err := control.call(r.Context(), "/api/site-control/gateway/check", session, http.StatusNoContent, nil); err != nil {
 		if errors.Is(err, errControlDenied) {
 			g.forgetSession(w, hash)
 		}
@@ -218,7 +219,7 @@ func (g *Gateway) forward(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "无效的远程操作请求", http.StatusBadRequest)
 		return
 	}
-	u := *g.night.origin
+	u := *night.origin
 	u.Path, u.RawQuery = r.URL.Path, r.URL.RawQuery
 	ctx := r.Context()
 	if local {
@@ -251,17 +252,17 @@ func (g *Gateway) forward(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if websocket {
-		g.forwardTerminal(w, r, req)
+		g.forwardTerminal(w, r, req, night)
 		return
 	}
-	httpClient := *g.night.http
+	httpClient := *night.http
 	var stopHeaderTimeout func() bool
 	if local {
 		// Keep the existing response-header deadline. Once an authorized
 		// response has started, streams and downloads may outlive it.
 		headerContext, cancel := context.WithCancel(ctx)
 		defer cancel()
-		stopHeaderTimeout = time.AfterFunc(g.headerTimeout(), cancel).Stop
+		stopHeaderTimeout = time.AfterFunc(headerTimeout(night), cancel).Stop
 		httpClient.Timeout = 0
 		req = req.WithContext(headerContext)
 	}

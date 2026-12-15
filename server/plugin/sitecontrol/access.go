@@ -51,6 +51,13 @@ func loadActor(db *gorm.DB, userID uint, sessionID string) (Actor, error) {
 }
 
 func personForActor(db *gorm.DB, actor Actor) (Person, error) {
+	if actor.ID == 0 {
+		person, err := customerSessionPerson(db, actor.SessionID)
+		if err != nil || person.Issuer != actor.Issuer || person.Subject != actor.Subject {
+			return Person{}, ErrDenied
+		}
+		return person, nil
+	}
 	var person Person
 	err := db.First(&person, "admin_user_id = ? AND issuer = ? AND subject = ? AND active = ? AND kind = ?",
 		actor.ID, actor.Issuer, actor.Subject, true, Engineer).Error
@@ -61,6 +68,24 @@ func personForActor(db *gorm.DB, actor Actor) (Person, error) {
 		return Person{}, err
 	}
 	return person, currentEngineer(db, person, true)
+}
+
+func grantSessionActor(db *gorm.DB, person Person, sessionID string) (Actor, error) {
+	if person.Kind == Employee {
+		current, err := customerSessionPerson(db, sessionID)
+		if err != nil || current.ID != person.ID {
+			return Actor{}, ErrDenied
+		}
+		return Actor{SessionID: sessionID, Issuer: current.Issuer, Subject: current.Subject}, nil
+	}
+	if person.AdminUserID == nil {
+		return Actor{}, ErrDenied
+	}
+	actor, err := loadActor(db, *person.AdminUserID, sessionID)
+	if err != nil || actor.Issuer != person.Issuer || actor.Subject != person.Subject {
+		return Actor{}, ErrDenied
+	}
+	return actor, nil
 }
 
 func grantCurrent(db *gorm.DB, site Site, person Person, grant Grant, now time.Time) error {
@@ -279,11 +304,11 @@ func (s Service) Consume(ctx context.Context, authenticatedSite string, input Co
 			return ErrDenied
 		}
 		person, err := personByID(tx, grant.PersonID)
-		if err != nil || person.AdminUserID == nil || input.Issuer != person.Issuer || input.Subject != person.Subject {
+		if err != nil || input.Issuer != person.Issuer || input.Subject != person.Subject {
 			return ErrDenied
 		}
-		actor, err := loadActor(tx, *person.AdminUserID, launch.SessionID)
-		if err != nil || actor.Issuer != person.Issuer || actor.Subject != person.Subject {
+		actor, err := grantSessionActor(tx, person, launch.SessionID)
+		if err != nil {
 			return ErrDenied
 		}
 		if err := grantCurrent(tx, site, person, grant, now); err != nil {
@@ -307,7 +332,7 @@ func (s Service) Consume(ctx context.Context, authenticatedSite string, input Co
 		decision = Decision{SiteID: site.ID, TenantID: site.TenantID, PersonID: person.ID,
 			GrantID: grant.ID, GrantVersion: grant.Version, WebScope: grant.WebScope, Subject: person.Subject, Issuer: person.Issuer,
 			ExpiresAt: grant.EndsAt, RequestID: launch.RequestID}
-		return recordAudit(tx, Audit{ActorID: *person.AdminUserID, Action: "launch.consume", SiteID: site.ID,
+		return recordAudit(tx, Audit{ActorID: actor.ID, Action: "launch.consume", SiteID: site.ID,
 			PersonID: person.ID, GrantID: grant.ID, RequestID: launch.RequestID})
 	})
 	return decision, err
@@ -323,19 +348,7 @@ func (s Service) Check(ctx context.Context, authenticatedSite string, expected D
 		return ErrDenied
 	}
 	person, err := personByID(db, expected.PersonID)
-	if err != nil || person.AdminUserID == nil || expected.Issuer != person.Issuer || expected.Subject != person.Subject {
-		return ErrDenied
-	}
-	var user identity.SysUser
-	if err := db.First(&user, "id = ? AND enable = ?", *person.AdminUserID, 1).Error; err != nil {
-		return ErrDenied
-	}
-	var account identity.IdentityAccount
-	if err := db.First(&account, "admin_user_id = ? AND issuer = ? AND subject = ?", user.ID, person.Issuer, person.Subject).Error; err != nil {
-		return ErrDenied
-	}
-	var admission identity.ConsoleAdmission
-	if err := db.First(&admission, "identity_account_id = ? AND active = ?", account.ID, true).Error; err != nil {
+	if err != nil || expected.Issuer != person.Issuer || expected.Subject != person.Subject {
 		return ErrDenied
 	}
 	now := time.Now()
@@ -344,8 +357,7 @@ func (s Service) Check(ctx context.Context, authenticatedSite string, expected D
 		expected.RequestID, expected.GrantID, expected.GrantVersion, now.UTC()).Error; err != nil {
 		return ErrDenied
 	}
-	actor, err := loadActor(db, user.ID, receipt.SessionID)
-	if err != nil || actor.Issuer != person.Issuer || actor.Subject != person.Subject {
+	if _, err := grantSessionActor(db, person, receipt.SessionID); err != nil {
 		return ErrDenied
 	}
 	var grant Grant
@@ -390,7 +402,7 @@ func (s Service) ChannelSite(ctx context.Context, personID, siteID, channel stri
 }
 
 func (s Service) ChannelSites(ctx context.Context, personID, channel string) ([]MySite, error) {
-	if channel != Mobile && channel != Notify {
+	if channel != Mobile && channel != Notify && channel != Web {
 		return nil, ErrInvalid
 	}
 	var grants []Grant
@@ -416,7 +428,7 @@ func (s Service) ChannelSites(ctx context.Context, personID, channel string) ([]
 		if err := db.First(&tenant, "id = ?", site.TenantID).Error; err != nil {
 			return nil, err
 		}
-		healthy := siteFresh(site, now)
+		healthy := siteFresh(site, now) && (channel != Web || gatewayFresh(site, now))
 		state := "ready"
 		if !healthy {
 			state = "offline"

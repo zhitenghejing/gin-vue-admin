@@ -23,7 +23,8 @@ func (g *Gateway) watchAccess(parent context.Context, s session) (context.Contex
 				return
 			case <-ticker.C:
 				check, finish := context.WithTimeout(ctx, 4*time.Second)
-				err := g.control.call(check, "/api/site-control/gateway/check", s, http.StatusNoContent, nil)
+				control, _ := g.peers()
+				err := control.call(check, "/api/site-control/gateway/check", s, http.StatusNoContent, nil)
 				finish()
 				if err != nil {
 					cancel()
@@ -35,7 +36,7 @@ func (g *Gateway) watchAccess(parent context.Context, s session) (context.Contex
 	return ctx, cancel
 }
 
-func (g *Gateway) forwardTerminal(w http.ResponseWriter, browser, upstream *http.Request) {
+func (g *Gateway) forwardTerminal(w http.ResponseWriter, browser, upstream *http.Request, night peerClient) {
 	for _, key := range []string{"Sec-WebSocket-Key", "Sec-WebSocket-Version", "Sec-WebSocket-Protocol"} {
 		for _, value := range browser.Header.Values(key) {
 			upstream.Header.Add(key, value)
@@ -45,10 +46,10 @@ func (g *Gateway) forwardTerminal(w http.ResponseWriter, browser, upstream *http
 	upstream.Header.Set("Upgrade", "websocket")
 	ctx, cancel := context.WithCancel(upstream.Context())
 	defer cancel()
-	headers := time.AfterFunc(g.headerTimeout(), cancel)
+	headers := time.AfterFunc(headerTimeout(night), cancel)
 	defer headers.Stop()
 	proxy := httputil.ReverseProxy{
-		Transport: g.night.http.Transport,
+		Transport: night.http.Transport,
 		// The caller built and signed the upstream URL, and filtered inbound
 		// headers. Do not introduce browser-controlled forwarding headers.
 		Rewrite: func(request *httputil.ProxyRequest) {
@@ -72,9 +73,9 @@ func (g *Gateway) forwardTerminal(w http.ResponseWriter, browser, upstream *http
 	proxy.ServeHTTP(w, upstream.WithContext(ctx))
 }
 
-func (g *Gateway) headerTimeout() time.Duration {
-	if g.night.http.Timeout > 0 {
-		return g.night.http.Timeout
+func headerTimeout(night peerClient) time.Duration {
+	if night.http.Timeout > 0 {
+		return night.http.Timeout
 	}
 	return 12 * time.Second
 }

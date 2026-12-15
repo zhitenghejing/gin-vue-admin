@@ -137,6 +137,7 @@ func (e endpoint) takeFlow(c *gin.Context, key string, confirmed bool) (browserF
 // @Param state query string true "浏览器会话的状态凭据"
 // @Param code query string true "OIDC 授权码"
 // @Success 200 {string} string
+// @Success 303 {string} string
 // @Failure 403 {string} string
 // @Failure 503 {string} string
 // @Router /site-wechat/bind/callback [get]
@@ -183,7 +184,9 @@ func (e endpoint) bindingCallback(c *gin.Context) {
 			return
 		}
 		clearBindCookie(c)
-		showMiniHandoff(c, receipt)
+		http.SetCookie(c.Writer, &http.Cookie{Name: resumeCookie, Value: receipt, Path: "/", HttpOnly: true, Secure: true,
+			SameSite: http.SameSiteStrictMode, MaxAge: int(miniLoginTTL.Seconds())})
+		c.Redirect(http.StatusSeeOther, e.bindingURL+"/handoff#receipt="+receipt)
 		return
 	}
 	runtime, err := service.ServiceGroupApp.SystemServiceGroup.IdentityService.Runtime()

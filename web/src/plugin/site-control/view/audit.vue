@@ -52,6 +52,13 @@ import { getSiteAudit, getSiteControl } from '../api/site-control.js'
 defineOptions({ name: 'SiteControlAudit' })
 
 const AUDIT_ACTION_LABELS = {
+  'site.certificates.issue': '签发站点证书',
+  'site.pair': '配对夜莺站点',
+  'site.renew': '自动续签站点证书',
+  'site.replace': '更换站点设备',
+  'site.unpair': '解除站点配对',
+  'site.oidc.register': '同步单点登录配置',
+  'site.oidc.native.export': '获取夜莺单点登录配置',
   'assignment.activate': '分配工程师',
   'assignment.end': '结束派工',
   'person.open': '客户员工开户',

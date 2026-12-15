@@ -17,6 +17,11 @@ type vpnHubDisconnectRequest struct {
 	Session string `json:"session"`
 }
 
+type vpnServerSelectRequest struct {
+	ProfileID  string `json:"profileId"`
+	PreviousID string `json:"previousId"`
+}
+
 // getVPNHub godoc
 // @Tags SiteControl
 // @Summary 查看 OpenVPN 配置文件和在线客户端
@@ -28,8 +33,18 @@ func (a API) getVPNHub(c *gin.Context) {
 		writeResult(c, nil, err)
 		return
 	}
-	value, err := a.hub.overview(c.Request.Context())
-	if err == nil && value.Enabled && a.vpn != nil {
+	var value vpnHubOverview
+	var err error
+	if a.vpnServers != nil {
+		value, err = a.vpnServers.overview(c.Request.Context(), a.service.DB)
+		if err == nil && value.Connection.SelectedID != a.vpnServers.enrollmentID {
+			writeResult(c, value, nil)
+			return
+		}
+	} else {
+		value, err = a.hub.overview(c.Request.Context())
+	}
+	if err == nil && (value.Enabled || a.vpnServers != nil) && a.vpn != nil {
 		staticSites, configErr := a.vpn.activeStaticSites()
 		if configErr != nil {
 			writeResult(c, nil, configErr)
@@ -41,10 +56,34 @@ func (a API) getVPNHub(c *gin.Context) {
 		}
 		if a.vpn.managed != nil {
 			value.Enrollment.ManagedSubnet = a.vpn.managed.subnet.String()
+			if a.vpn.managed.pool.IsValid() {
+				value.Enrollment.ManagedPool = a.vpn.managed.pool.String()
+			}
 			err = a.service.DB.WithContext(c.Request.Context()).Order("name,id").Find(&value.Enrollment.ManagedSites).Error
 		}
 	}
 	writeResult(c, value, err)
+}
+
+// selectVPNServer godoc
+// @Tags SiteControl
+// @Summary 测试并保存共享 OpenVPN 服务端连接
+// @Security ApiKeyAuth
+// @Param payload body vpnServerSelectRequest true "目标服务端和页面当前选项"
+// @Success 200 {object} response.Response
+// @Router /site-control/vpn/hub/server [post]
+func (a API) selectVPNServer(c *gin.Context) {
+	actor, err := a.actor(c, true)
+	if err != nil {
+		writeResult(c, nil, err)
+		return
+	}
+	var input vpnServerSelectRequest
+	if err = readVPNRequest(c, &input); err != nil {
+		writeResult(c, nil, err)
+		return
+	}
+	writeResult(c, nil, a.vpnServers.selectProfile(c.Request.Context(), a.service.DB, actor.ID, input.ProfileID, input.PreviousID))
 }
 
 // saveVPNHub godoc
@@ -103,6 +142,13 @@ func (a API) auditVPNHub(event Audit) {
 	}
 }
 
+func (a API) enrollmentHub() *vpnHub {
+	if a.vpnServers != nil {
+		return a.vpnServers.hubs[a.vpnServers.enrollmentID]
+	}
+	return a.hub
+}
+
 // createVPNHubSite godoc
 // @Tags SiteControl
 // @Summary 登记 VPN 站点并保留固定隧道地址
@@ -143,5 +189,5 @@ func (a API) deleteVPNHubSite(c *gin.Context) {
 		writeResult(c, nil, err)
 		return
 	}
-	writeResult(c, nil, a.service.removeVPNHubSite(c.Request.Context(), a.vpn, a.hub, actor.ID, input.SiteID))
+	writeResult(c, nil, a.service.removeVPNHubSite(c.Request.Context(), a.vpn, a.enrollmentHub(), actor.ID, input.SiteID))
 }

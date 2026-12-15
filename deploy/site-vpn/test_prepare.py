@@ -81,6 +81,17 @@ class HubConfigurationTest(unittest.TestCase):
         self.assertEqual(disabled.read_text(), '# gva-disabled-static-vpn-site\ndisable\n')
         self.assertTrue(managed.is_file())
 
+    def test_control_and_keycloak_ports_are_optional_and_distinct(self):
+        self.render()
+        self.assertEqual((self.output / 'site-ingress').read_text(), '')
+        args = (self.registry, ipaddress.IPv4Network('10.253.17.0/24'),
+                ipaddress.IPv4Address('192.168.100.20'), 8443, self.output)
+        prepare(*args, control_port=30445, issuer_port=30446)
+        self.assertEqual((self.output / 'site-ingress').read_text(), '10.253.17.1 10.253.17.0/24 30445 30446\n')
+        for ports in ((8443, 30446), (30445, 30445), (30445, None), (0, 30446)):
+            with self.assertRaises(ValueError):
+                prepare(*args, control_port=ports[0], issuer_port=ports[1])
+
     def test_rejects_unsafe_site_id_and_duplicate_json_key(self):
         self.registry['sites'] = {'../server.conf': '10.253.17.12'}
         with self.assertRaisesRegex(ValueError, 'canonical 致慧 UUID'):

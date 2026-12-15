@@ -68,6 +68,7 @@ type Gateway struct {
 	maxAge      time.Duration
 	signingKey  []byte
 	clock       func() time.Time
+	peerMu      sync.RWMutex
 	control     peerClient
 	night       peerClient
 	oidcClient  *http.Client
@@ -214,7 +215,8 @@ func (g *Gateway) callback(w http.ResponseWriter, r *http.Request) {
 	// OIDC authentication alone never permits entry. The control plane will
 	// consume this launch only for its original employee, site and active grant.
 	var approved grant
-	err = g.control.call(r.Context(), "/api/site-control/gateway/consume", map[string]string{
+	control, _ := g.peers()
+	err = control.call(r.Context(), "/api/site-control/gateway/consume", map[string]string{
 		"launch": flow.launch, "siteId": g.siteID, "issuer": claim.Issuer, "subject": claim.Subject,
 	}, http.StatusOK, &approved)
 	if err != nil {
