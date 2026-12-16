@@ -47,24 +47,7 @@ func TestDeleteCustomerRejectsOnlineVPNAndReleasesOfflineAssignment(t *testing.T
 	code, err := service.issueVPNCode(ctx, cfg, 1, site.ID)
 	require.NoError(t, err)
 
-	listener, err := net.Listen("unix", filepath.Join(dir, "management.sock"))
-	require.NoError(t, err)
-	defer listener.Close()
-	go func() {
-		for _, connected := range []bool{true, true, false, false, false} {
-			conn, err := listener.Accept()
-			if err != nil {
-				return
-			}
-			_, _ = bufio.NewReader(conn).ReadString('\n')
-			_, _ = fmt.Fprint(conn, "HEADER\tCLIENT_LIST\tCommon Name\tClient ID\tConnected Since (time_t)\tBytes Received\tBytes Sent\n")
-			if connected {
-				_, _ = fmt.Fprintf(conn, "CLIENT_LIST\t%s\t17\t1700000000\t6\t9\n", site.ID)
-			}
-			_, _ = fmt.Fprint(conn, "END\n")
-			_ = conn.Close()
-		}
-	}()
+	serveCustomerVPN(t, dir, site.ID, []bool{true, true, false, false, false})
 	bindings, err := service.customerVPN(ctx, cfg, hub)
 	require.NoError(t, err)
 	require.Equal(t, []customerVPNBinding{{TenantID: business.TenantID, SiteID: site.ID, Address: site.TunnelAddress, Status: "online"}}, bindings)
@@ -79,4 +62,26 @@ func TestDeleteCustomerRejectsOnlineVPNAndReleasesOfflineAssignment(t *testing.T
 	require.ErrorIs(t, service.DB.First(&Site{}, "id = ?", business.ID).Error, gorm.ErrRecordNotFound)
 	_, err = service.enrollVPN(ctx, cfg, code.Code, site.ID, "")
 	require.ErrorIs(t, err, ErrDenied)
+}
+
+func serveCustomerVPN(t *testing.T, dir, siteID string, states []bool) {
+	t.Helper()
+	listener, err := net.Listen("unix", filepath.Join(dir, "management.sock"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = listener.Close() })
+	go func() {
+		for _, connected := range states {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = bufio.NewReader(conn).ReadString('\n')
+			_, _ = fmt.Fprint(conn, "HEADER\tCLIENT_LIST\tCommon Name\tClient ID\tConnected Since (time_t)\tBytes Received\tBytes Sent\n")
+			if connected {
+				_, _ = fmt.Fprintf(conn, "CLIENT_LIST\t%s\t17\t1700000000\t6\t9\n", siteID)
+			}
+			_, _ = fmt.Fprint(conn, "END\n")
+			_ = conn.Close()
+		}
+	}()
 }

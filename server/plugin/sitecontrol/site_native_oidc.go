@@ -13,12 +13,14 @@ import (
 	"gorm.io/gorm"
 )
 
-// Only an explicit admin export registers Nightingale login. Its two fixed
-// callbacks use the same manual client, separate from gateway authentication.
+// Only an explicit admin export registers Nightingale login. LAN, remote and gateway
+// clients have distinct audiences, credentials and redirects.
 type nativeOIDCClient struct {
 	SiteID       string `gorm:"size:36;primaryKey"`
 	Origin       string `gorm:"size:255;primaryKey"`
 	RemoteOrigin string `gorm:"size:255"`
+	LoginTheme   string `gorm:"size:64"`
+	RemoteSecret string `gorm:"type:text" json:"-"`
 	Secret       string `gorm:"type:text;not null" json:"-"`
 	Ready        bool   `gorm:"not null"`
 }
@@ -26,8 +28,16 @@ type nativeOIDCClient struct {
 func (nativeOIDCClient) TableName() string { return "site_control_native_oidc" }
 
 func (row nativeOIDCClient) clientID() string {
-	digest := sha256.Sum256([]byte(row.Origin + "\x00" + row.RemoteOrigin))
-	return fmt.Sprintf("n9e-native-%s-%x", row.SiteID, digest[:8])
+	binding := row.Origin + "\x00" + row.RemoteOrigin
+	if row.LoginTheme != "" {
+		binding += "\x00" + row.LoginTheme
+	}
+	digest := sha256.Sum256([]byte(binding))
+	return fmt.Sprintf("n9e-lan-%s-%x", row.SiteID, digest[:8])
+}
+
+func (row nativeOIDCClient) remoteClientID() string {
+	return "n9e-remote-" + strings.TrimPrefix(row.clientID(), "n9e-lan-")
 }
 
 type nativeOIDCConfig struct {
@@ -83,14 +93,23 @@ func (s Service) nativeOIDCTOML(ctx context.Context, id, expectedOrigin string, 
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
-		if err == nil && row.RemoteOrigin == site.RemoteOrigin {
+		if err == nil && row.RemoteOrigin == site.RemoteOrigin && row.LoginTheme == system.NightingaleLoginTheme && row.RemoteSecret != "" {
 			return nil
 		}
-		// A previous local-only client has no registered remote callback.
-		// Give it a distinct successor only on explicit export. Do not change
+		if err == nil {
+			if err := s.rememberNative(tx, site, row); err != nil {
+				return err
+			}
+		}
+		// Older clients may lack the remote callback or the branded login theme.
+		// Register a distinct successor only on explicit export. Do not change
 		// any existing Keycloak client or already-installed login.
-		row = nativeOIDCClient{SiteID: id, Origin: origin, RemoteOrigin: site.RemoteOrigin}
+		row = nativeOIDCClient{SiteID: id, Origin: origin, RemoteOrigin: site.RemoteOrigin, LoginTheme: system.NightingaleLoginTheme}
 		row.Secret, err = runtime.NewSiteClientSecret(row.clientID())
+		if err != nil {
+			return err
+		}
+		row.RemoteSecret, err = runtime.NewSiteClientSecret(row.remoteClientID())
 		if err != nil {
 			return err
 		}
@@ -109,9 +128,16 @@ func (s Service) nativeOIDCTOML(ctx context.Context, id, expectedOrigin string, 
 	}
 	callback := row.Origin + "/callback"
 	if !row.Ready {
-		if err := runtime.RegisterSiteClient(ctx, row.clientID(), site.Name+" · 夜莺单点登录", []string{callback, row.RemoteOrigin + "/site/v17/callback"}, row.Secret, "", ""); err != nil {
+		if err := runtime.RegisterSiteClient(ctx, row.clientID(), site.Name+" · 夜莺院内登录", []string{callback}, row.Secret, system.SiteClientOptions{RegistrationSaved: s.registration(site, row.clientID(), row.Secret), LoginTheme: row.LoginTheme}); err != nil {
 			return "", err
 		}
+		if err := runtime.RegisterSiteClient(ctx, row.remoteClientID(), site.Name+" · 夜莺远程登录", []string{row.RemoteOrigin + "/site/v17/callback"}, row.RemoteSecret, system.SiteClientOptions{RegistrationSaved: s.registration(site, row.remoteClientID(), row.RemoteSecret), LoginTheme: row.LoginTheme}); err != nil {
+			return "", err
+		}
+	}
+	remoteSecret, err := runtime.OpenSiteClientSecret(row.remoteClientID(), row.RemoteSecret)
+	if err != nil {
+		return "", err
 	}
 	secret, err := runtime.OpenSiteClientSecret(row.clientID(), row.Secret)
 	if err != nil {
@@ -129,8 +155,12 @@ func (s Service) nativeOIDCTOML(ctx context.Context, id, expectedOrigin string, 
 			return ErrConflict
 		}
 		if !row.Ready {
-			if err := tx.Model(&row).Update("ready", true).Error; err != nil {
-				return err
+			result := tx.Model(&row).Where("login_theme = ? AND secret = ? AND remote_secret = ?", row.LoginTheme, row.Secret, row.RemoteSecret).Update("ready", true)
+			if result.Error != nil {
+				return result.Error
+			}
+			if result.RowsAffected == 0 {
+				return ErrConflict
 			}
 		}
 		return recordAudit(tx, Audit{ActorID: actor, Action: "site.oidc.native.export", SiteID: id, TenantID: site.TenantID})
@@ -145,6 +175,8 @@ SsoAddr = %q
 SsoLogoutAddr = ""
 ClientId = %q
 ClientSecret = %q
+RemoteClientId = %q
+RemoteClientSecret = %q
 ProxyURL = ""
 SkipTlsVerify = false
 CoverAttributes = false
@@ -156,5 +188,5 @@ BackchannelURL = %q
 Username = 'sub'
 Nickname = 'preferred_username'
 Email = 'email'
-`, callback, s.Issuer, row.clientID(), secret, backchannel), nil
+`, callback, s.Issuer, row.clientID(), secret, row.remoteClientID(), remoteSecret, backchannel), nil
 }

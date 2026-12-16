@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"encoding/pem"
 	"net"
-	"strings"
 	"time"
 )
 
@@ -141,7 +140,13 @@ func (i *siteCertificateIssuer) issueAccess(site *Site, row *siteInstallation, k
 	if now.Before(i.ca.NotBefore) || until.After(i.ca.NotAfter) || until.Sub(now) <= vpnRenewWindow {
 		return material, ErrUnavailable
 	}
-	tunnel, err := ingressAuthority(site.ID, strings.TrimPrefix(site.RemoteOrigin, "https://"), row.Address, now, previous, renewal)
+	origin, err := canonicalHTTPS(site.RemoteOrigin)
+	if err != nil {
+		return material, err
+	}
+	// The browser origin may contain a port, but certificate DNS names cannot.
+	dns := origin.Hostname()
+	tunnel, err := ingressAuthority(site.ID, dns, row.Address, now, previous, renewal)
 	if err != nil {
 		return material, err
 	}
@@ -164,7 +169,7 @@ func (i *siteCertificateIssuer) issueAccess(site *Site, row *siteInstallation, k
 	if err != nil {
 		return material, err
 	}
-	material.IngressCert, _, err = tunnel.leaf("n9e-"+site.ID, keys.ingress, now, until, strings.TrimPrefix(site.RemoteOrigin, "https://"), row.Address)
+	material.IngressCert, _, err = tunnel.leaf("n9e-"+site.ID, keys.ingress, now, until, dns, row.Address)
 	if err != nil {
 		return material, err
 	}

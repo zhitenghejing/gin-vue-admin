@@ -36,9 +36,9 @@ type Service struct {
 }
 
 func (s Service) Migrate() error {
-	if err := s.DB.AutoMigrate(&Tenant{}, &Site{}, &MachineIdentity{}, &Person{}, &CustomerAssignment{}, &Grant{},
+	if err := s.DB.AutoMigrate(&wechatLoginClient{}, &wechatSetting{}, &Tenant{}, &Site{}, &MachineIdentity{}, &Person{}, &CustomerAssignment{}, &Grant{},
 		&GrantRevision{}, &Launch{}, &LaunchReceipt{}, &Audit{}, &Invitation{}, &EmployeeOpening{}, &vpnEnrollment{}, &vpnManagedSite{},
-		&alertMessage{}, &alertSourceToken{}, &vpnServerSelection{}, &siteOIDC{}, &nativeOIDCClient{}, &issuedSitePair{}, &siteInstallation{}, &customerLoginFlow{}, &customerSiteSession{}); err != nil {
+		&alertMessage{}, &alertSourceToken{}, &vpnServerSelection{}, &siteOIDC{}, &nativeOIDCClient{}, &issuedSitePair{}, &siteInstallation{}, &customerLoginFlow{}, &customerSiteSession{}, &identityResource{}); err != nil {
 		return err
 	}
 	return migrateCustomerAssignments(s.DB)
@@ -129,6 +129,10 @@ func (s Service) SaveTenant(ctx context.Context, actor uint, input Tenant) (Tena
 }
 
 type SiteInput struct {
+	ExpectedVersion    uint64  `json:"expectedVersion"`
+	ConfirmRevocation  bool    `json:"confirmRevocation"`
+	ConfirmScope       bool    `json:"confirmScope"`
+	MobileOnly         bool    `json:"mobileOnly"`
 	AutoConnect        bool    `json:"autoConnect"`
 	LocalOrigin        string  `json:"localOrigin"`
 	ID                 string  `json:"id"`
@@ -197,13 +201,14 @@ func (s Service) SaveSite(ctx context.Context, actor uint, input SiteInput) (Sit
 			if err != nil {
 				return err
 			}
-			if prior.TenantID != site.TenantID {
+			if prior.TenantID != site.TenantID || input.ExpectedVersion != 0 && prior.Version != input.ExpectedVersion {
 				return ErrConflict
 			}
 			result := tx.Where("site_id = ?", prior.ID).Limit(1).Find(&install)
 			if result.Error != nil {
 				return result.Error
 			}
+			originalLAN := install.LocalOrigin
 			if input.AutoConnect != (install.SiteID != "") {
 				return ErrConflict
 			}
@@ -236,10 +241,32 @@ func (s Service) SaveSite(ctx context.Context, actor uint, input SiteInput) (Sit
 			replaceMachines = prior.AgentFingerprint != agent || prior.GatewayFingerprint != gateway
 			consentChanged := prior.Consent != site.Consent
 			groupsChanged := !slices.Equal(prior.ApprovedGroupIDs, approved)
+			site.ScopeReviewRequired = prior.ScopeReviewRequired
+			if input.ConfirmScope && prior.ScopeReviewRequired {
+				if !siteFresh(prior, time.Now()) || len(prior.GroupIDs) == 0 || !slices.Equal(approved, intersectGroups(prior.GroupIDs, approved)) {
+					return fmt.Errorf("%w，请先同步并重新核对业务组", ErrConflict)
+				}
+				site.ScopeReviewRequired = false
+			} else if prior.ScopeReviewRequired && groupsChanged {
+				return fmt.Errorf("%w，请明确确认重新配对后的业务组范围", ErrConflict)
+			}
+			// Channel changes use the dedicated partial update under the same site lock.
+			if input.ExpectedVersion != 0 && (site.MobileEnabled != prior.MobileEnabled || site.NotifyEnabled != prior.NotifyEnabled) {
+				return ErrConflict
+			}
+			critical := consentChanged || prior.RemoteOrigin != site.RemoteOrigin || replaceMachines
+			if input.ExpectedVersion != 0 && (critical || groupsChanged) && !input.ConfirmRevocation {
+				return fmt.Errorf("%w，请确认授权变更影响", ErrConflict)
+			}
+			if !critical && !groupsChanged && prior.Name == site.Name && originalLAN == install.LocalOrigin && prior.MobileEnabled == site.MobileEnabled && prior.NotifyEnabled == site.NotifyEnabled && prior.ScopeReviewRequired == site.ScopeReviewRequired {
+				site = prior
+				return nil
+			}
 			site.Version = prior.Version + 1
 			site.GroupIDs = prior.GroupIDs
 			site.ObservedAt = prior.ObservedAt
 			if prior.RemoteOrigin == site.RemoteOrigin && !replaceMachines && !consentChanged {
+				site.FailedPersonIDs, site.EmployeeSessionRevocation = prior.FailedPersonIDs, prior.EmployeeSessionRevocation
 				site.ReadyVersion, site.ReadyGrantIDs, site.Healthy = prior.ReadyVersion, prior.ReadyGrantIDs, prior.Healthy
 				site.GatewayHealthy, site.GatewayObservedAt = prior.GatewayHealthy, prior.GatewayObservedAt
 				site.LocalWebScope, site.GatewayLocalWebScope = prior.LocalWebScope, prior.GatewayLocalWebScope
@@ -248,7 +275,7 @@ func (s Service) SaveSite(ctx context.Context, actor uint, input SiteInput) (Sit
 				return err
 			}
 			// Consent and network identity changes require an explicit reissue.
-			if consentChanged || prior.RemoteOrigin != site.RemoteOrigin || replaceMachines {
+			if critical {
 				if err := revokeGrants(tx, actor, "site_id = ?", site.ID); err != nil {
 					return err
 				}
@@ -345,7 +372,18 @@ func (site Site) ChannelEnabled(channel string) bool {
 	}
 }
 
+type PersonChange struct {
+	Person
+	ConfirmDeactivation bool   `json:"confirmDeactivation"`
+	ExpectedSiteVersion uint64 `json:"expectedSiteVersion"`
+}
+
 func (s Service) SavePerson(ctx context.Context, actor uint, person Person) (Person, error) {
+	return s.SavePersonChange(ctx, actor, PersonChange{Person: person})
+}
+
+func (s Service) SavePersonChange(ctx context.Context, actor uint, change PersonChange) (Person, error) {
+	person := change.Person
 	issuer, err := canonicalHTTPS(person.Issuer)
 	if err != nil || len(issuer.String()) > 255 || !textField(&person.Name, 255) ||
 		!textField(&person.Subject, 191) || person.ID != "" && !idOK(person.ID) {
@@ -427,6 +465,15 @@ func (s Service) SavePerson(ctx context.Context, actor uint, person Person) (Per
 				}
 			}
 			if prior.Active && !person.Active {
+				if person.Kind == Employee {
+					var site Site
+					if err := lock(tx).Where("tenant_id = ?", person.TenantID).Limit(1).Find(&site).Error; err != nil {
+						return err
+					}
+					if !change.ConfirmDeactivation || site.Version != change.ExpectedSiteVersion {
+						return fmt.Errorf("%w，请重新确认停用人员的授权影响", ErrConflict)
+					}
+				}
 				person.SessionVersion++
 			}
 			if err := tx.Save(&person).Error; err != nil {
@@ -518,17 +565,24 @@ func siteFresh(site Site, now time.Time) bool {
 	return site.Healthy && !site.ObservedAt.IsZero() && now.Sub(site.ObservedAt) < 60*time.Second
 }
 
-func allowedGroups(site Site) []int64 {
-	if len(site.ApprovedGroupIDs) == 0 {
-		return append([]int64{}, site.GroupIDs...)
-	}
+func intersectGroups(available, requested []int64) []int64 {
 	groups := []int64{}
-	for _, id := range site.GroupIDs {
-		if slices.Contains(site.ApprovedGroupIDs, id) {
+	for _, id := range available {
+		if slices.Contains(requested, id) {
 			groups = append(groups, id)
 		}
 	}
 	return groups
+}
+
+func allowedGroups(site Site) []int64 {
+	if site.ScopeReviewRequired {
+		return nil
+	}
+	if len(site.ApprovedGroupIDs) == 0 {
+		return append([]int64{}, site.GroupIDs...)
+	}
+	return intersectGroups(site.GroupIDs, site.ApprovedGroupIDs)
 }
 
 func bump(db *gorm.DB, siteID string) error {
@@ -536,15 +590,18 @@ func bump(db *gorm.DB, siteID string) error {
 }
 
 type GrantInput struct {
-	GrantID         string    `json:"grantId"`
-	ExpectedVersion uint64    `json:"expectedVersion"`
-	PersonID        string    `json:"personId"`
-	SiteID          string    `json:"siteId"`
-	Channel         string    `json:"channel"`
-	StartsAt        time.Time `json:"startsAt"`
-	EndsAt          time.Time `json:"endsAt"`
-	UpdateScope     bool      `json:"updateScope"`
-	WebScope        string    `json:"webScope,omitempty"`
+	Restore             bool      `json:"restore"`
+	ExpectedSiteVersion uint64    `json:"expectedSiteVersion"`
+	ExpectedGroups      []int64   `json:"expectedGroups"`
+	GrantID             string    `json:"grantId"`
+	ExpectedVersion     uint64    `json:"expectedVersion"`
+	PersonID            string    `json:"personId"`
+	SiteID              string    `json:"siteId"`
+	Channel             string    `json:"channel"`
+	StartsAt            time.Time `json:"startsAt"`
+	EndsAt              time.Time `json:"endsAt"`
+	UpdateScope         bool      `json:"updateScope"`
+	WebScope            string    `json:"webScope,omitempty"`
 }
 
 func (s Service) SaveGrant(ctx context.Context, actor uint, input GrantInput) (Grant, error) {
@@ -596,7 +653,16 @@ func (s Service) SaveGrant(ctx context.Context, actor uint, input GrantInput) (G
 
 func saveGrantVersion(tx *gorm.DB, actor uint, input GrantInput, person Person, site Site) (Grant, error) {
 	var grant Grant
+	if input.ExpectedSiteVersion != 0 && site.Version != input.ExpectedSiteVersion {
+		return Grant{}, ErrConflict
+	}
 	if !site.ChannelEnabled(input.Channel) {
+		switch input.Channel {
+		case Mobile:
+			return Grant{}, fmt.Errorf("%w，本站点未启用小程序，请在「微信配置」中启用", ErrDenied)
+		case Notify:
+			return Grant{}, fmt.Errorf("%w，本站点未启用公众号，请在「微信配置」中启用", ErrDenied)
+		}
 		return Grant{}, ErrDenied
 	}
 	if err := scopeAllowed(tx, site, person, input.Channel == Web); err != nil {
@@ -619,6 +685,9 @@ func saveGrantVersion(tx *gorm.DB, actor uint, input GrantInput, person Person, 
 		return Grant{}, ErrConflict
 	}
 
+	if input.Restore != (!creating && !grant.Active) {
+		return Grant{}, fmt.Errorf("%w，已撤销记录须明确重新授权", ErrConflict)
+	}
 	webScope := grant.WebScope
 	if input.WebScope == SiteLocalWebScope || creating && input.Channel == Web && localWebScopeReady(site, now) {
 		webScope = SiteLocalWebScope
@@ -633,6 +702,9 @@ func saveGrantVersion(tx *gorm.DB, actor uint, input GrantInput, person Person, 
 			return Grant{}, ErrInvalid
 		}
 	case "":
+		if site.ScopeReviewRequired {
+			return Grant{}, fmt.Errorf("%w，重新配对后请先在站点编辑中确认业务组", ErrDenied)
+		}
 		scope = allowedGroups(site)
 		if !creating && !input.UpdateScope {
 			scope = slices.DeleteFunc(scope, func(group int64) bool { return !slices.Contains(grant.GroupIDs, group) })
@@ -642,6 +714,9 @@ func saveGrantVersion(tx *gorm.DB, actor uint, input GrantInput, person Person, 
 		}
 	default:
 		return Grant{}, ErrInvalid
+	}
+	if input.ExpectedSiteVersion != 0 && (!slices.Equal(input.ExpectedGroups, scope) || webScope != input.WebScope) {
+		return Grant{}, fmt.Errorf("%w，授权范围已变更", ErrConflict)
 	}
 	grant.PersonID, grant.SiteID, grant.TenantID, grant.Channel = person.ID, site.ID, site.TenantID, input.Channel
 	grant.Version, grant.SiteVersion = grant.Version+1, site.Version+1
@@ -661,6 +736,9 @@ func saveGrantVersion(tx *gorm.DB, actor uint, input GrantInput, person Person, 
 }
 
 func (s Service) Revoke(ctx context.Context, actor uint, grantID string) error {
+	return s.revokeVersion(ctx, actor, grantID, 0)
+}
+func (s Service) revokeVersion(ctx context.Context, actor uint, grantID string, version uint64) error {
 	if !idOK(grantID) {
 		return ErrInvalid
 	}
@@ -672,8 +750,14 @@ func (s Service) Revoke(ctx context.Context, actor uint, grantID string) error {
 		if _, err := siteByID(lock(tx), grant.SiteID); err != nil {
 			return err
 		}
-		if err := tx.First(&grant, "id = ?", grantID).Error; err != nil || !grant.Active {
+		if err := lock(tx).First(&grant, "id = ?", grantID).Error; err != nil {
 			return err
+		}
+		if version != 0 && grant.Version != version {
+			return ErrConflict
+		}
+		if !grant.Active {
+			return nil
 		}
 		if err := revokeGrants(tx, actor, "id = ?", grantID); err != nil {
 			return err
@@ -693,4 +777,41 @@ func credentialSecret() (string, error) {
 		return "", err
 	}
 	return base64.RawURLEncoding.EncodeToString(raw[:]), nil
+}
+
+// UpdateChannels only writes the requested channels. The caller supplies the
+// transaction so a template switch and the access change commit together.
+func UpdateChannels(tx *gorm.DB, actor uint, id string, version uint64, mobile bool, notify *bool, confirmed bool) error {
+	if !idOK(id) || version == 0 {
+		return ErrConflict
+	}
+	site, err := siteByID(lock(tx), id)
+	if err != nil {
+		return err
+	}
+	if site.Version != version {
+		return ErrConflict
+	}
+	disabled := []string{}
+	if site.MobileEnabled && !mobile {
+		disabled = append(disabled, Mobile)
+	}
+	if notify != nil {
+		if site.NotifyEnabled && !*notify {
+			disabled = append(disabled, Notify)
+		}
+		site.NotifyEnabled = *notify
+	}
+	if len(disabled) > 0 {
+		if !confirmed {
+			return fmt.Errorf("%w，请确认停用渠道将撤销现有授权", ErrConflict)
+		}
+		if err := revokeGrants(tx, actor, "site_id = ? AND channel IN ?", id, disabled); err != nil {
+			return err
+		}
+	}
+	if err := tx.Model(&site).Updates(map[string]any{"mobile_enabled": mobile, "notify_enabled": site.NotifyEnabled, "version": site.Version + 1}).Error; err != nil {
+		return err
+	}
+	return recordAudit(tx, Audit{ActorID: actor, Action: "site.channels", SiteID: id, TenantID: site.TenantID})
 }

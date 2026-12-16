@@ -17,6 +17,7 @@ type ConsoleUser struct {
 
 type ConsoleUserPage struct {
 	response.PageResult
+	CanManageWechatBindings   bool `json:"canManageWechatBindings,omitempty"`
 	ConsoleAdmissionRequired  bool `json:"consoleAdmissionRequired"`
 	CanManageConsoleAdmission bool `json:"canManageConsoleAdmission"`
 }

@@ -204,6 +204,16 @@ func ReserveCustomerEmployeeIdentity(tx *gorm.DB, issuer, subject string) error 
 	if err := tx.Unscoped().Clauses(clause.Locking{Strength: "UPDATE"}).First(&identity, "issuer = ? AND subject = ?", issuer, subject).Error; err != nil {
 		return err
 	}
+	// The removal worker must never race a new roster entry for the same subject.
+	if tx.Migrator().HasTable("site_control_identity_resources") {
+		var pending int64
+		if err := tx.Table("site_control_identity_resources").Where("pending = ? AND issuer = ? AND subject = ?", true, issuer, subject).Count(&pending).Error; err != nil {
+			return err
+		}
+		if pending != 0 {
+			return ErrCustomerIdentityConflict
+		}
+	}
 	if identity.AdminUserID != 0 || identity.DeletedAt.Valid {
 		return ErrCustomerIdentityConflict
 	}

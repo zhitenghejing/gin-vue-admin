@@ -227,3 +227,62 @@ func TestProviderSendsOnlyApprovedSummaryAndOpaqueReference(t *testing.T) {
 	require.True(t, following)
 	require.NoError(t, provider.send(ctx, app, app.Templates[0], openID, strings.Repeat("告警", 20), "opaque", deliveryID))
 }
+
+func TestOfficialRotationRefreshesProviderToken(t *testing.T) {
+	provider := newProvider()
+	provider.client.Transport = roundTripper(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/cgi-bin/token" {
+			if r.URL.Query().Get("secret") == "second" {
+				return jsonResponse(`{"access_token":"new","expires_in":7200}`), nil
+			}
+			return jsonResponse(`{"access_token":"old","expires_in":7200}`), nil
+		}
+		require.Equal(t, "/cgi-bin/message/template/send", r.URL.Path)
+		require.Equal(t, "new", r.URL.Query().Get("access_token"))
+		return jsonResponse(`{"errcode":0,"msgid":1}`), nil
+	})
+	app := testApp()
+	_, err := provider.token(t.Context(), app)
+	require.NoError(t, err)
+	app.secret = "second"
+	require.NoError(t, provider.send(t.Context(), app, app.Templates[0], "recipient", "summary", "ref", "delivery"))
+}
+
+func TestOfficialChannelUsesCurrentSettingsForOAuth(t *testing.T) {
+	db := openDB(t)
+	control := sitecontrol.Service{DB: db}
+	require.NoError(t, control.Migrate())
+	a := api{service{db: db, control: control}}
+	settings := sitecontrol.ChannelSettings{Service: control, Channel: sitecontrol.Notify, Defaults: []sitecontrol.ChannelApp{{Enabled: true, AppID: "wx0123456789abcdef", Origin: "https://console.example:2443"}}}
+	router := gin.New()
+	router.GET("/start", a.withApps(settings, api.start))
+	test := func() int {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest("GET", "https://console.example:2443/start?appId=wx0123456789abcdef", nil))
+		if rec.Code == 302 {
+			u, err := url.Parse(rec.Header().Get("Location"))
+			require.NoError(t, err)
+			require.Equal(t, "https://console.example:2443/api/site-official/callback", u.Query().Get("redirect_uri"))
+		}
+		return rec.Code
+	}
+	require.Equal(t, 302, test())
+	settings.Defaults[0].Enabled = false
+	require.NotEqual(t, 302, test())
+}
+
+func TestOfficialChangesProtectEnabledSites(t *testing.T) {
+	db := openDB(t)
+	site := Setting{SiteID: uuid.NewString(), AppID: "wx0123456789abcdef", TemplateID: "current", Enabled: true}
+	require.NoError(t, db.AutoMigrate(&sitecontrol.Site{}))
+	require.NoError(t, db.Create(&sitecontrol.Site{ID: site.SiteID}).Error)
+	require.NoError(t, db.Create(&site).Error)
+	app := sitecontrol.ChannelApp{AppID: site.AppID, Templates: []Template{{ID: "replacement"}}}
+	require.Error(t, checkSiteTemplates(db, site.AppID, app))
+	app.Templates = append(app.Templates, Template{ID: site.TemplateID})
+	require.NoError(t, checkSiteTemplates(db, site.AppID, app))
+	app.AppID = "wx1111111111111111"
+	require.Error(t, checkSiteTemplates(db, site.AppID, app))
+	require.NoError(t, db.Model(&site).Update("enabled", false).Error)
+	require.NoError(t, checkSiteTemplates(db, site.AppID, app))
+}

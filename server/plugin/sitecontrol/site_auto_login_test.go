@@ -192,8 +192,9 @@ func (p *loopbackLogin) exerciseLaunch(t *testing.T, f *autoFixture, site Site, 
 	login := visit(gatewayCallback, http.StatusSeeOther)
 	require.Equal(t, "/site/v17/login", login)
 	second := visit(login, http.StatusFound)
-	native := nativeOIDCClient{SiteID: site.ID, Origin: site.LocalOrigin, RemoteOrigin: site.RemoteOrigin}
-	remoteCallback := p.callback(t, second, native.clientID())
+	var native nativeOIDCClient
+	require.NoError(t, s.DB.First(&native, "site_id = ? AND origin = ?", site.ID, site.LocalOrigin).Error)
+	remoteCallback := p.callback(t, second, native.remoteClientID())
 	require.Equal(t, "/landing", visit(remoteCallback, http.StatusSeeOther))
 	visit(remoteCallback, http.StatusForbidden)
 	require.NoError(t, s.Revoke(ctx, 1, grant.ID))

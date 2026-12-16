@@ -56,7 +56,7 @@ body{margin:2.5rem auto;padding:0 1.25rem;max-width:46rem;background:#f5f7fa;col
 <main><h1>我的客户站点</h1>{{if .Message}}<p role="status">{{.Message}}</p>{{end}}
 {{if .Name}}<p>{{.Name}}</p><ul>{{range .Sites}}<li><strong>{{.SiteName}}</strong> · {{.TenantName}}<br>
 {{if eq .State "ready"}}<form method="post" action="{{$.Path}}/launch"><input type="hidden" name="siteId" value="{{.SiteID}}"><button>进入夜莺</button></form>{{else}}{{index $.Labels .State}}{{end}}</li>{{else}}<li>暂无可访问的客户站点。</li>{{end}}</ul>
-<form method="post" action="{{.Path}}/logout"><button>退出站点访问</button></form>{{else}}<a href="{{.Path}}/login">使用 Keycloak 登录</a>{{end}}</main></html>`))
+<form method="post" action="{{.Path}}/logout"><button>退出站点访问</button></form>{{else if .Back}}<a href="{{.Path}}">返回站点列表</a>{{else}}<a href="{{.Path}}/login">使用 Keycloak 登录</a>{{end}}</main></html>`))
 
 func loadCustomerPortal(file, path string) (*customerPortal, error) {
 	if file == "" {
@@ -104,8 +104,9 @@ func (p *customerPortal) render(c *gin.Context, message, name string, sites []My
 	view := struct {
 		Path, Message, Name string
 		Sites               []MySite
+		Back                bool
 		Labels              map[string]string
-	}{p.path, message, name, sites, map[string]string{"offline": "站点或 VPN 网关离线", "syncing": "等待夜莺应用授权", "scheduled": "授权尚未生效"}}
+	}{p.path, message, name, sites, c.Request.Method == http.MethodPost, map[string]string{"offline": "站点或 VPN 网关离线", "syncing": "等待夜莺应用授权", "scheduled": "授权尚未生效", "mapping-error": "夜莺账号关联失败，请联系站点管理员"}}
 	if err := customerPage.Execute(&page, view); err != nil {
 		c.AbortWithStatus(http.StatusServiceUnavailable)
 		return
@@ -122,6 +123,8 @@ func (a API) registerCustomerPortal(engine *gin.Engine) {
 		c.Header("X-Content-Type-Options", "nosniff")
 	})
 	routes.GET("", func(c *gin.Context) {
+		// Chromium otherwise sends a null Origin for the portal's own form POSTs.
+		c.Header("Referrer-Policy", "same-origin")
 		actor, err := a.customerActor(c)
 		if err != nil {
 			message := ""

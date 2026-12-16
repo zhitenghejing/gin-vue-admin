@@ -421,7 +421,12 @@ func (s Service) ChannelSites(ctx context.Context, personID, channel string) ([]
 		if err != nil {
 			return nil, err
 		}
-		if grantCurrent(db, site, person, grant, now) != nil {
+		// A scheduled Web grant may be shown in the portal, but launch still checks the actual time.
+		checkAt := now
+		if channel == Web && grant.StartsAt.After(now) {
+			checkAt = grant.StartsAt
+		}
+		if grantCurrent(db, site, person, grant, checkAt) != nil {
 			continue
 		}
 		var tenant Tenant
@@ -430,8 +435,12 @@ func (s Service) ChannelSites(ctx context.Context, personID, channel string) ([]
 		}
 		healthy := siteFresh(site, now) && (channel != Web || gatewayFresh(site, now))
 		state := "ready"
-		if !healthy {
+		if grant.StartsAt.After(now) {
+			state = "scheduled"
+		} else if !healthy {
 			state = "offline"
+		} else if channel == Web && grantMappingFailed(site, grant) {
+			state = "mapping-error"
 		} else if grantReady(site, grant, now) != nil {
 			state = "syncing"
 		}

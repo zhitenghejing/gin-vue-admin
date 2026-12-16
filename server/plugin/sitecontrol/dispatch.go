@@ -91,9 +91,10 @@ func currentEngineerProfile(db *gorm.DB, person Person) (EngineerCandidate, erro
 }
 
 type CustomerAssignmentsInput struct {
-	TenantID             string `json:"tenantId"`
-	AdminUserIDs         []uint `json:"adminUserIds"`
-	ExpectedAdminUserIDs []uint `json:"expectedAdminUserIds"`
+	ExpectedSiteVersion  *uint64 `json:"expectedSiteVersion"`
+	TenantID             string  `json:"tenantId"`
+	AdminUserIDs         []uint  `json:"adminUserIds"`
+	ExpectedAdminUserIDs []uint  `json:"expectedAdminUserIds"`
 }
 
 func assignmentIDs(ids []uint) ([]uint, error) {
@@ -178,6 +179,9 @@ func (s Service) SaveCustomerAssignments(ctx context.Context, actor uint, input 
 		for _, assignment := range active {
 			if _, retained := slices.BinarySearch(want, assignment.AdminUserID); retained {
 				continue
+			}
+			if input.ExpectedSiteVersion != nil && *input.ExpectedSiteVersion != site.Version {
+				return ErrConflict
 			}
 			if err := tx.Model(&assignment).Update("active", false).Error; err != nil {
 				return err

@@ -48,6 +48,24 @@
           min-width="150"
           prop="nickName"
         />
+        <el-table-column v-if="canManageWechatBindings" label="微信绑定" width="245">
+          <template #default="{ row }">
+            <span v-if="querying">查询中</span>
+            <el-button v-else-if="bindingFailed" type="primary" link @click="refreshBindings">查询失败，重试</el-button>
+            <div v-else class="flex items-center gap-2">
+              <el-tag disable-transitions :type="mobileLinks.has(row.ID) ? 'success' : 'info'">{{ mobileLinks.has(row.ID) ? '已绑定' : '未绑定' }}</el-tag>
+              <div v-if="mobileLinks.has(row.ID)" class="flex flex-col items-start">
+                <el-button
+                  v-for="link in mobileLinks.get(row.ID)" :key="link.version" type="danger" link class="!ml-0"
+                  :loading="unlinking === link.version" :disabled="Boolean(unlinking)"
+                  @click="unlink(row, link)"
+                >
+                  解除绑定{{ mobileLinks.get(row.ID).length > 1 ? (link.method === 'local' ? '（本地账号）' : '（统一登录）') : '' }}
+                </el-button>
+              </div>
+            </div>
+          </template>
+        </el-table-column>
         <el-table-column
           align="left"
           label="手机号"
@@ -297,6 +315,7 @@
   import CustomPic from '@/components/customPic/index.vue'
   import WarningBar from '@/components/warningBar/warningBar.vue'
   import { useUserStore } from '@/pinia/modules/user'
+  import { useUserWechatBindings } from '@/plugin/site-control/view/wechat-bindings.js'
   import { bindIdentity } from '@/api/identity'
   import { setUserInfo, resetPassword } from '@/api/user.js'
 
@@ -402,6 +421,10 @@
   const total = ref(0)
   const pageSize = ref(10)
   const tableData = ref([])
+  const canManageWechatBindings = ref(false)
+  const { mobileLinks, querying, failed: bindingFailed, unlinking, refreshBindings, unlink } =
+    useUserWechatBindings(() => canManageWechatBindings.value ? tableData.value : [])
+  let latestListRequest = 0
   const orderKey = ref('id')
   const desc = ref(true)
 
@@ -425,6 +448,7 @@
 
   // 查询
   const getTableData = async () => {
+    const request = ++latestListRequest
     const table = await getUserList({
       page: page.value,
       pageSize: pageSize.value,
@@ -432,8 +456,10 @@
       desc: desc.value,
       ...searchInfo.value
     })
-    if (table.code === 0) {
+    if (request === latestListRequest && table.code === 0) {
       tableData.value = table.data.list
+      canManageWechatBindings.value = Boolean(table.data.canManageWechatBindings)
+      void refreshBindings()
       consoleAdmissionRequired.value = Boolean(table.data.consoleAdmissionRequired)
       canManageConsoleAdmission.value = Boolean(table.data.canManageConsoleAdmission)
       total.value = table.data.total
@@ -550,7 +576,7 @@
   }
 
   const deleteUserFunc = async (row) => {
-    ElMessageBox.confirm(userStore.identityMode ? '删除后台用户将停用其统一身份，并撤销关联的平台登录态，是否继续？' : '确定要删除吗?', '提示', {
+    ElMessageBox.confirm(userStore.identityMode ? '删除后台用户将解除本中控的身份关联、撤销本地会话和站点授权。Keycloak 账号及其启用状态保持不变，是否继续？' : '确定要删除吗?', '提示', {
       confirmButtonText: '确定',
       cancelButtonText: '取消',
       type: 'warning'

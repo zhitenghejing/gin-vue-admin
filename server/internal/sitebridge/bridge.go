@@ -138,7 +138,11 @@ func StartHost(ctx context.Context, cfg Host) (func(), error) {
 		return nil, errConfig
 	}
 	u, err := url.Parse(cfg.Issuer)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || !strings.HasSuffix(u.Path, "/realms/gva-local") || u.RawQuery != "" || u.Fragment != "" {
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return nil, errConfig
+	}
+	// The company installer uses gva, while preview instances use gva-local.
+	if !strings.HasSuffix(u.Path, "/realms/gva") && !strings.HasSuffix(u.Path, "/realms/gva-local") {
 		return nil, errConfig
 	}
 	port := u.Port()

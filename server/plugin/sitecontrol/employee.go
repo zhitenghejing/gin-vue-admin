@@ -20,6 +20,7 @@ const (
 	openingReady   = "ready"
 )
 
+var errEmployeeBusy = errors.New("请先完成开户或密码重置，再删除员工")
 var errEmployeePassword = errors.New("请输入至少 8 个字符的临时密码，并符合身份中心的密码策略")
 var errEmployeeSiteUpgrade = errors.New("客户夜莺尚未确认支持撤销旧会话，请确认站点已升级并在线")
 
@@ -114,6 +115,14 @@ func (s Service) OpenEmployee(ctx context.Context, actor uint, input EmployeeOpe
 			Password: input.Password,
 		})
 		if err != nil {
+			// A definitive rejection created no remote identity. Only uncertain
+			// results need a durable request marker for an idempotent retry.
+			if errors.Is(err, system.ErrIdentityUsernameTaken) || errors.Is(err, system.ErrCustomerPasswordRejected) || errors.Is(err, system.ErrCustomerProfileRejected) {
+				if cleanupErr := db.Delete(&EmployeeOpening{}, "id = ? AND subject = ? AND state = ?", opening.ID, "", openingPending).Error; cleanupErr != nil {
+					return EmployeeOpening{}, cleanupErr
+				}
+				return opening, err
+			}
 			return employeeOpeningFailed(db, opening, err)
 		}
 		applied = profile.Created

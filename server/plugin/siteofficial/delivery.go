@@ -112,12 +112,16 @@ func (s service) enqueue(ctx context.Context, site sitecontrol.Site, event Event
 	return s.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).CreateInBatches(&targets, 50).Error
 }
 
-func (s service) worker() {
+func (s service) worker(settings sitecontrol.ChannelSettings) {
 	ticker := time.NewTicker(3 * time.Second)
 	defer ticker.Stop()
 	for range ticker.C {
 		ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
-		s.processNext(ctx)
+		apps, err := currentApps(s.db.WithContext(ctx), settings)
+		if err == nil && len(apps) > 0 {
+			s.apps = apps
+			s.processNext(ctx)
+		}
 		cancel()
 	}
 }

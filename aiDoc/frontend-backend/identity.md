@@ -27,3 +27,7 @@
 浏览器 Keycloak 入口统一为平台 origin 下的 `/keycloak/`；Vite 反代至服务器 `127.0.0.1:18080` 并去掉路径前缀，保留原 Host。Keycloak hostname 使用带 `/keycloak` 的完整公开 URL，使 issuer、Cookie 和资源路径一致。identity 模式固定端口，避免静默换端口。
 
 自动建档默认角色配置：`identity.auto-provision=true`、`identity.default-authority-id=999001`。CLI `--init-login-role` 初始化仅含欢迎页和个人信息读取的角色；欢迎页组件 `view/identity/welcome.vue`。关闭自动建档且无映射时返回明确 403；默认角色不可用返回明确 503。已有映射不重置本地角色。
+
+## 内部账号删除
+
+删除后台用户会解除本地身份绑定、收回准入、角色和站点授权，清理本地小程序绑定与会话。保留共享 Keycloak 账号和启用状态。解除关联后不再自动建档，管理员可显式重新绑定。编辑用户时的停用操作仍会同步停用统一身份。

@@ -3,6 +3,7 @@ package sitecontrol
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -10,11 +11,15 @@ import (
 )
 
 type CustomerGrantInput struct {
-	TenantID string    `json:"tenantId"`
-	SiteID   string    `json:"siteId"`
-	Channel  string    `json:"channel"`
-	StartsAt time.Time `json:"startsAt"`
-	EndsAt   time.Time `json:"endsAt"`
+	ExpectedSiteVersion uint64    `json:"expectedSiteVersion"`
+	ExpectedGroups      []int64   `json:"expectedGroups"`
+	ExpectedPeople      []string  `json:"expectedPeople"`
+	WebScope            string    `json:"webScope"`
+	TenantID            string    `json:"tenantId"`
+	SiteID              string    `json:"siteId"`
+	Channel             string    `json:"channel"`
+	StartsAt            time.Time `json:"startsAt"`
+	EndsAt              time.Time `json:"endsAt"`
 }
 
 type customerGrantResult struct {
@@ -43,6 +48,10 @@ func (s Service) SaveCustomerGrants(ctx context.Context, actor uint, input Custo
 		if err != nil || site.TenantID != input.TenantID || len(employees) == 0 {
 			return ErrDenied
 		}
+		if input.ExpectedSiteVersion != 0 && site.Version != input.ExpectedSiteVersion {
+			return ErrConflict
+		}
+		var added []string
 		for _, employee := range employees {
 			if err := scopeAllowed(tx, site, employee, input.Channel == Web); err != nil {
 				if !errors.Is(err, ErrDenied) {
@@ -55,25 +64,43 @@ func (s Service) SaveCustomerGrants(ctx context.Context, actor uint, input Custo
 			var prior Grant
 			err := tx.First(&prior, "site_id = ? AND person_id = ? AND channel = ?", site.ID, employee.ID, input.Channel).Error
 			if err == nil {
-				if prior.Active && now.Before(prior.EndsAt) {
-					result.Skipped++
-					continue
-				}
-				grantInput.GrantID, grantInput.ExpectedVersion, grantInput.UpdateScope = prior.ID, prior.Version, prior.WebScope != SiteLocalWebScope
+				// Batch addition never restores a revoked grant or changes an existing scope.
+				result.Skipped++
+				continue
 			} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 				return err
+			}
+			if input.ExpectedSiteVersion != 0 {
+				grantInput.ExpectedSiteVersion = site.Version
+				grantInput.ExpectedGroups = input.ExpectedGroups
+				grantInput.WebScope = input.WebScope
 			}
 			if _, err := saveGrantVersion(tx, actor, grantInput, employee, site); err != nil {
 				return err
 			}
 			site.Version++
 			result.Saved++
+			added = append(added, employee.ID)
+		}
+		if input.ExpectedSiteVersion != 0 {
+			slices.Sort(input.ExpectedPeople)
+			slices.Sort(added)
+			if !slices.Equal(added, input.ExpectedPeople) {
+				return ErrConflict
+			}
 		}
 		return nil
 	})
 	return result, err
 }
 
+// saveCustomerGrants godoc
+// @Tags SiteControl
+// @Summary 批量新增客户员工授权，跳过已有记录
+// @Security ApiKeyAuth
+// @Param data body CustomerGrantInput true "预览确认后的名单和范围"
+// @Success 200 {object} response.Response{data=customerGrantResult}
+// @Router /site-control/grant/customer [post]
 func (a API) saveCustomerGrants(c *gin.Context) {
 	actor, err := a.actor(c, true)
 	var input CustomerGrantInput
@@ -82,6 +109,10 @@ func (a API) saveCustomerGrants(c *gin.Context) {
 	}
 	if err != nil {
 		writeResult(c, nil, err)
+		return
+	}
+	if input.ExpectedSiteVersion == 0 || len(input.ExpectedPeople) == 0 {
+		writeResult(c, nil, ErrConflict)
 		return
 	}
 	result, err := a.service.SaveCustomerGrants(c.Request.Context(), actor.ID, input)

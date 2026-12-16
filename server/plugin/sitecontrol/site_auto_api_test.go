@@ -19,9 +19,10 @@ import (
 )
 
 type testRegistration struct {
-	ClientID     string   `json:"clientId"`
-	RedirectURIs []string `json:"redirectUris"`
-	Secret       string   `json:"secret"`
+	Attributes   map[string]string `json:"attributes"`
+	ClientID     string            `json:"clientId"`
+	RedirectURIs []string          `json:"redirectUris"`
+	Secret       string            `json:"secret"`
 }
 
 type autoFixture struct {

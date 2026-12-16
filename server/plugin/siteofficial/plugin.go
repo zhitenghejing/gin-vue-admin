@@ -3,6 +3,7 @@ package siteofficial
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -14,9 +15,11 @@ import (
 	"github.com/flipped-aurora/gin-vue-admin/server/plugin/sitechannel"
 	"github.com/flipped-aurora/gin-vue-admin/server/plugin/sitecontrol"
 	"github.com/flipped-aurora/gin-vue-admin/server/plugin/sitewechat"
+	"github.com/flipped-aurora/gin-vue-admin/server/utils"
 	plugin "github.com/flipped-aurora/gin-vue-admin/server/utils/plugin/v2"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
+	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
@@ -28,15 +31,17 @@ func init() {
 
 func (Plugin) Register(engine *gin.Engine) {
 	path := strings.TrimSpace(os.Getenv("GVA_SITE_OFFICIAL_CONFIG"))
-	if path == "" {
-		return
-	}
+
 	if !strings.EqualFold(os.Getenv("GVA_SITE_CONTROL_ENABLED"), "true") ||
 		!global.GVA_CONFIG.Identity.Enabled || !global.GVA_CONFIG.Identity.RequireCompanyAdmission {
 		zap.L().Error("site official account requires company and site admission")
 		return
 	}
-	apps, err := loadApps(path)
+	var err error
+	var apps map[string]App
+	if path != "" {
+		apps, err = loadApps(path)
+	}
 	if err != nil {
 		zap.L().Error("site official account configuration rejected")
 		return
@@ -46,7 +51,7 @@ func (Plugin) Register(engine *gin.Engine) {
 		return route.Method == http.MethodGet && route.Path == prefix+"/site-wechat/bind"
 	})
 	if !bindingAvailable {
-		zap.L().Error("公众号需要先配置可用的 Keycloak 微信绑定入口 GVA_SITE_WECHAT_CONFIG")
+		zap.L().Error("公众号需要微信绑定入口")
 		return
 	}
 	bindingApps := strings.Split(os.Getenv("GVA_SITE_WECHAT_OFFICIAL_APP_IDS"), ",")
@@ -56,7 +61,10 @@ func (Plugin) Register(engine *gin.Engine) {
 			return
 		}
 	}
-	channels, err := sitechannel.Load(os.Getenv("GVA_SITE_CHANNEL_CONFIG"))
+	channels := sitechannel.ManagedOnly()
+	if path := os.Getenv("GVA_SITE_CHANNEL_CONFIG"); path != "" {
+		channels, err = sitechannel.Load(path)
+	}
 	if err != nil {
 		zap.L().Error("site official account secure transport configuration rejected")
 		return
@@ -70,21 +78,80 @@ func (Plugin) Register(engine *gin.Engine) {
 		db: db, apps: apps, channels: channels, provider: newProvider(),
 		control: sitecontrol.Service{DB: db}, registry: sitewechat.Registry{DB: db},
 	}}
+	redirect, err := url.Parse(global.GVA_CONFIG.Identity.RedirectURL)
+	if err != nil || redirect.Scheme != "https" || redirect.Host == "" {
+		zap.L().Error("公众号需要中控 HTTPS 地址")
+		return
+	}
+	settings := sitecontrol.ChannelSettings{Service: a.control, Channel: sitecontrol.Notify, CheckChange: checkSiteTemplates, Origin: "https://" + redirect.Host, AutoOIDC: strings.TrimSpace(os.Getenv("GVA_SITE_WECHAT_CONFIG")) == ""}
+	for _, app := range apps {
+		settings.Defaults = append(settings.Defaults, sitecontrol.ChannelApp{AppID: app.AppID, Label: app.Label, Enabled: true, Secret: app.secret, Origin: app.Origin, MiniAppID: app.MiniAppID, Templates: app.Templates})
+	}
 	admin := engine.Group(prefix+"/site-control/official", middleware.JWTAuth(), middleware.CasbinHandler())
-	admin.GET("/overview", a.overview)
-	admin.POST("/site", a.update)
-	engine.POST(prefix+"/site-control/agent/events", a.ingest)
+	admin.GET("/settings", settings.Read)
+	admin.POST("/settings", settings.Handle)
+	admin.GET("/overview", a.withApps(settings, api.overview))
+	admin.POST("/site", a.withApps(settings, api.update))
+	engine.POST(prefix+"/site-control/agent/events", a.withApps(settings, api.ingest))
 
 	public := engine.Group(prefix + "/site-official")
-	public.GET("/start", a.start)
-	public.GET("/callback", a.callback)
-	public.GET("/binding", a.binding)
-	public.POST("/redeem", a.redeem)
-	public.POST("/consent", a.consent)
-	go a.worker()
+	public.GET("/start", a.withApps(settings, api.start))
+	public.GET("/callback", a.withApps(settings, api.callback))
+	public.GET("/binding", a.withApps(settings, api.binding))
+	public.POST("/redeem", a.withApps(settings, api.redeem))
+	public.POST("/consent", a.withApps(settings, api.consent))
+	go a.worker(settings)
 }
 
 type api struct{ service }
+
+func (a api) withApps(settings sitecontrol.ChannelSettings, next func(api, *gin.Context)) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		apps, err := currentApps(a.db.WithContext(c.Request.Context()), settings)
+		if err != nil {
+			c.AbortWithStatus(http.StatusServiceUnavailable)
+			return
+		}
+		current := a
+		current.apps = apps
+		next(current, c)
+	}
+}
+
+// Only live sites can depend on an old template. Removed sites may leave historical settings.
+func checkSiteTemplates(db *gorm.DB, original string, app sitecontrol.ChannelApp) error {
+	q := db.Model(&Setting{}).Where("enabled = ? AND app_id = ?", true, original).
+		Where("site_id IN (?)", db.Model(&sitecontrol.Site{}).Select("id"))
+	if app.AppID == original {
+		ids := make([]string, 0, len(app.Templates))
+		for _, template := range app.Templates {
+			ids = append(ids, template.ID)
+		}
+		if len(ids) > 0 {
+			q = q.Where("template_id NOT IN ?", ids)
+		}
+	}
+	var count int64
+	if err := q.Count(&count).Error; err != nil {
+		return sitecontrol.ErrUnavailable
+	}
+	if count > 0 {
+		return sitecontrol.ErrWechatInUse
+	}
+	return nil
+}
+
+func currentApps(db *gorm.DB, settings sitecontrol.ChannelSettings) (map[string]App, error) {
+	entries, err := settings.Active(db)
+	if err != nil {
+		return nil, err
+	}
+	apps := make(map[string]App, len(entries))
+	for _, entry := range entries {
+		apps[entry.AppID] = App{AppID: entry.AppID, Label: entry.Label, Origin: entry.Origin, MiniAppID: entry.MiniAppID, secret: entry.Secret, Templates: entry.Templates}
+	}
+	return apps, nil
+}
 
 type AppOverview struct {
 	AppID     string     `json:"appId"`
@@ -128,11 +195,18 @@ func (a api) overview(c *gin.Context) {
 	response.OkWithData(data, c)
 }
 
+type ChannelUpdate struct {
+	Setting
+	ExpectedVersion   uint64 `json:"expectedVersion"`
+	MobileEnabled     bool   `json:"mobileEnabled"`
+	ConfirmRevocation bool   `json:"confirmRevocation"`
+}
+
 // update godoc
 // @Tags SiteOfficial
 // @Summary 保存客户站点公众号及批准模板
 // @Security ApiKeyAuth
-// @Param data body Setting true "站点配置"
+// @Param data body ChannelUpdate true "站点配置"
 // @Success 200 {object} response.Response{data=Setting}
 // @Router /site-control/official/site [post]
 func (a api) update(c *gin.Context) {
@@ -141,7 +215,7 @@ func (a api) update(c *gin.Context) {
 		response.FailWithMessage("仅授权管理员可以配置公众号", c)
 		return
 	}
-	var config Setting
+	var config ChannelUpdate
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4<<10)
 	if err := c.ShouldBindJSON(&config); err != nil || len(config.SiteID) != 36 {
 		response.FailWithMessage("公众号配置无效", c)
@@ -154,24 +228,29 @@ func (a api) update(c *gin.Context) {
 		return
 	}
 	db := a.db.WithContext(c.Request.Context())
-	var site sitecontrol.Site
-	if err := db.First(&site, "id = ?", config.SiteID).Error; err != nil {
-		response.FailWithMessage("找不到该客户站点", c)
+	err := db.Transaction(func(tx *gorm.DB) error {
+		if err := sitecontrol.UpdateChannels(tx, utils.GetUserID(c), config.SiteID, config.ExpectedVersion, config.MobileEnabled, &config.Enabled, config.ConfirmRevocation); err != nil {
+			return err
+		}
+		return tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&config.Setting).Error
+	})
+	if errors.Is(err, sitecontrol.ErrConflict) {
+		response.FailWithMessage(err.Error(), c)
 		return
 	}
-	if config.Enabled && !site.NotifyEnabled {
-		response.FailWithMessage("先为该站点开通告警通知渠道", c)
+	if err != nil {
+		response.FailWithMessage("保存失败，原有渠道与模板保持不变", c)
 		return
 	}
-	if err := db.Clauses(clause.OnConflict{UpdateAll: true}).Create(&config).Error; err != nil {
-		response.FailWithMessage("保存公众号配置失败", c)
-		return
-	}
-	response.OkWithData(config, c)
+	response.OkWithData(config.Setting, c)
 }
 
 func (a api) ingest(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
+	if len(a.apps) == 0 {
+		c.AbortWithStatus(http.StatusForbidden)
+		return
+	}
 	site, err := a.control.AuthenticateSite(c.Request, false)
 	if err != nil {
 		c.JSON(http.StatusForbidden, gin.H{"error": "未授权站点"})

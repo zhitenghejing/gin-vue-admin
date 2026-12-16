@@ -65,6 +65,20 @@ func TestCustomerGrantLaunchAndRevocationThroughGateway(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, items, 1)
 	require.Equal(t, "ready", items[0].State)
+	require.NoError(t, s.DB.Model(&grant).Update("starts_at", now.Add(time.Minute)).Error)
+	items, err = s.ChannelSites(ctx, person.ID, Web)
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	require.Equal(t, "scheduled", items[0].State)
+	_, err = s.StartLaunch(ctx, actor, site.ID)
+	require.ErrorIs(t, err, ErrDenied)
+	require.NoError(t, s.DB.Model(&grant).Update("starts_at", batch.StartsAt).Error)
+	require.NoError(t, s.Acknowledge(ctx, site.ID, Ack{Version: grant.SiteVersion, Healthy: true, GroupIDs: []int64{9}, FailedPersonIDs: []string{person.ID}}))
+	items, err = s.ChannelSites(ctx, person.ID, Web)
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	require.Equal(t, "mapping-error", items[0].State)
+	ackReady(t, s, site.ID, []int64{9}, grant.ID)
 	launch, err := s.StartLaunch(ctx, actor, site.ID)
 	require.NoError(t, err)
 	location, err := url.Parse(launch.URL)
@@ -89,7 +103,7 @@ func TestCustomerGrantLaunchAndRevocationThroughGateway(t *testing.T) {
 	require.ErrorIs(t, err, ErrDenied)
 }
 
-func TestCustomerBatchRegrantPreservesSiteLocalWebScope(t *testing.T) {
+func TestCustomerBatchSkipsRevokedSiteLocalWebScope(t *testing.T) {
 	ctx := t.Context()
 	s := openService(t)
 	s.Issuer = testIssuer
@@ -105,14 +119,26 @@ func TestCustomerBatchRegrantPreservesSiteLocalWebScope(t *testing.T) {
 		snapshot, err := s.Snapshot(ctx, site.ID)
 		require.NoError(t, err)
 		require.NoError(t, s.Acknowledge(ctx, site.ID, Ack{Version: snapshot.Version, Healthy: true, LocalWebScope: true}))
+		batch.ExpectedSiteVersion, batch.WebScope = snapshot.Version, SiteLocalWebScope
+		batch.ExpectedPeople = nil
+		if i == 0 {
+			batch.ExpectedPeople = []string{"changed-preview"}
+			_, err = s.SaveCustomerGrants(ctx, 1, batch)
+			require.ErrorIs(t, err, ErrConflict)
+			batch.ExpectedPeople = []string{input.ID}
+		}
 		result, err := s.SaveCustomerGrants(ctx, 1, batch)
 		require.NoError(t, err)
-		require.Equal(t, customerGrantResult{Saved: 1}, result)
+		if i == 0 {
+			require.Equal(t, customerGrantResult{Saved: 1}, result)
+		} else {
+			require.Equal(t, customerGrantResult{Skipped: 1}, result)
+		}
 		var grant Grant
 		require.NoError(t, s.DB.First(&grant, "site_id = ? AND person_id = ? AND channel = ?", site.ID, input.ID, Web).Error)
 		require.Equal(t, SiteLocalWebScope, grant.WebScope)
 		require.Empty(t, grant.GroupIDs)
-		require.True(t, grant.Active)
+		require.Equal(t, i == 0, grant.Active)
 		if i == 0 {
 			previousID = grant.ID
 			require.NoError(t, s.Revoke(ctx, 1, grant.ID))

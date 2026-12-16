@@ -15,7 +15,7 @@
       <el-descriptions-item label="远程访问回调">{{ site.remoteOrigin }}/site/v17/callback</el-descriptions-item>
     </el-descriptions>
     <el-alert type="info" :closable="false" title="接入码和证书续签不会启用或修改单点登录。院内和远程登录均使用夜莺保存的 OIDC 配置，人员访问权限仍由站点授权决定。" />
-    <p v-if="!toml" class="mt-3">首次生成或从旧版单回调配置升级时，将注册本站专用客户端。请复制最新配置。重复获取会沿用同一密钥。</p>
+    <p v-if="!toml" class="mt-3">院内与远程登录分别使用独立客户端。旧站点请重新生成并完整替换夜莺中的 OIDC 配置。请复制到夜莺并保存后再使用。重复获取沿用同一密钥。</p>
     <template v-else>
       <div class="secret-header">
         <span>包含客户端密钥，请勿公开或转发。</span>
@@ -42,7 +42,7 @@ const emit = defineEmits(['close'])
 const loading = ref(false)
 const revealed = ref(false)
 const toml = ref('')
-const preview = computed(() => revealed.value ? toml.value : toml.value.replace(/^ClientSecret\s*=.*$/m, 'ClientSecret = "••••••••"'))
+const preview = computed(() => revealed.value ? toml.value : toml.value.replace(/^((?:Remote)?ClientSecret)\s*=.*$/gm, '$1 = "••••••••"'))
 
 async function generate() {
   if (loading.value) return

@@ -194,7 +194,7 @@ func (r *identityRuntime) BindAdmin(ctx context.Context, userID uint, subject st
 		}
 		key := strconv.FormatUint(uint64(userID), 10)
 		updated := tx.Model(&account).Where("customer_employee = ? AND (admin_user_id = 0 OR admin_user_id = ?)", false, userID).
-			Updates(map[string]any{"admin_user_id": userID, "admin_binding_key": key})
+			Updates(map[string]any{"admin_user_id": userID, "admin_binding_key": key, "admin_detached": false})
 		if updated.Error != nil {
 			return updated.Error
 		}

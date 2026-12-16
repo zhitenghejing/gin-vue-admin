@@ -35,13 +35,14 @@
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAppStore } from '@/pinia'
-import { siteInput } from './site-onboarding.js'
+import { impactSummary } from './access-review.js'
 import { getOfficialChannels, saveOfficialChannel, saveSite } from '../api/site-control.js'
 
 const props = defineProps({
   site: { type: Object, required: true },
+  grants: { type: Array, required: true },
   wechatEnabled: Boolean,
   officialEnabled: Boolean
 })
@@ -94,23 +95,26 @@ async function save() {
     return
   }
   const notifyEnabled = officialChanged ? channel.enabled : Boolean(site.value.notifyEnabled)
-  const { id } = site.value
+  const { id, version } = site.value
+  const mobile = mobileEnabled.value
+  if (!officialChanged && mobile === Boolean(site.value.mobileEnabled)) return close()
+  const disabled = []
+  if (site.value.mobileEnabled && !mobile) disabled.push('mobile')
+  if (site.value.notifyEnabled && !notifyEnabled) disabled.push('notify')
   saving.value = true
   try {
-    if (selectionChanged) {
-      const staged = await saveOfficialChannel({ siteId: id, ...channel, enabled: false })
-      if (staged.code !== 0) return
+    if (disabled.length) {
+      const impact = impactSummary(props.grants.filter((g) => g.siteId === id && disabled.includes(g.channel)))
+      try {
+        await ElMessageBox.confirm(impact + '重新开启渠道不会自动恢复授权。', '确认关闭渠道', { type: 'warning', confirmButtonText: '确认关闭', cancelButtonText: '取消' })
+      } catch { return }
     }
-    if (mobileEnabled.value !== Boolean(site.value.mobileEnabled) || notifyEnabled !== Boolean(site.value.notifyEnabled)) {
-      const result = await saveSite(siteInput({ ...site.value, mobileEnabled: mobileEnabled.value, notifyEnabled }))
-      if (result.code !== 0) return
-      site.value = result.data
-      emit('saved')
-    }
-    if (officialChanged) {
-      const result = await saveOfficialChannel({ siteId: id, ...channel })
-      if (result.code !== 0) return
-    }
+    const patch = { expectedVersion: version, mobileEnabled: mobile, confirmRevocation: disabled.length > 0 }
+    const result = await (officialChanged
+      ? saveOfficialChannel({ siteId: id, ...channel, ...patch })
+      : saveSite({ id, mobileOnly: true, ...patch }))
+    if (result.code !== 0) return
+    emit('saved')
     ElMessage.success('微信配置已保存')
     emit('close')
   } finally {

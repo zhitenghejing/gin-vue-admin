@@ -15,6 +15,8 @@ type IdentityAccount struct {
 	AdminUserID      uint    `json:"adminUserId" gorm:"index"`
 	CustomerEmployee bool    `json:"-" gorm:"not null;default:false"`
 	LocalNickname    bool    `json:"-" gorm:"not null;default:false"`
+	// A removed local account must not be re-created by automatic provisioning.
+	AdminDetached bool `json:"-" gorm:"not null;default:false"`
 	// A pending local disable must stay closed while Keycloak is unreachable.
 	AdminDisablePending bool `json:"-" gorm:"not null;default:false"`
 }

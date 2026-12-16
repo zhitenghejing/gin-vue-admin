@@ -179,6 +179,8 @@ service.interceptors.response.use(
       return response.data
     }
 
+    if (response.config.quietError) return response.data
+
     ElMessage({
       showClose: true,
       message: response.data.msg || decodeURI(response.headers.msg),

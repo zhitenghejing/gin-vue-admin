@@ -12,13 +12,13 @@
         </el-table-column>
         <el-table-column label="站点健康" width="125">
           <template #default="{ row }">
-            <el-tag v-if="row.siteId" :type="row.healthy ? 'success' : 'info'">{{ row.healthy ? '在线' : '暂不可用' }}</el-tag>
+            <el-tag v-if="row.siteId" :type="!stale && row.healthy ? 'success' : 'info'">{{ stale ? '未知' : row.healthy ? '在线' : '暂不可用' }}</el-tag>
             <span v-else>—</span>
           </template>
         </el-table-column>
         <el-table-column label="Web 授权" min-width="140">
           <template #default="{ row }">
-            <el-tag :type="status(row.state).tone">{{ status(row.state).label }}</el-tag>
+            <el-tag :type="status(stateOf(row)).tone">{{ status(stateOf(row)).label }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column label="授权到期" min-width="180">
@@ -27,15 +27,15 @@
         <el-table-column label="操作" min-width="165">
           <template #default="{ row }">
             <el-button
-              v-if="row.siteId && row.state === 'ready'"
+              v-if="row.siteId && stateOf(row) === 'ready'"
               link
               type="primary"
               :loading="opening === row.siteId"
               :disabled="Boolean(opening) && opening !== row.siteId"
-              @click="enter(row.siteId)"
+              @click="enter(row)"
             >进入夜莺</el-button>
             <el-button v-else-if="row.state === 'no-site'" link disabled>进入夜莺</el-button>
-            <span v-else class="site-control-note">{{ status(row.state).action }}</span>
+            <span v-else class="site-control-note">{{ status(stateOf(row)).action }}</span>
           </template>
         </el-table-column>
       </el-table>
@@ -45,7 +45,7 @@
 
 <script setup>
 import './site-control.scss'
-import { onMounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { formatDate } from '@/utils/format'
 import { getMySites, launchSite } from '../api/site-control.js'
@@ -54,6 +54,7 @@ defineOptions({ name: 'SiteControlMySites' })
 
 const states = {
   'no-site': { label: '待登记站点', tone: 'info' },
+  unknown: { label: '状态未知', tone: 'info', action: '请刷新后重试' },
   ready: { label: '已开通', tone: 'success' },
   unauthorized: { label: '未开通', tone: 'info', action: '联系授权管理员' },
   expired: { label: '已到期', tone: 'info', action: '联系授权管理员' },
@@ -67,17 +68,33 @@ const sites = ref([])
 const loading = ref(false)
 const opening = ref('')
 
+const now = ref(Date.now())
+const stale = ref(false)
+let timer
+function stateOf(row) {
+  if (stale.value) return 'unknown'
+  const end = Date.parse(row.endsAt)
+  return end > 0 && end <= now.value ? 'expired' : row.state
+}
+
 async function load() {
+  if (loading.value) return
   loading.value = true
   try {
     const res = await getMySites()
-    if (res.code === 0) sites.value = Array.isArray(res.data) ? res.data : (res.data?.list ?? [])
+    stale.value = res.code !== 0
+    if (!stale.value) sites.value = Array.isArray(res.data) ? res.data : (res.data?.list ?? [])
+  } catch {
+    stale.value = true
   } finally {
     loading.value = false
   }
 }
 
-async function enter(siteId) {
+async function enter(row) {
+  now.value = Date.now()
+  if (stateOf(row) !== 'ready' || opening.value) return
+  const { siteId } = row
   opening.value = siteId
   try {
     const res = await launchSite(siteId)
@@ -99,5 +116,18 @@ async function enter(siteId) {
   }
 }
 
-onMounted(load)
+function onVisibility() {
+  now.value = Date.now()
+  if (!document.hidden) load()
+}
+
+onMounted(() => {
+  load()
+  timer = window.setInterval(() => { now.value = Date.now() }, 1000)
+  document.addEventListener('visibilitychange', onVisibility)
+})
+onUnmounted(() => {
+  window.clearInterval(timer)
+  document.removeEventListener('visibilitychange', onVisibility)
+})
 </script>

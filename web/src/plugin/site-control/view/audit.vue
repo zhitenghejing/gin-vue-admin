@@ -53,6 +53,17 @@ defineOptions({ name: 'SiteControlAudit' })
 
 const AUDIT_ACTION_LABELS = {
   'site.certificates.issue': '签发站点证书',
+  'site.channels': '更新站点微信渠道',
+  'keycloak.removed': 'Keycloak 清理完成',
+  'keycloak.permission': 'Keycloak 清理权限不足',
+  'keycloak.ownership': 'Keycloak 归属待核对',
+  'keycloak.unavailable': 'Keycloak 清理待重试',
+  'site.delete': '删除客户站点',
+  'wechat.settings.mobile': '更新小程序渠道配置',
+  'wechat.settings.notify': '更新公众号渠道配置',
+  'wechat.unlink.user': '解除内部用户微信绑定',
+  'wechat.unlink.mobile': '解除小程序微信绑定',
+  'person.delete': '删除客户员工',
   'site.pair': '配对夜莺站点',
   'site.renew': '自动续签站点证书',
   'site.replace': '更换站点设备',

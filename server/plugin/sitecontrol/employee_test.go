@@ -16,6 +16,7 @@ import (
 type employeeDirectoryFixture struct {
 	profile      system.CustomerEmployeeIdentity
 	input        system.CustomerEmployeeIdentityInput
+	prepareError error
 	enableError  error
 	resetError   error
 	prepareCalls int
@@ -26,7 +27,7 @@ type employeeDirectoryFixture struct {
 func (d *employeeDirectoryFixture) PrepareCustomerEmployee(_ context.Context, input system.CustomerEmployeeIdentityInput) (system.CustomerEmployeeIdentity, error) {
 	d.prepareCalls++
 	d.input = input
-	return d.profile, nil
+	return d.profile, d.prepareError
 }
 
 func (d *employeeDirectoryFixture) EnableCustomerEmployee(context.Context, string, string, string) error {
@@ -200,4 +201,46 @@ func TestEmployeeResetInvalidatesAccessAndAdvancesSessionVersion(t *testing.T) {
 	snapshot, err = s.Snapshot(ctx, site.ID)
 	require.NoError(t, err)
 	require.EqualValues(t, 2, snapshot.People[0].SessionVersion)
+}
+
+func TestEmployeeRejectionDoesNotLeaveTasks(t *testing.T) {
+	s := openService(t)
+	input, directory, _ := newEmployeeOpening(t, s)
+	for _, rejection := range []error{system.ErrIdentityUsernameTaken, system.ErrCustomerProfileRejected, system.ErrCustomerPasswordRejected} {
+		directory.prepareError = rejection
+		_, err := s.OpenEmployee(t.Context(), 1, input, directory)
+		require.ErrorIs(t, err, rejection)
+		require.ErrorIs(t, s.DB.First(&EmployeeOpening{}, "id = ?", input.ID).Error, gorm.ErrRecordNotFound)
+	}
+	directory.prepareError = nil
+	input.Username = "corrected"
+	_, err := s.OpenEmployee(t.Context(), 1, input, directory)
+	require.NoError(t, err)
+	var data Overview
+	require.NoError(t, loadOverviewPeople(s.DB, &data))
+	require.Len(t, data.EmployeeOpenings, 1)
+	require.Equal(t, "corrected", data.EmployeeOpenings[0].Username)
+	require.Len(t, data.People, 1)
+}
+
+func TestOverviewExcludesPartialEmployeeAndPreservesDirectRegistration(t *testing.T) {
+	s := openService(t)
+	input, directory, site := newEmployeeOpening(t, s)
+	direct, err := s.SavePerson(t.Context(), 1, Person{Name: "Direct", Kind: Employee, TenantID: site.TenantID, Issuer: testIssuer, Subject: "direct", Active: true})
+	require.NoError(t, err)
+	directory.enableError = system.ErrIdentityUnavailable
+	_, err = s.OpenEmployee(t.Context(), 1, input, directory)
+	require.ErrorIs(t, err, system.ErrIdentityUnavailable)
+	var data Overview
+	require.NoError(t, loadOverviewPeople(s.DB, &data))
+	require.Empty(t, data.EmployeeOpenings)
+	require.Len(t, data.People, 1)
+	require.Equal(t, direct.ID, data.People[0].ID)
+	directory.enableError = nil
+	_, err = s.OpenEmployee(t.Context(), 1, input, directory)
+	require.NoError(t, err)
+	require.NoError(t, loadOverviewPeople(s.DB, &data))
+	require.Len(t, data.EmployeeOpenings, 1)
+	require.Len(t, data.People, 2)
+	require.Equal(t, 1, directory.prepareCalls)
 }

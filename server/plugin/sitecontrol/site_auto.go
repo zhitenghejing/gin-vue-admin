@@ -138,6 +138,14 @@ func (a *siteAutomation) vpnForCustomer(tx *gorm.DB, actor uint, tenant Tenant) 
 	return customerVPNBinding{}, errSitePool
 }
 
+func (a *siteAutomation) gatewayHost(id string) string {
+	host := "n9e-" + strings.ReplaceAll(id, "-", "") + "." + a.domain
+	if port := a.settings.PublicPort; port != 0 && port != 443 {
+		return net.JoinHostPort(host, strconv.Itoa(int(port)))
+	}
+	return host
+}
+
 func (s Service) createAutomaticSite(ctx context.Context, actor uint, input SiteInput) (Site, error) {
 	a := s.automation
 	if a == nil || a.vpn == nil || a.domain == "" {
@@ -158,7 +166,7 @@ func (s Service) createAutomaticSite(ctx context.Context, actor uint, input Site
 	// Non-hex sentinels satisfy existing NOT NULL/unique columns. No
 	// MachineIdentity exists for an unpaired site.
 	site := Site{ID: id, TenantID: input.TenantID, Name: input.Name, Consent: input.Consent, Version: 1,
-		RemoteOrigin:     "https://n9e-" + strings.ReplaceAll(id, "-", "") + "." + a.domain,
+		RemoteOrigin:     "https://" + a.gatewayHost(id),
 		AgentFingerprint: "pending-agent-" + id, GatewayFingerprint: "pending-gateway-" + id,
 		MobileEnabled: input.MobileEnabled, NotifyEnabled: input.NotifyEnabled}
 	var install siteInstallation
