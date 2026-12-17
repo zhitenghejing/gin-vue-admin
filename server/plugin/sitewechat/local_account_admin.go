@@ -24,10 +24,12 @@ type localAccountView struct {
 }
 
 type localAccountInput struct {
-	PersonID      string `json:"personId"`
-	TenantID      string `json:"tenantId"`
-	LocalUsername string `json:"localUsername"`
-	Active        bool   `json:"active"`
+	ConfirmDeactivation bool   `json:"confirmDeactivation"`
+	ExpectedSiteVersion uint64 `json:"expectedSiteVersion"`
+	PersonID            string `json:"personId"`
+	TenantID            string `json:"tenantId"`
+	LocalUsername       string `json:"localUsername"`
+	Active              bool   `json:"active"`
 }
 
 func (e endpoint) localAccountPerson(ctx context.Context) (sitecontrol.Person, error) {
@@ -97,9 +99,9 @@ func (e endpoint) registerLocalPerson(ctx context.Context, actor uint, input loc
 	if person.ID != input.PersonID {
 		return sitecontrol.ErrConflict
 	}
-	_, err = e.control.SavePerson(ctx, actor, sitecontrol.Person{ID: person.ID, Kind: sitecontrol.Employee,
+	_, err = e.control.SavePersonChange(ctx, actor, sitecontrol.PersonChange{ConfirmDeactivation: input.ConfirmDeactivation, ExpectedSiteVersion: input.ExpectedSiteVersion, Person: sitecontrol.Person{ID: person.ID, Kind: sitecontrol.Employee,
 		Name: user.Username, TenantID: input.TenantID, Issuer: e.localIssuer(), Subject: user.UUID.String(),
-		LocalUsername: input.LocalUsername, Active: input.Active})
+		LocalUsername: input.LocalUsername, Active: input.Active}})
 	return err
 }
 

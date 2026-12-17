@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,16 +20,18 @@ import (
 )
 
 type API struct {
-	service    Service
-	admins     operatorPolicy
-	vpn        *vpnConfig
-	hub        *vpnHub
-	vpnServers *vpnServerCatalog
-	portal     *customerPortal
-	certIssuer *siteCertificateIssuer
+	cleanupWake chan struct{}
+	service     Service
+	admins      operatorPolicy
+	vpn         *vpnConfig
+	hub         *vpnHub
+	vpnServers  *vpnServerCatalog
+	portal      *customerPortal
+	certIssuer  *siteCertificateIssuer
 }
 
 type Overview struct {
+	Cleanup             map[string]int64     `json:"cleanup"`
 	AutoConnect         bool                 `json:"autoConnect"`
 	OnboardingGuide     string               `json:"onboardingGuide,omitempty"`
 	CertificateIssuance bool                 `json:"certificateIssuance"`
@@ -55,10 +58,10 @@ func readJSON(c *gin.Context, dst any) error {
 
 func errBrief(err error) string {
 	switch {
-	case errors.Is(err, errSiteEnrollmentOrigin), errors.Is(err, errSiteLAN), errors.Is(err, errSiteRemote), errors.Is(err, errSitePool), errors.Is(err, errAutoDisabled), errors.Is(err, errSiteCertificatePair), errors.Is(err, ErrInvalid), errors.Is(err, ErrDenied), errors.Is(err, ErrConflict), errors.Is(err, ErrUnavailable), errors.Is(err, errVPNHubUnavailable),
+	case errors.Is(err, ErrWechatInUse), errors.Is(err, errSiteEnrollmentOrigin), errors.Is(err, errSiteLAN), errors.Is(err, errSiteRemote), errors.Is(err, errSitePool), errors.Is(err, errAutoDisabled), errors.Is(err, errSiteCertificatePair), errors.Is(err, ErrInvalid), errors.Is(err, ErrDenied), errors.Is(err, ErrConflict), errors.Is(err, ErrUnavailable), errors.Is(err, errVPNHubUnavailable),
 		errors.Is(err, errVPNTunnelAddress), errors.Is(err, errVPNAddressInUse),
 		errors.Is(err, errCustomerVPNConfigured), errors.Is(err, errCustomerVPNOnline),
-		errors.Is(err, errEmployeePassword), errors.Is(err, errEmployeeSiteUpgrade):
+		errors.Is(err, errEmployeeBusy), errors.Is(err, errEmployeePassword), errors.Is(err, errEmployeeSiteUpgrade):
 		return err.Error()
 	case errors.Is(err, system.ErrCustomerIdentityConflict):
 		return system.ErrCustomerIdentityConflict.Error()
@@ -128,8 +131,24 @@ func (a API) overview(c *gin.Context) {
 		CertificateIssuance: a.certIssuer.available(),
 		Tenants:             []Tenant{}, Sites: []Site{}, People: []Person{}, Assignments: []CustomerAssignment{}, Engineers: engineers,
 		Grants: []Grant{}, Invites: []Invitation{}, EmployeeOpenings: []EmployeeOpening{},
-		WechatEnabled:   strings.TrimSpace(os.Getenv("GVA_SITE_WECHAT_CONFIG")) != "",
-		OfficialEnabled: strings.TrimSpace(os.Getenv("GVA_SITE_OFFICIAL_CONFIG")) != "",
+		WechatEnabled:   channelEnabled(db, Mobile),
+		OfficialEnabled: channelEnabled(db, Notify),
+	}
+	data.Cleanup = map[string]int64{}
+	var pending []struct {
+		Problem string
+		Total   int64
+	}
+	if err := db.Model(&identityResource{}).Select("problem, count(*) as total").Where("pending = ?", true).Group("problem").Scan(&pending).Error; err != nil {
+		writeResult(c, nil, err)
+		return
+	}
+	for _, item := range pending {
+		key := item.Problem
+		if key == "" {
+			key = "pending"
+		}
+		data.Cleanup[key] = item.Total
 	}
 	if data.AutoConnect {
 		data.OnboardingGuide = onboardingGuideURL()
@@ -137,14 +156,15 @@ func (a API) overview(c *gin.Context) {
 	if a.portal != nil {
 		data.CustomerPortal = a.portal.path
 	}
-	for _, collection := range []any{&data.Tenants, &data.Sites, &data.People, &data.Assignments, &data.Grants, &data.Invites, &data.EmployeeOpenings} {
+	for _, collection := range []any{&data.Tenants, &data.Sites, &data.Assignments, &data.Grants, &data.Invites} {
 		if err := db.Find(collection).Error; err != nil {
 			writeResult(c, nil, err)
 			return
 		}
 	}
-	for i := range data.EmployeeOpenings {
-		data.EmployeeOpenings[i].NeedsPassword = data.EmployeeOpenings[i].Subject == ""
+	if err := loadOverviewPeople(db, &data); err != nil {
+		writeResult(c, nil, err)
+		return
 	}
 	var installed []siteInstallation
 	if err := db.Omit("sealed").Find(&installed).Error; err != nil {
@@ -165,6 +185,15 @@ func (a API) overview(c *gin.Context) {
 	for _, id := range registeredSites {
 		registered[id] = true
 	}
+	var exports []nativeOIDCClient
+	if err := db.Select("site_id", "origin", "remote_origin").Where("ready = ? AND remote_secret <> ?", true, "").Find(&exports).Error; err != nil {
+		writeResult(c, nil, err)
+		return
+	}
+	exported := make(map[[3]string]bool)
+	for _, r := range exports {
+		exported[[3]string{r.SiteID, r.Origin, r.RemoteOrigin}] = true
+	}
 	now := time.Now()
 	for i := range data.Sites {
 		site := &data.Sites[i]
@@ -172,6 +201,7 @@ func (a API) overview(c *gin.Context) {
 		site.OIDCReady = registered[site.ID]
 		if row, ok := installs[site.ID]; ok {
 			row.describe(site)
+			site.RemoteSSOExported = exported[[3]string{site.ID, site.LocalOrigin, site.RemoteOrigin}]
 		}
 		site.LocalWebScopeReady = localWebScopeReady(*site, now)
 		sites[site.ID] = *site
@@ -182,8 +212,34 @@ func (a API) overview(c *gin.Context) {
 		grant.Synced = site.ReadyVersion >= grant.SiteVersion && slices.Contains(site.ReadyGrantIDs, grant.ID) &&
 			(grant.WebScope != SiteLocalWebScope || site.LocalWebScopeReady)
 		grant.MappingFailed = siteFresh(site, now) && grantMappingFailed(site, *grant)
+		switch {
+		case !site.ChannelEnabled(grant.Channel) || grant.Channel == Mobile && !data.WechatEnabled || grant.Channel == Notify && !data.OfficialEnabled:
+			grant.AccessState = "disabled"
+		case !site.Healthy:
+			grant.AccessState = "offline"
+		case grant.MappingFailed:
+			grant.AccessState = "mapping-error"
+		case grant.Channel == Web && !site.GatewayHealthy:
+			grant.AccessState = "gateway"
+		case !grant.Synced:
+			grant.AccessState = "syncing"
+		case grantReady(site, *grant, now) != nil:
+			grant.AccessState = "scope"
+		default:
+			grant.AccessState = "synced"
+		}
 	}
 	writeResult(c, data, nil)
+}
+
+// Keep partial directory writes private. People registered directly or by
+// invitation have no opening record and must remain visible.
+func loadOverviewPeople(db *gorm.DB, data *Overview) error {
+	unfinished := db.Model(&EmployeeOpening{}).Select("id").Where("state <> ?", openingReady)
+	if err := db.Where("kind <> ? OR id NOT IN (?)", Employee, unfinished).Find(&data.People).Error; err != nil {
+		return err
+	}
+	return db.Where("state = ?", openingReady).Find(&data.EmployeeOpenings).Error
 }
 
 type PersonStatus struct {
@@ -286,6 +342,17 @@ func (a API) site(c *gin.Context) {
 		writeResult(c, nil, err)
 		return
 	}
+	if input.ID != "" && input.ExpectedVersion == 0 {
+		writeResult(c, nil, ErrConflict)
+		return
+	}
+	if input.MobileOnly {
+		err = a.service.DB.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+			return UpdateChannels(tx, actor.ID, input.ID, input.ExpectedVersion, input.MobileEnabled, nil, input.ConfirmRevocation)
+		})
+		writeResult(c, nil, err)
+		return
+	}
 	value, err := a.service.SaveSite(c.Request.Context(), actor.ID, input)
 	if err == nil && input.ID == "" {
 		provisionErr := a.ensureSiteOIDC(c.Request.Context(), value.ID, actor.ID)
@@ -303,12 +370,12 @@ func (a API) site(c *gin.Context) {
 // @Tags SiteControl
 // @Summary 保存已核验身份的人员
 // @Security ApiKeyAuth
-// @Param data body Person true "人员档案"
+// @Param data body PersonChange true "人员档案"
 // @Success 200 {object} response.Response{data=Person}
 // @Router /site-control/person [post]
 func (a API) person(c *gin.Context) {
 	actor, err := a.actor(c, true)
-	var input Person
+	var input PersonChange
 	if err == nil {
 		err = readJSON(c, &input)
 	}
@@ -343,7 +410,7 @@ func (a API) person(c *gin.Context) {
 		return
 	}
 
-	value, err := a.service.SavePerson(c.Request.Context(), actor.ID, input)
+	value, err := a.service.SavePersonChange(c.Request.Context(), actor.ID, input)
 	writeResult(c, value, err)
 }
 
@@ -399,9 +466,8 @@ func (a API) openEmployee(c *gin.Context) {
 	if err != nil && opening.ID != "" {
 		c.Header("Cache-Control", "no-store")
 		detail := struct {
-			EmployeeOpening
 			UsernameConflict bool `json:"usernameConflict,omitempty"`
-		}{EmployeeOpening: opening, UsernameConflict: errors.Is(err, system.ErrIdentityUsernameTaken)}
+		}{UsernameConflict: errors.Is(err, system.ErrIdentityUsernameTaken)}
 		response.FailWithDetailed(detail, errBrief(err), c)
 		return
 	}
@@ -451,6 +517,10 @@ func (a API) assignment(c *gin.Context) {
 		writeResult(c, nil, err)
 		return
 	}
+	if input.ExpectedSiteVersion == nil {
+		writeResult(c, nil, ErrConflict)
+		return
+	}
 	err = a.service.SaveCustomerAssignments(c.Request.Context(), actor.ID, input)
 	writeResult(c, nil, err)
 }
@@ -470,6 +540,10 @@ func (a API) grant(c *gin.Context) {
 	}
 	if err != nil {
 		writeResult(c, nil, err)
+		return
+	}
+	if input.ExpectedSiteVersion == 0 {
+		writeResult(c, nil, ErrConflict)
 		return
 	}
 	value, err := a.service.SaveGrant(c.Request.Context(), actor.ID, input)
@@ -504,7 +578,8 @@ func (a API) grantHistory(c *gin.Context) {
 }
 
 type RevokeInput struct {
-	GrantID string `json:"grantId"`
+	ExpectedVersion uint64 `json:"expectedVersion"`
+	GrantID         string `json:"grantId"`
 }
 
 // revoke godoc
@@ -521,7 +596,11 @@ func (a API) revoke(c *gin.Context) {
 		err = readJSON(c, &input)
 	}
 	if err == nil {
-		err = a.service.Revoke(c.Request.Context(), actor.ID, input.GrantID)
+		if input.ExpectedVersion == 0 {
+			err = ErrConflict
+		} else {
+			err = a.service.revokeVersion(c.Request.Context(), actor.ID, input.GrantID, input.ExpectedVersion)
+		}
 	}
 	writeResult(c, nil, err)
 }
@@ -731,4 +810,28 @@ func RequireOperator(c *gin.Context, service Service) error {
 	api := API{service: service, admins: configuredOperators()}
 	_, err := api.actor(c, true)
 	return err
+}
+
+// CanManageUserWechat requires both site operation and internal user management privileges.
+func CanManageUserWechat(c *gin.Context) bool {
+	if !strings.EqualFold(os.Getenv("GVA_SITE_CONTROL_ENABLED"), "true") || !channelEnabled(global.GVA_DB, Mobile) {
+		return false
+	}
+	enforcer := utils.GetCasbin()
+	if enforcer == nil {
+		return false
+	}
+	role := strconv.FormatUint(uint64(utils.GetUserAuthorityId(c)), 10)
+	for _, route := range []struct{ path, method string }{
+		{"/user/getUserList", http.MethodPost},
+		{"/user/setUserInfo", http.MethodPut},
+		{"/site-control/wechat/user-bindings", http.MethodPost},
+		{"/site-control/wechat/user-bindings/unlink", http.MethodPost},
+	} {
+		allowed, err := enforcer.Enforce(role, route.path, route.method)
+		if err != nil || !allowed {
+			return false
+		}
+	}
+	return RequireOperator(c, Service{DB: global.GVA_DB, Issuer: global.GVA_CONFIG.Identity.Issuer}) == nil
 }

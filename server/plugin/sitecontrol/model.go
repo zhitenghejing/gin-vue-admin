@@ -21,6 +21,8 @@ type Tenant struct {
 func (Tenant) TableName() string { return "site_control_tenants" }
 
 type Site struct {
+	ScopeReviewRequired       bool       `json:"scopeReviewRequired" gorm:"not null;default:false"`
+	RemoteSSOExported         bool       `json:"remoteSsoExported" gorm:"-"`
 	AutoConnect               bool       `json:"autoConnect" gorm:"-"`
 	LocalOrigin               string     `json:"localOrigin,omitempty" gorm:"-"`
 	VPNSiteID                 string     `json:"vpnSiteId,omitempty" gorm:"-"`
@@ -46,7 +48,7 @@ type Site struct {
 	ObservedAt                time.Time  `json:"observedAt"`
 	GatewayHealthy            bool       `json:"gatewayHealthy" gorm:"not null;default:false"`
 	GatewayObservedAt         time.Time  `json:"gatewayObservedAt"`
-	EmployeeSessionRevocation bool       `json:"-" gorm:"not null;default:false"`
+	EmployeeSessionRevocation bool       `json:"employeeSessionRevocation" gorm:"not null;default:false"`
 	OIDCReady                 bool       `json:"oidcReady" gorm:"-"`
 	LocalWebScope             bool       `json:"-" gorm:"not null;default:false"`
 	GatewayLocalWebScope      bool       `json:"-" gorm:"not null;default:false"`
@@ -97,6 +99,7 @@ type CustomerAssignment struct {
 func (CustomerAssignment) TableName() string { return "site_control_customer_assignments" }
 
 type Grant struct {
+	AccessState   string    `json:"accessState" gorm:"-"`
 	ID            string    `json:"id" gorm:"size:36;primaryKey"`
 	PersonID      string    `json:"personId" gorm:"size:36;not null;uniqueIndex:site_control_grant_scope"`
 	SiteID        string    `json:"siteId" gorm:"size:36;not null;uniqueIndex:site_control_grant_scope;index"`

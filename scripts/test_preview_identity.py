@@ -227,6 +227,13 @@ class IdentityPreviewTests(unittest.TestCase):
                 replies['/api/site-wechat/mini/auth-options'] = (200, b'{"code":0,"data":{"sso":true,"localPassword":true}}')
                 preview.check(record, login=True)
                 identity_check.assert_called_once_with(record)
+                (home / 'data').mkdir()
+                with preview.sqlite3.connect(home / 'data/preview.db') as db:
+                    db.execute('create table site_wechat_settings (channel text, enabled boolean)')
+                    db.execute("insert into site_wechat_settings values ('mobile', false)")
+                db.close()
+                replies['/api/site-wechat/mini/auth-options'] = (503, '{"code":503,"msg":"小程序渠道未启用或配置暂不可用"}'.encode())
+                preview.check(record, login=True)
 
 
 if __name__ == '__main__':

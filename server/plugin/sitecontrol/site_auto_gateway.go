@@ -23,6 +23,7 @@ type automationConfig struct {
 	// Only a Nightingale process colocated with the issuer can use a loopback backchannel.
 	OIDCLoopbackByOrigin map[string]string `json:"oidcLoopbackByOrigin,omitempty"`
 	PublicDomain         string            `json:"publicDomain"`
+	PublicPort           uint16            `json:"publicPort,omitempty"`
 	GatewayListen        string            `json:"gatewayListen"`
 	ControlOrigin        string            `json:"controlOrigin"`
 	GatewayControlOrigin string            `json:"gatewayControlOrigin"`
@@ -137,7 +138,7 @@ func (m *gatewayManager) refresh(ctx context.Context) error {
 	var failed int
 	for _, site := range sites {
 		host := strings.TrimPrefix(site.RemoteOrigin, "https://")
-		if !idOK(site.ID) || host != "n9e-"+strings.ReplaceAll(site.ID, "-", "")+"."+m.service.automation.domain {
+		if !idOK(site.ID) || host != m.service.automation.gatewayHost(site.ID) {
 			failed++
 			continue
 		}

@@ -28,6 +28,21 @@ func TestFixedHubEndpoints(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestHostCompanyIssuer(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.Chmod(dir, 0700))
+	host := Host{Dir: dir, Control: "127.0.0.1:30445", Issuer: "https://auth.example.test/realms/gva"}
+	stop, err := StartHost(t.Context(), host)
+	require.NoError(t, err)
+	stop()
+	for _, suffix := range []string{"-other", "/account", "?redirect=1", "#fragment"} {
+		invalid := host
+		invalid.Issuer += suffix
+		_, err := StartHost(t.Context(), invalid)
+		require.ErrorIs(t, err, errConfig)
+	}
+}
+
 func TestHostTLSIsEndToEndAndRequiresExpectedServerName(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)

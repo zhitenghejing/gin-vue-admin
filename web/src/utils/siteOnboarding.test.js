@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { codeNotice, siteAccessState, shouldIssueOnOpen, siteEnrollment, siteInput, siteProblem } from '../plugin/site-control/view/site-onboarding.js'
+import { codeNotice, grantChannelProblem, siteAccessState, shouldIssueOnOpen, siteEnrollment, siteInput, siteProblem } from '../plugin/site-control/view/site-onboarding.js'
 
 const site = {
   id: 'business', tenantId: 'tenant', name: '本地夜莺', consent: '经批准的范围',
@@ -10,6 +10,20 @@ const site = {
   oidcReady: true, healthy: true, gatewayHealthy: true, version: 7, readyVersion: 7,
   accessExpiresAt: '2099-01-02T00:00:00Z', approvedGroupIds: [1], mobileEnabled: true, notifyEnabled: false
 }
+
+test('小程序和告警通知分别检查站点开关，站点同步与网关探测分开判断', () => {
+  const check = (channel, fields = {}, groups = [1], configured = true) =>
+    grantChannelProblem({ ...site, ...fields }, channel, groups, configured)
+  assert.equal(check('web', { mobileEnabled: false }), null)
+  assert.equal(check('mobile', { gatewayHealthy: false }), null)
+  assert.match(check('mobile', { mobileEnabled: false }).message, /未启用小程序/)
+  assert.equal(check('mobile', { mobileEnabled: false }).configure, true)
+  assert.equal(check('mobile', { mobileEnabled: false }, [1], false).configure, false)
+  assert.match(check('notify').message, /未启用公众号/)
+  assert.equal(check('notify', { notifyEnabled: true }), null)
+  assert.match(check('mobile', { healthy: false }).message, /同步离线/)
+  assert.match(check('mobile', {}, []).message, /业务组/)
+})
 
 test('自动模式允许院内 HTTP，编辑也不提交云端管理的地址和证书', () => {
   assert.equal(siteProblem(site), '')
@@ -47,7 +61,7 @@ test('接入码使用 VPN 标识，诊断区分配对、名册、网关和续签
   assert.equal(state({ healthy: false }), '同步离线')
   assert.equal(state({ readyVersion: 5 }), '待同步')
   assert.equal(state({ gatewayHealthy: false }), '网关未就绪')
-  assert.equal(state({}), '已就绪')
+  assert.equal(state({}), '同步与网关正常')
 })
 
 test('新建站点复用纯 VPN 时发业务码，打开详情不自动替换未使用码或现有身份', () => {

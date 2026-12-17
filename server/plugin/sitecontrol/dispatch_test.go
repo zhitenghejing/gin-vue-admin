@@ -151,6 +151,9 @@ func TestDispatchRemovalRevokesOnlyRemovedEngineersGrants(t *testing.T) {
 	removedNotify := grantForDispatch(t, s, site, firstPerson, Notify)
 	retainedMobile := grantForDispatch(t, s, site, secondPerson, Mobile)
 	otherMobile := grantForDispatch(t, s, otherSite, firstPerson, Mobile)
+	require.ErrorIs(t, s.SaveCustomerAssignments(ctx, testDispatcherID, CustomerAssignmentsInput{
+		TenantID: site.TenantID, AdminUserIDs: []uint{second.ID}, ExpectedAdminUserIDs: both, ExpectedSiteVersion: &site.Version,
+	}), ErrConflict)
 	ackReady(t, s, site.ID, []int64{7}, removedWeb.ID, removedMobile.ID, removedNotify.ID, retainedMobile.ID)
 	ackReady(t, s, otherSite.ID, []int64{8}, otherMobile.ID)
 

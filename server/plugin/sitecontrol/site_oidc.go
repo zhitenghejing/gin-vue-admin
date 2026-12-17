@@ -83,7 +83,7 @@ func (a API) ensureSiteOIDC(ctx context.Context, siteID string, actor uint) erro
 		return err
 	}
 	if installations == 0 {
-		if err = runtime.RegisterSiteClient(ctx, row.nightID(), site.Name+" · 夜莺", []string{row.Origin + "/site/v17/callback"}, row.NightSecret, "", ""); err != nil {
+		if err = runtime.RegisterSiteClient(ctx, row.nightID(), site.Name+" · 夜莺", []string{row.Origin + "/site/v17/callback"}, row.NightSecret, system.SiteClientOptions{RegistrationSaved: s.registration(site, row.nightID(), row.NightSecret), LoginTheme: system.NightingaleLoginTheme}); err != nil {
 			return err
 		}
 	}
@@ -91,7 +91,7 @@ func (a API) ensureSiteOIDC(ctx context.Context, siteID string, actor uint) erro
 	if a.portal != nil {
 		browserFlow = a.portal.BrowserFlow
 	}
-	if err = runtime.RegisterSiteClient(ctx, row.gatewayID(), site.Name+" · 远程网关", []string{row.Origin + "/access/callback"}, row.GatewaySecret, a.siteACR(), browserFlow); err != nil {
+	if err = runtime.RegisterSiteClient(ctx, row.gatewayID(), site.Name+" · 远程网关", []string{row.Origin + "/access/callback"}, row.GatewaySecret, system.SiteClientOptions{RegistrationSaved: s.registration(site, row.gatewayID(), row.GatewaySecret), ACR: a.siteACR(), BrowserFlow: browserFlow}); err != nil {
 		return err
 	}
 	return db.Transaction(func(tx *gorm.DB) error {

@@ -58,6 +58,9 @@ var mobileArchiveFile = regexp.MustCompile(`^/site/v17/machine/mobile/archives/(
 
 const MaxArchiveFileBytes = 50 << 20
 
+// ManagedOnly resolves dynamically paired sites without a static peers file.
+func ManagedOnly() *Client { return &Client{resolve: sitecontrol.ManagedChannel} }
+
 func Load(path string) (*Client, error) {
 	file, err := os.Open(path)
 	if err != nil {

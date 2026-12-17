@@ -12,6 +12,7 @@ import (
 	"github.com/flipped-aurora/gin-vue-admin/server/model/system"
 	systemReq "github.com/flipped-aurora/gin-vue-admin/server/model/system/request"
 	systemRes "github.com/flipped-aurora/gin-vue-admin/server/model/system/response"
+	"github.com/flipped-aurora/gin-vue-admin/server/plugin/sitecontrol"
 	sysService "github.com/flipped-aurora/gin-vue-admin/server/service/system"
 	"github.com/flipped-aurora/gin-vue-admin/server/utils"
 	"github.com/gin-gonic/gin"
@@ -289,20 +290,22 @@ func (b *BaseApi) GetUserList(c *gin.Context) {
 		PageSize: pageInfo.PageSize,
 	}
 	identity := global.GVA_CONFIG.Identity
-	if !identity.Enabled || !identity.RequireCompanyAdmission {
+	result := systemRes.ConsoleUserPage{PageResult: page, CanManageWechatBindings: sitecontrol.CanManageUserWechat(c)}
+	if identity.Enabled && identity.RequireCompanyAdmission {
+		rows, err := companyUserRows(c.Request.Context(), list)
+		if err != nil {
+			global.GVA_LOG.Error("获取中控准入失败", zap.Error(err))
+			response.FailWithMessage("获取中控准入失败", c)
+			return
+		}
+		result.List = rows
+		result.ConsoleAdmissionRequired = true
+		result.CanManageConsoleAdmission = canManageConsoleAdmission(c)
+	} else if !result.CanManageWechatBindings {
 		response.OkWithDetailed(page, "获取成功", c)
 		return
 	}
-	rows, err := companyUserRows(c.Request.Context(), list)
-	if err != nil {
-		global.GVA_LOG.Error("获取中控准入失败", zap.Error(err))
-		response.FailWithMessage("获取中控准入失败", c)
-		return
-	}
-	page.List = rows
-	response.OkWithDetailed(systemRes.ConsoleUserPage{
-		PageResult: page, ConsoleAdmissionRequired: true, CanManageConsoleAdmission: canManageConsoleAdmission(c),
-	}, "获取成功", c)
+	response.OkWithDetailed(result, "获取成功", c)
 }
 
 // SetUserAuthority

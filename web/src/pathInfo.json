@@ -104,5 +104,6 @@
   "/src/plugin/site-control/view/site-vpn-dialog.vue": "SiteVpnDialog",
   "/src/plugin/site-control/view/site-wechat-drawer.vue": "SiteWechatDrawer",
   "/src/plugin/site-control/view/vpn-hub.vue": "VpnHub",
+  "/src/plugin/site-control/view/wechat-channel-form.vue": "WechatChannelForm",
   "/src/plugin/site-control/view/wechat.vue": "SiteControlWechat"
 }

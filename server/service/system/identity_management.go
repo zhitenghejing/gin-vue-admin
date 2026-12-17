@@ -30,7 +30,7 @@ func RegisterManagedAdminGrantRevoker(revoke func(tx *gorm.DB, actor, userID uin
 
 func lockManagedAdmin(tx *gorm.DB, userID uint) (model.SysUser, error) {
 	var user model.SysUser
-	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "enable", "deleted_at", "nick_name", "email").First(&user, userID).Error
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "enable", "deleted_at", "nick_name", "email", "uuid").First(&user, userID).Error
 	return user, err
 }
 
@@ -145,7 +145,7 @@ func (r *identityRuntime) UpdateManagedAdmin(ctx context.Context, actor uint, u 
 	}
 	updates := map[string]any{"nick_name": u.NickName, "email": u.Email, "phone": u.Phone, "header_img": u.HeaderImg, "enable": u.Enable}
 	if u.Enable == 2 {
-		return r.disableManagedAdmin(ctx, actor, u.ID, updates, false)
+		return r.disableManagedAdmin(ctx, actor, u.ID, updates)
 	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		current, err := lockManagedAdmin(tx, u.ID)
@@ -179,23 +179,75 @@ func (r *identityRuntime) UpdateManagedAdmin(ctx context.Context, actor uint, u 
 	})
 }
 
-func (r *identityRuntime) DeleteManagedAdmin(ctx context.Context, actor, id uint) error {
-	return r.disableManagedAdmin(ctx, actor, id, nil, true)
+// RemoveIdentityMiniLinks clears local mini-program bindings and existing sessions.
+// This does not revoke the user's shared Keycloak session or other applications.
+func RemoveIdentityMiniLinks(tx *gorm.DB, issuer, subject string) error {
+	if issuer == "" || subject == "" {
+		return nil
+	}
+	return removeLocalMiniLinks(tx, "issuer = ? AND subject = ?", issuer, subject)
 }
 
-func (r *identityRuntime) disableManagedAdmin(ctx context.Context, actor, id uint, updates map[string]any, archive bool) error {
-	db := r.db.WithContext(ctx)
-	err := db.Transaction(func(tx *gorm.DB) error {
-		users := tx
-		if archive {
-			users = tx.Unscoped()
+func removeLocalMiniLinks(tx *gorm.DB, condition string, issuer, subject string) error {
+	for _, table := range []string{"site_wechat_mini_bindings", "site_wechat_sessions"} {
+		if tx.Migrator().HasTable(table) {
+			if err := tx.Table(table).Where(condition, issuer, subject).Delete(map[string]any{}).Error; err != nil {
+				return err
+			}
 		}
-		current, err := lockManagedAdmin(users, id)
-		if err != nil {
+	}
+	return nil
+}
+
+func (r *identityRuntime) DeleteManagedAdmin(ctx context.Context, actor, id uint) error {
+	// Removal is local. A shared identity may still be needed by other systems.
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		current, err := lockManagedAdmin(tx.Unscoped(), id)
+		if err != nil || current.DeletedAt.Valid {
 			return err
 		}
-		if current.DeletedAt.Valid {
-			return nil
+		var accounts []model.IdentityAccount
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("admin_user_id = ?", id).Find(&accounts).Error; err != nil {
+			return err
+		}
+		if current.UUID != uuid.Nil {
+			if err := removeLocalMiniLinks(tx, "issuer LIKE ? AND subject = ?", "%/api/site-wechat/local", current.UUID.String()); err != nil {
+				return err
+			}
+		}
+		for _, account := range accounts {
+			if err := RemoveIdentityMiniLinks(tx, account.Issuer, account.Subject); err != nil {
+				return err
+			}
+			if err := revokeManagedAdminAccess(tx, actor, id, account.ID); err != nil {
+				return err
+			}
+			if err := tx.Model(&model.ConsoleAdmission{}).Where("identity_account_id = ?", account.ID).Update("active", false).Error; err != nil {
+				return err
+			}
+			if err := tx.Model(&account).Updates(map[string]any{
+				"admin_user_id": 0, "admin_binding_key": nil, "admin_disable_pending": false, "admin_detached": true,
+			}).Error; err != nil {
+				return err
+			}
+		}
+		if len(accounts) == 0 && revokeManagedAdminGrants != nil {
+			if err := revokeManagedAdminGrants(tx, actor, id); err != nil {
+				return err
+			}
+		}
+		if err := tx.Where("sys_user_id = ?", id).Delete(&model.SysUserAuthority{}).Error; err != nil {
+			return err
+		}
+		return tx.Delete(&current).Error
+	})
+}
+
+func (r *identityRuntime) disableManagedAdmin(ctx context.Context, actor, id uint, updates map[string]any) error {
+	db := r.db.WithContext(ctx)
+	err := db.Transaction(func(tx *gorm.DB) error {
+		if _, err := lockManagedAdmin(tx, id); err != nil {
+			return err
 		}
 		account, err := r.managedAdminAccount(tx, id)
 		if err != nil {
@@ -207,11 +259,7 @@ func (r *identityRuntime) disableManagedAdmin(ctx context.Context, actor, id uin
 		if err := tx.Model(&account).Update("admin_disable_pending", true).Error; err != nil {
 			return err
 		}
-		if !archive {
-			return tx.Model(&current).Updates(updates).Error
-		}
-		// Keep the disabled account visible in user management until archival succeeds.
-		return tx.Model(&current).Update("enable", 2).Error
+		return tx.Model(&model.SysUser{}).Where("id = ?", id).Updates(updates).Error
 	})
 	if err != nil {
 		return err
@@ -230,20 +278,14 @@ func (r *identityRuntime) disableManagedAdmin(ctx context.Context, actor, id uin
 			return err
 		}
 		if account.AdminDisablePending {
-			if err := r.syncAdminDisable(ctx, account, current, archive); err != nil {
+			if err := r.syncAdminDisable(ctx, account, current); err != nil {
 				return err
 			}
 			if err := tx.Model(&account).Update("admin_disable_pending", false).Error; err != nil {
 				return err
 			}
 		}
-		if !archive {
-			return nil
-		}
-		if err := tx.Where("sys_user_id = ?", id).Delete(&model.SysUserAuthority{}).Error; err != nil {
-			return err
-		}
-		return tx.Delete(&current).Error
+		return nil
 	})
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrManagedAdminDisablePending, err)
@@ -251,7 +293,7 @@ func (r *identityRuntime) disableManagedAdmin(ctx context.Context, actor, id uin
 	return nil
 }
 
-func (r *identityRuntime) syncAdminDisable(ctx context.Context, account model.IdentityAccount, user model.SysUser, archive bool) error {
+func (r *identityRuntime) syncAdminDisable(ctx context.Context, account model.IdentityAccount, user model.SysUser) error {
 	remote, err := r.directory.User(ctx, account.Subject)
 	if err != nil && !errors.Is(err, ErrIdentityDenied) {
 		return err
@@ -259,9 +301,7 @@ func (r *identityRuntime) syncAdminDisable(ctx context.Context, account model.Id
 	if remote.ID != account.Subject {
 		return nil // The provider account no longer exists.
 	}
-	if !archive {
-		setManagedAdminProfile(&remote, user.NickName, user.Email, account.LocalNickname)
-	}
+	setManagedAdminProfile(&remote, user.NickName, user.Email, account.LocalNickname)
 	remote.Enabled = false
 	if err := r.directory.Update(ctx, remote); err != nil {
 		return err

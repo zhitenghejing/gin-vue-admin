@@ -86,6 +86,29 @@ func startRequest(t *testing.T, gateway http.Handler, origin string) *httptest.R
 	return rec
 }
 
+func TestAutomaticGatewayCustomPublicPort(t *testing.T) {
+	f := automaticAPI(t)
+	a := f.api.service.automation
+	a.settings.PublicPort = 21443
+	site := f.add(t)
+	u, err := url.Parse(site.RemoteOrigin)
+	require.NoError(t, err)
+	require.Equal(t, "21443", u.Port())
+	client, ok := f.clients.Load("gva-site-gateway-" + site.ID)
+	require.True(t, ok)
+	require.Equal(t, []string{site.RemoteOrigin + "/access/callback"}, client.(testRegistration).RedirectURIs)
+	req, _ := installRequest(t, f.code(t, site))
+	var paired pairReply
+	f.call(t, "site-vpn/enroll", req, &paired)
+	block, _ := pem.Decode([]byte(paired.SiteAccess.IngressCertPem))
+	require.NotNil(t, block)
+	leaf, err := x509.ParseCertificate(block.Bytes)
+	require.NoError(t, err)
+	require.Equal(t, []string{u.Hostname()}, leaf.DNSNames)
+	a.settings.PublicPort = 443
+	require.Equal(t, u.Hostname(), a.gatewayHost(site.ID))
+}
+
 func TestAutomaticGatewayOnlyServesPairedHostAndReconcilesAfterRenewal(t *testing.T) {
 	f := automaticAPI(t)
 	site := f.add(t)

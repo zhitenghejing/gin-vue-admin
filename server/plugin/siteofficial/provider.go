@@ -3,6 +3,7 @@ package siteofficial
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,15 +16,13 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/flipped-aurora/gin-vue-admin/server/plugin/sitecontrol"
 )
 
 var errProvider = errors.New("公众号平台暂不可用")
 
-type Template struct {
-	ID              string `json:"id"`
-	SummaryField    string `json:"summaryField"`
-	IncludeRuleName bool   `json:"includeRuleName"`
-}
+type Template = sitecontrol.WechatTemplate
 
 type App struct {
 	AppID      string     `json:"appId"`
@@ -117,8 +116,9 @@ func (a App) oauthURL(state string) string {
 }
 
 type accessToken struct {
-	value     string
-	expiresAt time.Time
+	secretHash [sha256.Size]byte
+	value      string
+	expiresAt  time.Time
 }
 
 type Provider struct {
@@ -188,7 +188,8 @@ func (p *Provider) token(ctx context.Context, app App) (string, error) {
 	p.mu.Lock()
 	cached := p.tokens[app.AppID]
 	p.mu.Unlock()
-	if time.Now().Before(cached.expiresAt) {
+	fingerprint := sha256.Sum256([]byte(app.secret))
+	if cached.secretHash == fingerprint && time.Now().Before(cached.expiresAt) {
 		return cached.value, nil
 	}
 	var answer struct {
@@ -203,7 +204,7 @@ func (p *Provider) token(ctx context.Context, app App) (string, error) {
 	}
 	ttl := min(answer.Expires, 7200)
 	p.mu.Lock()
-	p.tokens[app.AppID] = accessToken{value: answer.Token, expiresAt: time.Now().Add(time.Duration(ttl*9/10) * time.Second)}
+	p.tokens[app.AppID] = accessToken{secretHash: fingerprint, value: answer.Token, expiresAt: time.Now().Add(time.Duration(ttl*9/10) * time.Second)}
 	p.mu.Unlock()
 	return answer.Token, nil
 }

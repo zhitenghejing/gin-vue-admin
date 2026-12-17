@@ -455,13 +455,18 @@ func TestIdentityManagedLifecyclePreservesBusinessIdentity(t *testing.T) {
 	_, _, err = r.Validate(ctx, login.Token, "admin")
 	require.ErrorIs(t, err, ErrIdentityDenied)
 	require.NoError(t, r.DeleteManagedAdmin(ctx, 1, user.ID))
-	require.False(t, d.users["lifecycle"].Enabled)
+	require.True(t, d.users["lifecycle"].Enabled)
 	var archived model.SysUser
 	require.NoError(t, r.db.Unscoped().First(&archived, user.ID).Error)
 	require.True(t, archived.DeletedAt.Valid)
 	var account model.IdentityAccount
 	require.NoError(t, r.db.Where("subject = ?", "lifecycle").First(&account).Error)
-	require.Equal(t, user.ID, account.AdminUserID)
+	require.Zero(t, account.AdminUserID)
+	require.Nil(t, account.AdminBindingKey)
+	require.True(t, account.AdminDetached)
+	r.cfg.AutoProvision = true
+	_, err = r.ensureAdminAccount(ctx, d.users["lifecycle"])
+	require.ErrorIs(t, err, ErrIdentityDenied)
 }
 
 func TestManagedDisableRemainsClosedWhenKeycloakIsUnavailable(t *testing.T) {
@@ -483,13 +488,9 @@ func TestManagedDisableRemainsClosedWhenKeycloakIsUnavailable(t *testing.T) {
 	require.NoError(t, r.db.First(&current, user.ID).Error)
 	require.Equal(t, 2, current.Enable)
 
-	// Retrying deletion remains possible from user management until synchronization succeeds.
-	require.ErrorIs(t, r.DeleteManagedAdmin(ctx, 1, user.ID), ErrManagedAdminDisablePending)
-	require.NoError(t, r.db.First(&current, user.ID).Error)
-	require.Equal(t, 2, current.Enable)
-	d.unavailable = false
+	// Local removal does not require the shared provider to be reachable.
 	require.NoError(t, r.DeleteManagedAdmin(ctx, 1, user.ID))
-	require.False(t, d.users[user.Username].Enabled)
+	require.True(t, d.users[user.Username].Enabled)
 	require.ErrorIs(t, r.db.First(&model.SysUser{}, user.ID).Error, gorm.ErrRecordNotFound)
 }
 

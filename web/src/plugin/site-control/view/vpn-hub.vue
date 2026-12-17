@@ -3,7 +3,8 @@
     <section v-if="hub?.connection" class="mb-6 max-w-3xl">
       <div class="mb-3 flex flex-wrap items-center gap-3">
         <h3 class="font-semibold">OpenVPN 服务端连接</h3>
-        <el-tag v-if="hub.enabled" type="success">{{ hub.enrollment ? '已连接 · 可签发接入码' : '已连接 · 只读' }}</el-tag>
+        <el-tag v-if="error || hub.connection.unavailable" type="info">状态未知</el-tag>
+        <el-tag v-else-if="hub.enabled" type="success">{{ hub.enrollment ? '已连接 · 可签发接入码' : '已连接 · 只读' }}</el-tag>
         <el-tag v-else-if="hub.connection.selectedId" type="warning">连接暂不可用</el-tag>
         <el-tag v-else type="info">未连接</el-tag>
       </div>
@@ -47,7 +48,7 @@
         <el-table-column prop="tunnelAddress" label="固定隧道 IP" min-width="135" />
         <el-table-column label="连接状态" width="110">
           <template #default="{ row }">
-            <el-tag :type="row.connection && !error ? 'success' : 'info'">{{ error ? '状态暂不可用' : row.connection ? '已连接' : '未连接' }}</el-tag>
+            <el-tag :type="row.connection && !error && !hub.connection?.unavailable ? 'success' : 'info'">{{ error || hub.connection?.unavailable ? '状态未知' : row.connection ? '已连接' : '未连接' }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column label="来源地址" min-width="160" show-overflow-tooltip>
@@ -60,12 +61,12 @@
         <el-table-column label="操作" width="175">
           <template #default="{ row }">
             <el-button type="primary" link :disabled="working" @click="enrollSite(row)">获取接入码</el-button>
-            <el-button v-if="row.vpnOnly || hub.enrollment.managedSubnet" type="danger" link :disabled="working" :loading="deleting === row.id" @click="deleteSite(row)">{{ row.vpnOnly ? '删除' : '移除 VPN' }}</el-button>
+            <el-button v-if="row.vpnOnly || hub.enrollment.managedSubnet" type="danger" link :disabled="working || Boolean(error || hub.connection?.unavailable)" :loading="deleting === row.id" @click="deleteSite(row)">{{ row.vpnOnly ? '删除' : '移除 VPN' }}</el-button>
           </template>
         </el-table-column>
       </el-table>
     </section>
-    <template v-if="hub?.enabled">
+    <template v-if="hub?.enabled && !error && !hub.connection?.unavailable">
       <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
         <h3 class="font-semibold">在线客户端 · {{ hub.clients.length }}</h3>
         <div class="flex flex-wrap items-center gap-2">
@@ -234,7 +235,7 @@ function enrollSite(site) {
 async function deleteSite(site) {
   try {
     const message = site.autoConnect
-      ? `移除「${site.name}」的 VPN 会断开连接、清除配对凭据并撤销本站现有授权。站点资料会保留，重新配对后需再次授权。`
+      ? `移除「${site.name}」的 VPN 会断开连接、清除配对凭据并撤销本站现有授权。原业务组范围须重新确认。站点资料会保留，重新配对后需再次授权。`
       : site.vpnOnly
       ? `删除「${site.name}」将断开 VPN 会话、停用原接入凭据并释放 ${site.tunnelAddress}。`
       : `移除「${site.name}」的 VPN 接入将断开其会话、停用原接入凭据并释放 ${site.tunnelAddress}，业务站点资料会保留。`
@@ -414,10 +415,12 @@ async function disconnect(row) {
   }
 }
 
+defineExpose({ refresh: () => { if (!working.value) return load() } })
+
 onMounted(() => {
   load()
   timer = window.setInterval(() => {
-    if (!working.value && !creating.value && !siteFormOpen.value && !error.value) load(false, true)
+    if (!working.value && !creating.value && !siteFormOpen.value && !document.hidden) load(false, true)
   }, 5000)
 })
 onUnmounted(() => window.clearInterval(timer))

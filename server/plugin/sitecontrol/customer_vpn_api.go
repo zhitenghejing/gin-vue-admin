@@ -39,5 +39,5 @@ func (a API) deleteCustomer(c *gin.Context) {
 		writeResult(c, nil, err)
 		return
 	}
-	writeResult(c, nil, a.service.deleteCustomer(c.Request.Context(), a.vpn, a.enrollmentHub(), actor.ID, input.ID))
+	a.removalResult(c, a.service.deleteCustomer(c.Request.Context(), a.vpn, a.enrollmentHub(), actor.ID, input.ID))
 }

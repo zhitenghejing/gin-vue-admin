@@ -312,14 +312,24 @@ def check(record, login=False):
             if wechat_config := profile.get('siteControlWechatConfig'):
                 wechat = json.loads(Path(wechat_config).read_text())
                 status, body = request(record, '/api/site-wechat/mini/auth-options')
-                if status != 200:
-                    raise RuntimeError(f'configured /api/site-wechat/mini/auth-options returned HTTP {status}')
-                options = json.loads(body)
-                local_id = wechat.get('localUserId')
-                expected = {'sso': bool(wechat.get('enableSSO')),
-                            'localPassword': bool(local_id and uuid.UUID(local_id).int)}
-                if options.get('code') != 0 or options.get('data') != expected:
-                    raise RuntimeError('configured mini program login methods are unavailable')
+                database = directory() / 'data/preview.db'
+                disabled = False
+                if database.exists():
+                    with contextlib.closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True)) as db:
+                        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='site_wechat_settings'").fetchone():
+                            disabled = db.execute("SELECT enabled FROM site_wechat_settings WHERE channel='mobile'").fetchone() == (0,)
+                if disabled:
+                    if status != 503 or json.loads(body).get('code') != 503:
+                        raise RuntimeError('disabled mini program route did not reject login')
+                else:
+                    if status != 200:
+                        raise RuntimeError(f'configured /api/site-wechat/mini/auth-options returned HTTP {status}')
+                    options = json.loads(body)
+                    local_id = wechat.get('localUserId')
+                    expected = {'sso': bool(wechat.get('enableSSO')),
+                                'localPassword': bool(local_id and uuid.UUID(local_id).int)}
+                    if options.get('code') != 0 or options.get('data') != expected:
+                        raise RuntimeError('configured mini program login methods are unavailable')
             import preview_identity
             preview_identity.check(record)
         else:

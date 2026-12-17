@@ -2,10 +2,15 @@
   <section class="site-control-page">
     <header class="site-control-page-header">
       <h1>微信渠道</h1>
-      <el-button :loading="loading" @click="load">刷新</el-button>
+      <el-button :disabled="saving" :loading="loading" @click="load">刷新</el-button>
     </header>
     <el-tabs v-model="tab" class="site-control-panel">
-      <el-tab-pane v-if="wechatEnabled" label="绑定状态" name="bindings">
+      <el-tab-pane v-for="item in channels" :key="item.key" :label="item.label" :name="item.key" :disabled="saving">
+        <wechat-channel-form v-if="settings[item.key]" :channel="item.key" :settings="settings[item.key]"
+          :mini-app-id="settings.wechat?.apps?.[0]?.appId" @saving="saving = $event" @saved="settings[item.key] = $event" />
+        <el-empty v-else :description="loading ? '读取配置中' : '读取配置失败，请刷新重试'" />
+      </el-tab-pane>
+      <el-tab-pane :disabled="saving" label="绑定状态" name="bindings">
         <el-table v-loading="loading" :data="bindings" empty-text="暂无绑定">
           <el-table-column label="人员" min-width="130">
             <template #default="{ row }">{{ people[row.personId] ?? row.personId }}</template>
@@ -19,7 +24,7 @@
           </el-table-column>
         </el-table>
       </el-tab-pane>
-      <el-tab-pane v-if="officialEnabled" label="告警投递" name="deliveries">
+      <el-tab-pane :disabled="saving" label="告警投递" name="deliveries">
         <el-table v-loading="loading" :data="deliveries" empty-text="暂无公众号投递记录">
           <el-table-column label="站点" min-width="130">
             <template #default="{ row }">{{ siteLabel(row.siteId) }}</template>
@@ -43,15 +48,17 @@
 
 <script setup>
 import './site-control.scss'
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
+import WechatChannelForm from './wechat-channel-form.vue'
 import { formatDate } from '@/utils/format'
-import { getOfficialChannels, getSiteControl, getWechatBindings } from '../api/site-control.js'
+import { getOfficialChannels, getSiteControl, getWechatBindings, getWechatSettings } from '../api/site-control.js'
 
 defineOptions({ name: 'SiteControlWechat' })
 
-const tab = ref('bindings')
-const wechatEnabled = ref(false)
-const officialEnabled = ref(false)
+const channels = [{ key: 'wechat', label: '小程序渠道' }, { key: 'official', label: '公众号渠道' }]
+const tab = ref('wechat')
+const settings = ref({})
+const saving = ref(false)
 const sites = ref([])
 const people = ref({})
 const deliveries = ref([])
@@ -60,29 +67,35 @@ const loading = ref(false)
 const siteLabel = (siteId) => sites.value.find((item) => item.id === siteId)?.name ?? siteId
 
 async function load() {
+  if (loading.value || saving.value) return
   loading.value = true
   try {
-    const control = await getSiteControl()
-    if (control.code !== 0) return
-    const data = control.data
-    sites.value = data.sites ?? []
-    people.value = Object.fromEntries((data.people ?? []).map(({ id, name }) => [id, name]))
-    wechatEnabled.value = Boolean(data.wechatEnabled)
-    officialEnabled.value = Boolean(data.officialEnabled)
-    if (!wechatEnabled.value) tab.value = 'deliveries'
-    else if (!officialEnabled.value) tab.value = 'bindings'
-    const [official, links] = await Promise.allSettled([
-      officialEnabled.value && getOfficialChannels(),
-      wechatEnabled.value && getWechatBindings()
-    ])
-    if (official.status === 'fulfilled' && official.value.code === 0) {
-      deliveries.value = official.value.data.deliveries ?? []
-    }
-    if (links.status === 'fulfilled' && links.value.code === 0) bindings.value = links.value.data ?? []
+    const results = await Promise.allSettled(channels.map(item => getWechatSettings(item.key)))
+    settings.value = Object.fromEntries(results.map((result, i) => [
+      channels[i].key, result.status === 'fulfilled' && result.value?.code === 0 ? result.value.data : null
+    ]))
   } finally {
     loading.value = false
   }
+  await loadHistory(tab.value)
 }
 
+async function loadHistory(key) {
+  if (!['bindings', 'deliveries'].includes(key)) return
+  if (key === 'bindings') bindings.value = []
+  else deliveries.value = []
+  const [control, records] = await Promise.all([
+    getSiteControl(true), key === 'bindings' ? getWechatBindings() : getOfficialChannels()
+  ])
+  if (control.code === 0) {
+    sites.value = control.data.sites || []
+    people.value = Object.fromEntries((control.data.people || []).map(({ id, name }) => [id, name]))
+  }
+  if (records.code !== 0) return
+  if (key === 'bindings') bindings.value = records.data || []
+  else deliveries.value = records.data.deliveries || []
+}
+
+watch(tab, loadHistory)
 onMounted(load)
 </script>

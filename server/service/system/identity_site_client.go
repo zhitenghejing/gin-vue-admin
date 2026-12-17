@@ -54,7 +54,17 @@ func (r *identityRuntime) OpenSiteClientSecret(clientID, encrypted string) (stri
 	return credential.Value, nil
 }
 
-func (r *identityRuntime) RegisterSiteClient(ctx context.Context, clientID, name string, redirects []string, encrypted, acr, browserFlow string) error {
+const NightingaleLoginTheme = "nightingale-ops"
+
+type SiteClientOptions struct {
+	// Persist a client-scoped registration token encrypted with the issuer key.
+	RegistrationSaved func(string) error
+	LoginTheme        string
+	ACR               string
+	BrowserFlow       string
+}
+
+func (r *identityRuntime) RegisterSiteClient(ctx context.Context, clientID, name string, redirects []string, encrypted string, options SiteClientOptions) error {
 	credential, err := r.OpenSiteClientSecret(clientID, encrypted)
 	if err != nil {
 		return err
@@ -63,16 +73,28 @@ func (r *identityRuntime) RegisterSiteClient(ctx context.Context, clientID, name
 	if !ok {
 		return ErrIdentityUnavailable
 	}
-	return directory.registerSiteClient(ctx, clientID, name, redirects, credential, acr, browserFlow)
+	if store := options.RegistrationSaved; store != nil {
+		options.RegistrationSaved = func(token string) error {
+			encrypted, err := r.seal(siteClientSecret{ClientID: "registration:" + clientID, Value: token})
+			if err != nil {
+				return err
+			}
+			return store(encrypted)
+		}
+	}
+	return directory.registerSiteClient(ctx, clientID, name, redirects, credential, options)
 }
 
-func (d *keycloakDirectory) registerSiteClient(ctx context.Context, id, name string, redirects []string, credential, acr, browserFlow string) error {
+func (d *keycloakDirectory) registerSiteClient(ctx context.Context, id, name string, redirects []string, credential string, options SiteClientOptions) error {
 	access, err := d.token(ctx)
 	if err != nil {
 		return err
 	}
 	attributes := map[string]string{"pkce.code.challenge.method": "S256"}
-	if acr != "" {
+	if options.LoginTheme != "" {
+		attributes["login_theme"] = options.LoginTheme
+	}
+	if acr := options.ACR; acr != "" {
 		levels, _ := json.Marshal(map[string]int{acr: 2})
 		attributes["acr.loa.map"] = string(levels)
 		attributes["default.acr.values"] = acr
@@ -83,7 +105,7 @@ func (d *keycloakDirectory) registerSiteClient(ctx context.Context, id, name str
 		"implicitFlowEnabled": false, "serviceAccountsEnabled": false, "fullScopeAllowed": false,
 		"redirectUris": redirects, "attributes": attributes,
 	}
-	if browserFlow != "" {
+	if browserFlow := options.BrowserFlow; browserFlow != "" {
 		definition["authenticationFlowBindingOverrides"] = map[string]string{"browser": browserFlow}
 	}
 	body, err := json.Marshal(definition)
@@ -103,9 +125,12 @@ func (d *keycloakDirectory) registerSiteClient(ctx context.Context, id, name str
 	defer resp.Body.Close()
 	switch resp.StatusCode {
 	case http.StatusCreated:
-		var client struct{ ClientID, Secret string }
+		var client struct{ ClientID, Secret, RegistrationAccessToken string }
 		if json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&client) != nil || client.ClientID != id || client.Secret != credential {
 			return ErrIdentityUnavailable
+		}
+		if client.RegistrationAccessToken != "" && options.RegistrationSaved != nil {
+			return options.RegistrationSaved(client.RegistrationAccessToken)
 		}
 		return nil
 	case http.StatusConflict:

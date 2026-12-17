@@ -38,7 +38,7 @@
         <el-descriptions-item v-if="!site.vpnOnly" label="远程网关">
           <el-tag :type="status.gatewayHealthy ? 'success' : 'warning'">{{ status.gatewayHealthy ? '探测通过' : '探测未通过' }}</el-tag>
         </el-descriptions-item>
-        <el-descriptions-item v-if="!site.vpnOnly" label="站点同步">
+        <el-descriptions-item v-if="!site.vpnOnly" label="同步心跳">
           <el-tag :type="status.healthy ? 'success' : 'info'">{{ status.healthy ? '在线' : '待就绪' }}</el-tag>
         </el-descriptions-item>
       </el-descriptions>
@@ -88,6 +88,7 @@ const issuing = ref(false)
 const error = ref('')
 const notice = ref('')
 let refreshTimer
+let closed = false
 
 function host(origin) {
   try { return new URL(origin).hostname } catch { return '—' }
@@ -105,16 +106,18 @@ function clearInactiveCode(currentStatus) {
 async function loadStatus() {
   if (checking.value || issuing.value) return
   checking.value = true
-  error.value = ''
   try {
     const res = await getSiteVPNStatus(props.site.id)
     if (res.code === 0) {
+      if (!status.value) error.value = ''
       status.value = res.data
       clearInactiveCode(res.data)
     } else {
+      status.value = null
       error.value = res.msg || '无法读取接入状态'
     }
   } catch {
+    status.value = null
     error.value = '无法读取接入状态'
   } finally {
     checking.value = false
@@ -129,7 +132,7 @@ async function issueCode() {
     if (activation.value || status.value.codeExpiresAt || status.value.accessExpiresAt || (!props.site.autoConnect && status.value.enrolled)) {
       try {
         const message = props.site.autoConnect && status.value.accessExpiresAt
-          ? '新码会替换未使用的接入码。若在不同设备上完成配对，旧设备将失效，本站现有授权将撤销。正常续签由连接服务自动完成。'
+          ? '新码会替换未使用的接入码。若在不同设备上完成配对，旧设备将失效，本站现有授权将撤销，业务组范围须重新确认。正常续签由连接服务自动完成。'
           : '新接入码将替换本站尚未使用的接入码。请仅交给本站管理员。'
         await ElMessageBox.confirm(message, '生成接入码', { type: 'warning' })
       } catch {
@@ -162,6 +165,7 @@ async function copyCode() {
 }
 
 onUnmounted(() => {
+  closed = true
   clearInterval(refreshTimer)
   activation.value = null
 })
@@ -169,9 +173,9 @@ onUnmounted(() => {
 onMounted(async () => {
   refreshTimer = window.setInterval(() => {
     clearInactiveCode()
-    if (props.site.autoConnect && !document.hidden && !error.value) loadStatus()
+    if (props.site.autoConnect && !document.hidden) loadStatus()
   }, 5000)
   await loadStatus()
-  if (shouldIssueOnOpen(props.site, status.value)) await issueCode()
+  if (!closed && shouldIssueOnOpen(props.site, status.value)) await issueCode()
 })
 </script>

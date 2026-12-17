@@ -21,6 +21,9 @@ type miniIdentityBinding struct {
 func (miniIdentityBinding) TableName() string { return "site_wechat_mini_bindings" }
 
 func (r Registry) migrateMiniBindings(issuer, appID string) error {
+	if appID == "" {
+		return nil
+	}
 	return r.DB.Transaction(func(tx *gorm.DB) error {
 		var previous []miniIdentityBinding
 		err := tx.Table("site_wechat_bindings AS b").
@@ -70,9 +73,13 @@ func (r Registry) unlinkMiniIdentity(ctx context.Context, session miniSession) e
 		if err := lockMiniAccountSession(tx, session); err != nil {
 			return err
 		}
-		if err := tx.Delete(&miniIdentityBinding{}, "app_id = ? AND issuer = ? AND subject = ?", session.AppID, session.Issuer, session.Subject).Error; err != nil {
-			return err
-		}
-		return tx.Delete(&miniSession{}, "app_id = ? AND issuer = ? AND subject = ? AND sso = ?", session.AppID, session.Issuer, session.Subject, false).Error
+		return removeMiniIdentity(tx, session.AppID, session.Issuer, session.Subject)
 	})
+}
+
+func removeMiniIdentity(tx *gorm.DB, appID, issuer, subject string) error {
+	if err := tx.Delete(&miniIdentityBinding{}, "app_id = ? AND issuer = ? AND subject = ?", appID, issuer, subject).Error; err != nil {
+		return err
+	}
+	return tx.Delete(&miniSession{}, "app_id = ? AND issuer = ? AND subject = ? AND sso = ?", appID, issuer, subject, false).Error
 }

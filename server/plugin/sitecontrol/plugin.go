@@ -110,7 +110,7 @@ func (Plugin) Register(engine *gin.Engine) {
 	if err != nil {
 		zap.L().Error("site VPN enrollment is disabled", zap.Error(err))
 	}
-	api := API{service: service, admins: admins, vpn: vpn}
+	api := API{service: service, admins: admins, vpn: vpn, cleanupWake: service.startCleanup()}
 	if os.Getenv("GVA_SITE_CONTROL_TLS_BIND") != "" {
 		api.certIssuer, err = loadSiteCertificateIssuer(os.Getenv("GVA_SITE_CONTROL_TLS_CLIENT_CA_FILE"), os.Getenv("GVA_SITE_CONTROL_TLS_CLIENT_CA_KEY_FILE"))
 		if err != nil {
@@ -162,6 +162,7 @@ func (Plugin) Register(engine *gin.Engine) {
 	admin.POST("/tenant/delete", api.deleteCustomer)
 	admin.GET("/vpn/customers", api.customerVPN)
 	admin.POST("/site", api.site)
+	admin.POST("/site/delete", api.deleteSite)
 	admin.POST("/site/certificates", api.issueSiteCertificates)
 	admin.POST("/site/oidc", api.provisionSiteOIDC)
 	admin.POST("/site/oidc/native", api.nativeOIDC)
@@ -169,6 +170,7 @@ func (Plugin) Register(engine *gin.Engine) {
 	admin.POST("/person", api.person)
 	admin.POST("/invite", api.invite)
 	admin.POST("/employee", api.openEmployee)
+	admin.POST("/employee/delete", api.deleteEmployee)
 	admin.POST("/employee/reset-password", api.resetEmployeePassword)
 	admin.POST("/assignment", api.assignment)
 	admin.POST("/grant", api.grant)
@@ -223,6 +225,7 @@ var adminEndpoints = []endpoint{
 	{http.MethodPost, "/site-control/tenant/delete", "删除离线或未配置 VPN 的客户"},
 	{http.MethodGet, "/site-control/vpn/customers", "查看客户 VPN 配置和状态"},
 	{http.MethodPost, "/site-control/site", "设置站点"},
+	{http.MethodPost, "/site-control/site/delete", "删除客户站点"},
 	{http.MethodPost, "/site-control/site/certificates", "签发站点客户端证书"},
 	{http.MethodPost, "/site-control/site/oidc", "生成站点 OIDC 配置"},
 	{http.MethodGet, "/site-control/site/oidc", "下载站点 OIDC 配置"},
@@ -231,6 +234,7 @@ var adminEndpoints = []endpoint{
 	{http.MethodGet, "/site-control/person-status", "核对业务人员激活与名册同步"},
 	{http.MethodPost, "/site-control/invite", "邀请客户员工"},
 	{http.MethodPost, "/site-control/employee", "开通客户员工"},
+	{http.MethodPost, "/site-control/employee/delete", "删除客户员工"},
 	{http.MethodPost, "/site-control/employee/reset-password", "重置客户员工临时密码"},
 	{http.MethodPost, "/site-control/assignment", "工程师派工"},
 	{http.MethodPost, "/site-control/grant", "设置站点授权"},
@@ -281,23 +285,23 @@ func registerAccess(db *gorm.DB, admins operatorPolicy, viewers map[uint]bool) (
 			Meta: identity.Meta{Title: "报警消息", Icon: "bell"}},
 	}
 	managementEndpoints := append([]endpoint{}, adminEndpoints...)
-	wechatEnabled := strings.TrimSpace(os.Getenv("GVA_SITE_WECHAT_CONFIG")) != ""
-	officialEnabled := strings.TrimSpace(os.Getenv("GVA_SITE_OFFICIAL_CONFIG")) != ""
-	if wechatEnabled || officialEnabled {
-		ownedMenus = append(ownedMenus, identity.SysBaseMenu{MenuLevel: 1, Path: "wechat", Name: "site-control-wechat", Sort: 4,
-			Component: "plugin/site-control/view/wechat.vue", Meta: identity.Meta{Title: "微信渠道"}})
-	}
-	if wechatEnabled {
-		managementEndpoints = append(managementEndpoints,
-			endpoint{http.MethodGet, "/site-control/wechat/bindings", "查看微信绑定"},
-			endpoint{http.MethodGet, "/site-control/wechat/local-account", "查看本地小程序账号"},
-			endpoint{http.MethodPost, "/site-control/wechat/local-account", "登记本地小程序账号"})
-	}
-	if officialEnabled {
-		managementEndpoints = append(managementEndpoints,
-			endpoint{http.MethodGet, "/site-control/official/overview", "查看公众号及通知状态"},
-			endpoint{http.MethodPost, "/site-control/official/site", "配置站点公众号"})
-	}
+	ownedMenus = append(ownedMenus, identity.SysBaseMenu{MenuLevel: 1, Path: "wechat", Name: "site-control-wechat", Sort: 4,
+		Component: "plugin/site-control/view/wechat.vue", Meta: identity.Meta{Title: "微信渠道"}})
+	managementEndpoints = append(managementEndpoints,
+		endpoint{http.MethodGet, "/site-control/wechat/settings", "查看小程序渠道配置"},
+		endpoint{http.MethodPost, "/site-control/wechat/settings", "编辑小程序渠道配置"},
+		endpoint{http.MethodGet, "/site-control/official/settings", "查看公众号渠道配置"},
+		endpoint{http.MethodPost, "/site-control/official/settings", "编辑公众号渠道配置"},
+		endpoint{http.MethodGet, "/site-control/wechat/bindings", "查看微信绑定"},
+		endpoint{http.MethodPost, "/site-control/wechat/user-bindings", "查询内部用户微信绑定"},
+		endpoint{http.MethodPost, "/site-control/wechat/user-bindings/unlink", "解除内部用户微信绑定"},
+		endpoint{http.MethodGet, "/site-control/wechat/employee-bindings", "查询客户员工微信绑定"},
+		endpoint{http.MethodPost, "/site-control/wechat/bindings/unlink", "解除客户员工微信绑定"},
+		endpoint{http.MethodGet, "/site-control/wechat/local-account", "查看本地小程序账号"},
+		endpoint{http.MethodPost, "/site-control/wechat/local-account", "登记本地小程序账号"},
+		endpoint{http.MethodGet, "/site-control/official/overview", "查看公众号及通知状态"},
+		endpoint{http.MethodPost, "/site-control/official/site", "配置站点公众号"},
+	)
 	err := db.Transaction(func(tx *gorm.DB) error {
 		for i := range ownedMenus {
 			menu := &ownedMenus[i]

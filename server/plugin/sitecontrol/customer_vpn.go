@@ -117,6 +117,42 @@ func (s Service) deleteCustomer(ctx context.Context, cfg *vpnConfig, hub *vpnHub
 	if !idOK(tenantID) {
 		return ErrInvalid
 	}
+	return s.withOfflineVPN(ctx, cfg, hub, tenantID, "", func(tx *gorm.DB) error {
+		grantIDs := tx.Model(&Grant{}).Select("id").Where("tenant_id = ?", tenantID)
+		for _, record := range []any{&Launch{}, &LaunchReceipt{}} {
+			if err := tx.Where("grant_id IN (?)", grantIDs).Delete(record).Error; err != nil {
+				return err
+			}
+		}
+		businessSite := tx.Model(&Site{}).Select("id").Where("tenant_id = ?", tenantID)
+		if err := s.queueEmployees(tx, actor, tenantID, ""); err != nil {
+			return err
+		}
+		if err := s.removeSiteCredentials(tx, businessSite, actor); err != nil {
+			return err
+		}
+		people := tx.Model(&Person{}).Select("id").Where("tenant_id = ?", tenantID)
+		if err := tx.Where("person_id IN (?)", people).Delete(&customerSiteSession{}).Error; err != nil {
+			return err
+		}
+		for _, record := range []any{&Grant{}, &CustomerAssignment{}, &Invitation{}, &EmployeeOpening{}, &Person{}, &Site{}} {
+			if err := tx.Where("tenant_id = ?", tenantID).Delete(record).Error; err != nil {
+				return err
+			}
+		}
+		if err := tx.Delete(&Tenant{}, "id = ?", tenantID).Error; err != nil {
+			return err
+		}
+		if err := recordAudit(tx, Audit{ActorID: actor, TenantID: tenantID, Action: "tenant.delete"}); err != nil {
+			return err
+		}
+		return nil
+	})
+}
+
+// An empty siteID means the whole customer. For a single site, never release
+// an independent customer VPN that is not part of its installation.
+func (s Service) withOfflineVPN(ctx context.Context, cfg *vpnConfig, hub *vpnHub, tenantID, siteID string, remove func(*gorm.DB) error) error {
 	defer cfg.lockManagedSites()()
 	var static map[string]string
 	if cfg != nil {
@@ -136,6 +172,29 @@ func (s Service) deleteCustomer(ctx context.Context, cfg *vpnConfig, hub *vpnHub
 		bindings, err := customerVPNBindings(tx, static, tenantID)
 		if err != nil {
 			return err
+		}
+		if siteID != "" {
+			site, err := siteByID(lock(tx), siteID)
+			if err != nil {
+				return err
+			}
+			if site.TenantID != tenantID {
+				return ErrDenied
+			}
+			var install siteInstallation
+			if err := lock(tx).Where("site_id = ?", siteID).Limit(1).Find(&install).Error; err != nil {
+				return err
+			}
+			linked := bindings[:0]
+			for _, binding := range bindings {
+				if binding.SiteID == siteID || binding.SiteID == install.VPNID {
+					linked = append(linked, binding)
+				}
+			}
+			bindings = linked
+			if install.Address != "" && (len(bindings) != 1 || bindings[0].SiteID != install.VPNID || bindings[0].Address != install.Address) {
+				return ErrConflict
+			}
 		}
 		businessSite := tx.Model(&Site{}).Select("id").Where("tenant_id = ?", tenantID)
 		if cfg == nil {
@@ -171,6 +230,11 @@ func (s Service) deleteCustomer(ctx context.Context, cfg *vpnConfig, hub *vpnHub
 					restore = append(restore, func() error { return cfg.managed.ensure(binding.SiteID, binding.Address) })
 				}
 			}
+			if !binding.static {
+				if err := tx.Delete(&vpnManagedSite{}, "id = ? AND tenant_id = ?", binding.SiteID, tenantID).Error; err != nil {
+					return err
+				}
+			}
 			if err := tx.Delete(&vpnEnrollment{}, "site_id = ?", binding.SiteID).Error; err != nil {
 				return err
 			}
@@ -182,30 +246,7 @@ func (s Service) deleteCustomer(ctx context.Context, cfg *vpnConfig, hub *vpnHub
 			return err
 		}
 
-		grantIDs := tx.Model(&Grant{}).Select("id").Where("tenant_id = ?", tenantID)
-		for _, record := range []any{&Launch{}, &LaunchReceipt{}} {
-			if err := tx.Where("grant_id IN (?)", grantIDs).Delete(record).Error; err != nil {
-				return err
-			}
-		}
-		for _, record := range []any{&MachineIdentity{}, &vpnEnrollment{}, &alertSourceToken{}, &siteOIDC{}, &nativeOIDCClient{}, &siteInstallation{}} {
-			if err := tx.Where("site_id IN (?)", businessSite).Delete(record).Error; err != nil {
-				return err
-			}
-		}
-		people := tx.Model(&Person{}).Select("id").Where("tenant_id = ?", tenantID)
-		if err := tx.Where("person_id IN (?)", people).Delete(&customerSiteSession{}).Error; err != nil {
-			return err
-		}
-		for _, record := range []any{&Grant{}, &CustomerAssignment{}, &Invitation{}, &EmployeeOpening{}, &Person{}, &vpnManagedSite{}, &Site{}} {
-			if err := tx.Where("tenant_id = ?", tenantID).Delete(record).Error; err != nil {
-				return err
-			}
-		}
-		if err := tx.Delete(&tenant).Error; err != nil {
-			return err
-		}
-		if err := recordAudit(tx, Audit{ActorID: actor, TenantID: tenantID, Action: "tenant.delete"}); err != nil {
+		if err := remove(tx); err != nil {
 			return err
 		}
 		readyToCommit = true

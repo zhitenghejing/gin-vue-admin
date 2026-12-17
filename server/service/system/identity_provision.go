@@ -30,7 +30,7 @@ func (r *identityRuntime) ensureAdminAccount(ctx context.Context, remote directo
 		return account, ErrIdentityDenied
 	}
 	err := r.db.WithContext(ctx).Where("issuer = ? AND subject = ?", r.cfg.Issuer, remote.ID).First(&account).Error
-	if err == nil && account.CustomerEmployee {
+	if err == nil && (account.CustomerEmployee || account.AdminDetached) {
 		return model.IdentityAccount{}, ErrIdentityDenied
 	}
 	if err == nil && account.AdminUserID != 0 {
@@ -50,7 +50,7 @@ func (r *identityRuntime) ensureAdminAccount(ctx context.Context, remote directo
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("issuer = ? AND subject = ?", r.cfg.Issuer, remote.ID).First(&account).Error; err != nil {
 			return err
 		}
-		if account.CustomerEmployee {
+		if account.CustomerEmployee || account.AdminDetached {
 			return ErrIdentityDenied
 		}
 		if err := companyIdentityNotInCustomerRoster(tx, r.cfg.Issuer, remote.ID); err != nil {

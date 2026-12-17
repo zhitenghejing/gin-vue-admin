@@ -158,7 +158,9 @@ func resetAccess(tx *gorm.DB, site Site, actor uint, updates map[string]any) err
 	updates["healthy"] = false
 	updates["gateway_healthy"] = false
 	updates["group_ids"] = nil
-	updates["approved_group_ids"] = nil
+	// Keep the old selection for comparison, but never authorize the new device
+	// from a selection made for the previous installation.
+	updates["scope_review_required"] = true
 	updates["failed_person_ids"] = nil
 	updates["employee_session_revocation"] = false
 	updates["local_web_scope"] = false

@@ -140,6 +140,8 @@ func TestRegisterLocalMiniAccountDoesNotGrantSiteAccess(t *testing.T) {
 
 	input.PersonID = person.ID
 	input.Active = false
+	require.ErrorIs(t, e.registerLocalPerson(ctx, 1, input), sitecontrol.ErrConflict)
+	input.ConfirmDeactivation = true
 	require.NoError(t, e.registerLocalPerson(ctx, 1, input))
 	inactive, err := e.localAccountPerson(ctx)
 	require.NoError(t, err)
