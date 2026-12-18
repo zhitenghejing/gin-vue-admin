@@ -25,6 +25,22 @@ func TestCustomerPortalKeepsPublicAPIPrefixBehindPreviewProxy(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "/api/site-control/customer", portal.path)
 	require.Equal(t, "/site-control/customer", portal.routePath)
+	require.Equal(t, "https://gva.example", portal.origin)
+	require.Equal(t, portal.origin, WechatOrigin())
+
+	t.Setenv("GVA_SITE_CUSTOMER_ORIGIN", "https://portal.example")
+	t.Setenv("GVA_SITE_WECHAT_ORIGIN", "https://wx.example")
+	portal, err = loadCustomerPortal(file, "/site-control/customer")
+	require.NoError(t, err)
+	require.Equal(t, "https://portal.example/api/site-control/customer", portal.origin+portal.path)
+	require.Equal(t, "https://wx.example", WechatOrigin())
+	for _, invalid := range []string{"http://a.example", "https://a.example/path", "https://user@a.example", "https://a.example?x=1", "https://a.example:99999"} {
+		t.Setenv("GVA_SITE_CUSTOMER_ORIGIN", invalid)
+		t.Setenv("GVA_SITE_WECHAT_ORIGIN", invalid)
+		_, err = loadCustomerPortal(file, "/site-control/customer")
+		require.ErrorIs(t, err, ErrInvalid)
+		require.Empty(t, WechatOrigin())
+	}
 }
 
 func TestCustomerGrantLaunchAndRevocationThroughGateway(t *testing.T) {

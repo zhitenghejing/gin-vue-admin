@@ -23,18 +23,22 @@ import (
 
 const siteCustomerCookie = "__Secure-gva_customer_site"
 const siteCustomerFlowCookie = "__Secure-gva_customer_flow"
-const customerMFAAge = 10 * time.Minute
+const customerAuthAge = 10 * time.Minute
 
 type customerPortal struct {
 	ClientID     string `json:"clientId"`
 	ClientSecret string `json:"clientSecret"`
-	RequiredACR  string `json:"requiredACR"`
-	BrowserFlow  string `json:"browserFlowId"`
-	issuer       string
-	origin       string
-	path         string
-	routePath    string
-	http         *http.Client
+	// Existing portal files also define the gateway's step-up policy. Keep
+	// those fields independent of the optional portal/WeChat password login.
+	GatewayACR            string `json:"requiredACR"`
+	GatewayFlow           string `json:"browserFlowId"`
+	ConsolePasswordFlowID string `json:"consolePasswordFlowId"`
+	loginACR              string
+	issuer                string
+	origin                string
+	path                  string
+	routePath             string
+	http                  *http.Client
 }
 
 type customerLoginFlow struct {
@@ -56,7 +60,7 @@ body{margin:2.5rem auto;padding:0 1.25rem;max-width:46rem;background:#f5f7fa;col
 <main><h1>我的客户站点</h1>{{if .Message}}<p role="status">{{.Message}}</p>{{end}}
 {{if .Name}}<p>{{.Name}}</p><ul>{{range .Sites}}<li><strong>{{.SiteName}}</strong> · {{.TenantName}}<br>
 {{if eq .State "ready"}}<form method="post" action="{{$.Path}}/launch"><input type="hidden" name="siteId" value="{{.SiteID}}"><button>进入夜莺</button></form>{{else}}{{index $.Labels .State}}{{end}}</li>{{else}}<li>暂无可访问的客户站点。</li>{{end}}</ul>
-<form method="post" action="{{.Path}}/logout"><button>退出站点访问</button></form>{{else if .Back}}<a href="{{.Path}}">返回站点列表</a>{{else}}<a href="{{.Path}}/login">使用 Keycloak 登录</a>{{end}}</main></html>`))
+<form method="post" action="{{.Path}}/logout"><button>退出站点访问</button></form>{{else if .Back}}<a href="{{.Path}}">返回站点列表</a>{{else}}<a href="{{.Path}}/login">登录致慧</a>{{end}}</main></html>`))
 
 func loadCustomerPortal(file, path string) (*customerPortal, error) {
 	if file == "" {
@@ -67,15 +71,26 @@ func loadCustomerPortal(file, path string) (*customerPortal, error) {
 		return nil, ErrUnavailable
 	}
 	var portal customerPortal
-	if json.Unmarshal(data, &portal) != nil || portal.ClientID == "" || portal.ClientSecret == "" || portal.RequiredACR == "" {
+	if json.Unmarshal(data, &portal) != nil || portal.ClientID == "" || portal.ClientSecret == "" || portal.GatewayACR == "" {
 		return nil, ErrInvalid
 	}
 	cfg := global.GVA_CONFIG.Identity
+	portal.loginACR = portal.GatewayACR
+	if portal.ConsolePasswordFlowID != "" {
+		if strings.TrimSpace(portal.ConsolePasswordFlowID) == "" || portal.ConsolePasswordFlowID == portal.GatewayFlow ||
+			strings.TrimSpace(cfg.ConsoleMFAACR) == "" || cfg.ConsoleMFAACR == portal.GatewayACR {
+			return nil, ErrInvalid
+		}
+		portal.loginACR = cfg.ConsoleMFAACR
+	}
 	redirect, err := canonicalHTTPS(cfg.RedirectURL)
 	if err != nil || !strings.HasSuffix(redirect.Path, "/admin/auth/callback") || portal.ClientID == cfg.ClientID {
 		return nil, ErrInvalid
 	}
-	portal.issuer, portal.origin = cfg.Issuer, "https://"+redirect.Host
+	portal.issuer, portal.origin = cfg.Issuer, configuredOrigin("GVA_SITE_CUSTOMER_ORIGIN", "https://"+redirect.Host)
+	if portal.origin == "" {
+		return nil, ErrInvalid
+	}
 	portal.path = strings.TrimSuffix(redirect.Path, "/admin/auth/callback") + "/site-control/customer"
 	portal.routePath = path
 	portal.http, err = system.IdentityHTTPClient(os.Getenv("GVA_IDENTITY_HTTP_PROXY"))
@@ -129,7 +144,7 @@ func (a API) registerCustomerPortal(engine *gin.Engine) {
 		if err != nil {
 			message := ""
 			if c.Query("error") == "login" {
-				message = "登录未完成。请确认账号已启用，并完成 Keycloak 多因素认证。"
+				message = "登录未完成。请确认账号已启用并重新登录。"
 			}
 			portal.render(c, message, "", nil)
 			return
@@ -207,10 +222,10 @@ func (a API) beginCustomerLogin(c *gin.Context, portal *customerPortal) {
 		return
 	}
 	portal.cookie(c, siteCustomerFlowCookie, browser, 300)
-	claims, _ := json.Marshal(map[string]any{"id_token": map[string]any{"acr": map[string]any{"essential": true, "values": []string{portal.RequiredACR}}}})
+	claims, _ := json.Marshal(map[string]any{"id_token": map[string]any{"acr": map[string]any{"essential": true, "values": []string{portal.loginACR}}}})
 	c.Redirect(http.StatusSeeOther, config.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(flow.Verifier),
-		oauth2.SetAuthURLParam("acr_values", portal.RequiredACR), oauth2.SetAuthURLParam("claims", string(claims)),
-		oauth2.SetAuthURLParam("max_age", strconv.Itoa(int(customerMFAAge/time.Second)))))
+		oauth2.SetAuthURLParam("acr_values", portal.loginACR), oauth2.SetAuthURLParam("claims", string(claims)),
+		oauth2.SetAuthURLParam("max_age", strconv.Itoa(int(customerAuthAge/time.Second)))))
 }
 
 func (a API) completeCustomerLogin(c *gin.Context, portal *customerPortal) {
@@ -260,14 +275,14 @@ func (a API) completeCustomerLogin(c *gin.Context, portal *customerPortal) {
 		AZP      string `json:"azp"`
 		AuthTime int64  `json:"auth_time"`
 	}
-	if proof.Claims(&claims) != nil || claims.ACR != portal.RequiredACR || claims.AZP != "" && claims.AZP != portal.ClientID || len(proof.Audience) > 1 && claims.AZP == "" {
-		fail("OIDC client or MFA claim")
+	if proof.Claims(&claims) != nil || claims.ACR != portal.loginACR || claims.AZP != "" && claims.AZP != portal.ClientID || len(proof.Audience) > 1 && claims.AZP == "" {
+		fail("OIDC client or ACR claim")
 		return
 	}
 	authTime := time.Unix(claims.AuthTime, 0)
-	until := authTime.Add(customerMFAAge)
+	until := authTime.Add(customerAuthAge)
 	if !now.Before(until) || authTime.After(now.Add(30*time.Second)) {
-		fail("MFA proof expired")
+		fail("Authentication proof expired")
 		return
 	}
 	person, err := loadCustomerPerson(db, proof.Issuer, proof.Subject)

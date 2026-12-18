@@ -109,12 +109,11 @@ func (Plugin) Register(engine *gin.Engine) {
 			return
 		}
 	} else {
-		redirect, err := url.Parse(global.GVA_CONFIG.Identity.RedirectURL)
-		if err != nil || redirect.Scheme != "https" || redirect.Host == "" {
+		cfg.Origin = sitecontrol.WechatOrigin()
+		if cfg.Origin == "" {
 			zap.L().Error("微信接入需要中控 HTTPS 地址")
 			return
 		}
-		cfg.Origin = "https://" + redirect.Host
 	}
 	client := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	routePath := global.GVA_CONFIG.System.RouterPrefix + "/site-wechat"

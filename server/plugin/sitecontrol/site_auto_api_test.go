@@ -19,10 +19,11 @@ import (
 )
 
 type testRegistration struct {
-	Attributes   map[string]string `json:"attributes"`
-	ClientID     string            `json:"clientId"`
-	RedirectURIs []string          `json:"redirectUris"`
-	Secret       string            `json:"secret"`
+	FlowOverrides map[string]string `json:"authenticationFlowBindingOverrides"`
+	Attributes    map[string]string `json:"attributes"`
+	ClientID      string            `json:"clientId"`
+	RedirectURIs  []string          `json:"redirectUris"`
+	Secret        string            `json:"secret"`
 }
 
 type autoFixture struct {
@@ -40,6 +41,9 @@ func automaticAPI(t *testing.T) *autoFixture {
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
+		case "/realms/test/.well-known/openid-configuration":
+			issuer := "http://" + r.Host + "/realms/test"
+			_ = json.NewEncoder(w).Encode(map[string]string{"issuer": issuer, "authorization_endpoint": issuer + "/auth", "token_endpoint": issuer + "/protocol/openid-connect/token"})
 		case "/realms/test/protocol/openid-connect/token":
 			_, _ = w.Write([]byte(`{"access_token":"test","expires_in":300}`))
 		case "/realms/test/clients-registrations/default":

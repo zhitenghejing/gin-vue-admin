@@ -62,6 +62,7 @@ type SiteClientOptions struct {
 	LoginTheme        string
 	ACR               string
 	BrowserFlow       string
+	PasswordOnly      bool
 }
 
 func (r *identityRuntime) RegisterSiteClient(ctx context.Context, clientID, name string, redirects []string, encrypted string, options SiteClientOptions) error {
@@ -95,7 +96,12 @@ func (d *keycloakDirectory) registerSiteClient(ctx context.Context, id, name str
 		attributes["login_theme"] = options.LoginTheme
 	}
 	if acr := options.ACR; acr != "" {
-		levels, _ := json.Marshal(map[string]int{acr: 2})
+		level := 2
+		if options.PasswordOnly {
+			level = 1
+			attributes["minimum.acr.value"] = acr
+		}
+		levels, _ := json.Marshal(map[string]int{acr: level})
 		attributes["acr.loa.map"] = string(levels)
 		attributes["default.acr.values"] = acr
 	}

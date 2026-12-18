@@ -32,9 +32,13 @@
 5. 在「工程师派工」选客户并一次选择多名已准入的公司人员。派工可在建站前或建站后进行。站点就绪后另开通有有效期的 Web 授权。本人选项会禁用，须由其他管理员开通或续期。从客户派工名单移除人员时会结束该关系并撤销其在该客户的各渠道授权。
 6. 站点和远程网关都确认支持本地分配模式后，新开 Web 授权默认由夜莺管理数据范围。旧授权续期时保留原模式，管理员可以显式选择改为夜莺本地分配。切换产生新的授权版本，工程师重新进入；旧授权记录可在历史中查看。变更中控登记的业务组只影响仍依赖中控范围的授权。
 7. 核对夜莺同步并确认所需权限。工程师从「我的客户」进入站点。网关和夜莺的回调分别为 `/access/callback`、`/site/v17/callback`，均注册在同一站点 HTTPS 入口，分别使用独立 Client。网关和夜莺分别认证同一 Keycloak 人员。
-8. 在「站点访问授权」可选指定人员或客户全员。批量只新增当前符合条件、从未有过该站点和渠道授权的员工。已有记录全部跳过，过期用「续期」，撤销后须从原记录明确选择「重新授权」。撤销保留历史。客户通过「客户站点」里的「客户访问入口」完成 Keycloak 多因素登录，再经 VPN Web 网关打开获授权的夜莺。夜莺继续按当地角色和业务组权限复核。
+8. 在「站点访问授权」可选指定人员或客户全员。批量只新增当前符合条件、从未有过该站点和渠道授权的员工。已有记录全部跳过，过期用「续期」，撤销后须从原记录明确选择「重新授权」。撤销保留历史。客户通过「客户站点」里的「客户访问入口」完成 Keycloak 登录，再经 VPN Web 网关打开获授权的夜莺。夜莺继续按当地角色和业务组权限复核。
 
-客户访问入口读取 `GVA_SITE_CUSTOMER_OIDC_CONFIG` 指向的私有 JSON，包含 `clientId`、`clientSecret`、`requiredACR`。在同一 Realm 为这个独立 Client 注册 `/api/site-control/customer/callback`，绑定核验等级 2 的浏览器流程，并将 `acr` 和 `basic` 纳入默认客户端范围。设置 `browserFlowId` 可使新建的站点网关复用同一 MFA 流程。站点注册使用 Keycloak 服务账号的 `create-client` 权限。用于预览时，可在已有身份配置上执行 `scripts/preview_identity.py --site-control-oidc --customer-mfa-flow <流程名称>`。
+客户访问入口读取 `GVA_SITE_CUSTOMER_OIDC_CONFIG` 指向的私有 JSON，包含 `clientId`、`clientSecret`、`requiredACR`。在同一 Realm 为这个独立 Client 注册 `/api/site-control/customer/callback`，将 `acr` 和 `basic` 纳入默认客户端范围。保留 `requiredACR` 和 `browserFlowId` 作为夜莺远程网关的认证配置。默认情况下客户入口和自动注册的微信客户端沿用该认证策略。站点注册使用 Keycloak 服务账号的 `create-client` 权限。用于预览时，可在已有身份配置上执行 `scripts/preview_identity.py --site-control-oidc --customer-mfa-flow <流程名称>`。
+
+在中控已使用账号密码登录的环境，可在上述私有 JSON 中添加 `consolePasswordFlowId`，值为中控账号密码浏览器流程的 Keycloak UUID。客户门户和自动注册的微信登录会请求并校验中控的 `identity.console-mfa-acr`（例如 `company-password`），保留原来的客户端、回调和微信绑定。网关继续使用原认证等级。使用独立 `GVA_SITE_WECHAT_CONFIG` 的部署仍遵循该文件的登录设置。
+
+切换已有环境时，需同步将客户门户和微信绑定两个客户端的浏览器流程、ACR 映射（密码等级 1）、默认和最低 ACR 设置为中控相应值，将登录主题设为 `gva-console`，再重启中控。保留各自的回调地址和密钥。回滚时同时恢复两个客户端与私有配置。
 
 ## 签发站点客户端证书
 
@@ -89,6 +93,13 @@
 
 纯 VPN 码只用于本站 VPN 配对。更换站点连接主机时，旧 VPN 证书按公司接入主机的 CRL 流程吊销。按现有站点授权管理操作工程师的 Web 权限。
 
+## 独立入口域名
+
+客户门户和微信渠道默认使用中控的 HTTPS 域名。新环境可以在启动中控前配置下列变量。地址仅含 HTTPS 协议、主机名和可选端口，不能带路径、查询参数或末尾斜杠。
+
+- `GVA_SITE_CUSTOMER_ORIGIN` 指定客户门户地址。反向代理转发 `/api/site-control/customer` 及其子路径，Keycloak 客户端回调使用该地址加 `/api/site-control/customer/callback`。
+- `GVA_SITE_WECHAT_ORIGIN` 指定后台管理的微信渠道地址。转发 `/api/site-wechat/` 和 `/api/site-official/`。自动注册的微信登录客户端使用该地址加 `/api/site-wechat/bind/callback`。已有渠道保存了创建时的地址，迁移时需要单独核对。独立 JSON 配置的小程序仍使用文件中的地址。
+
 ## 开通微信端
 
 公司中控管理员可直接在「托管中控 → 微信渠道」配置小程序和公众号。即使没有微信配置文件，菜单也可用。首次启用渠道时，未预配微信绑定客户端的环境会为绑定回调登记独立的 Keycloak 客户端。自动接入的站点沿用已配对网关。渠道启用后再到「客户与站点 → 客户 → 微信配置」为站点开通。
@@ -126,7 +137,7 @@
 
 ### 小程序统一登录
 
-GVA 启动时读取 `GVA_SITE_WECHAT_CONFIG` 指向的私有 JSON，并在 Web 入口加载 `/api/site-wechat`。配置真实 AppID、AppSecret，并设置 `enableSSO: true`。Keycloak Realm 关闭自注册，由管理员手动创建并启用账号。小程序管理后台为 GVA HTTPS origin 配置 request 合法域名，并为 GVA 和 Keycloak 的 HTTPS 域名配置网页业务域名。小程序内嵌的登录页由 Keycloak 验证密码。
+在中控「微信渠道」配置真实 AppID、AppSecret 并启用小程序。沿用 `GVA_SITE_WECHAT_CONFIG` 私有 JSON 的环境需设置 `enableSSO: true`。Keycloak Realm 关闭自注册，由管理员创建并启用账号。小程序管理后台的 request 合法域名应与小程序实际请求的 HTTPS 地址一致。网页业务域名需要覆盖微信绑定页和 Keycloak 登录页。小程序内嵌的登录页由 Keycloak 验证密码。
 
 | 路由 | 契约 |
 | --- | --- |

@@ -154,7 +154,7 @@ func (a API) overview(c *gin.Context) {
 		data.OnboardingGuide = onboardingGuideURL()
 	}
 	if a.portal != nil {
-		data.CustomerPortal = a.portal.path
+		data.CustomerPortal = a.portal.origin + a.portal.path
 	}
 	for _, collection := range []any{&data.Tenants, &data.Sites, &data.Assignments, &data.Grants, &data.Invites} {
 		if err := db.Find(collection).Error; err != nil {
