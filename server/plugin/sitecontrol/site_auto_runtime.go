@@ -29,7 +29,27 @@ var configuredGateways atomic.Pointer[gatewayManager]
 // trusted or usable as the connector's initial entry point.
 func enrollmentOrigin(callback string) string {
 	u, err := canonicalHTTPS(callback)
-	if err != nil || !strings.HasSuffix(u.Path, "/admin/auth/callback") || !vpnHostValid(u.Hostname()) || strings.HasSuffix(u.Host, ":") {
+	if err != nil || !strings.HasSuffix(u.Path, "/admin/auth/callback") {
+		return ""
+	}
+	return publicOrigin(u)
+}
+
+// Never use the incoming Host header to construct an OAuth callback.
+func configuredOrigin(key, fallback string) string {
+	value := strings.TrimSpace(os.Getenv(key))
+	if value == "" {
+		return fallback
+	}
+	u, err := canonicalHTTPS(value)
+	if err != nil || u.Path != "" || value != "https://"+u.Host {
+		return ""
+	}
+	return publicOrigin(u)
+}
+
+func publicOrigin(u *url.URL) string {
+	if !vpnHostValid(u.Hostname()) || strings.HasSuffix(u.Host, ":") {
 		return ""
 	}
 	if p := u.Port(); p != "" {

@@ -3,6 +3,9 @@ package sitecontrol
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -110,4 +113,63 @@ func TestWechatClientHasItsOwnCallbackAndSurvivesReload(t *testing.T) {
 		require.Equal(t, []string{"https://console.test:2443/api/site-wechat/bind/callback"}, created.(testRegistration).RedirectURIs)
 		require.Equal(t, created.(testRegistration).Secret, login.ClientSecret)
 	}
+}
+
+func TestConsolePasswordForPortalAndWechat(t *testing.T) {
+	f := automaticAPI(t)
+	cfg := &global.GVA_CONFIG.Identity
+	cfg.RedirectURL = "https://console.test:2443/api/admin/auth/callback"
+	cfg.FrontendURL = "https://console.test:2443/"
+	cfg.LogoutRedirectURL = "https://console.test:2443/"
+	cfg.ConsoleMFAACR = "company-password"
+	file := filepath.Join(t.TempDir(), "portal.json")
+	t.Setenv("GVA_SITE_CUSTOMER_OIDC_CONFIG", file)
+	const gateway = `{"clientId":"portal","clientSecret":"test","requiredACR":"mfa","browserFlowId":"gateway-flow"`
+	write := func(extra string) *customerPortal {
+		require.NoError(t, os.WriteFile(file, []byte(gateway+extra+"}"), 0600))
+		p, err := loadCustomerPortal(file, "/site-control/customer")
+		require.NoError(t, err)
+		return p
+	}
+	loginACR := func(p *customerPortal) string {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest("GET", "https://console.test:2443/api/site-control/customer/login", nil)
+		f.api.beginCustomerLogin(c, p)
+		require.Equal(t, 303, rec.Code)
+		address, err := url.Parse(rec.Header().Get("Location"))
+		require.NoError(t, err)
+		acr := address.Query().Get("acr_values")
+		require.Contains(t, address.Query().Get("claims"), `"values":["`+acr+`"]`)
+		return acr
+	}
+	require.Equal(t, "mfa", loginACR(write("")))
+	portal := write(`,"consolePasswordFlowId":"console-flow"`)
+	f.api.portal = portal
+	require.Equal(t, "company-password", loginACR(portal))
+	require.Equal(t, "mfa", f.api.siteACR())
+	login, err := f.api.service.WechatLogin(t.Context(), true)
+	require.NoError(t, err)
+	require.Equal(t, "company-password", login.RequiredACR)
+	// Migrating the login policy must reuse the sealed credential and the registered callback.
+	id := "gva-wechat-" + credentialDigest("https://console.test:2443/api/site-wechat/bind/callback|mfa|gateway-flow")[:24]
+	require.Equal(t, id, login.ClientID)
+	registered, ok := f.clients.Load(id)
+	require.True(t, ok)
+	client := registered.(testRegistration)
+	require.Equal(t, "console-flow", client.FlowOverrides["browser"])
+	require.Equal(t, "gva-console", client.Attributes["login_theme"])
+	require.JSONEq(t, `{"company-password":1}`, client.Attributes["acr.loa.map"])
+	require.Equal(t, "company-password", client.Attributes["minimum.acr.value"])
+	require.Equal(t, "company-password", client.Attributes["default.acr.values"])
+	t.Setenv("GVA_SITE_WECHAT_ORIGIN", "https://wx.example")
+	separate, err := f.api.service.WechatLogin(t.Context(), true)
+	require.NoError(t, err)
+	require.NotEqual(t, id, separate.ClientID)
+	registered, ok = f.clients.Load(separate.ClientID)
+	require.True(t, ok)
+	require.Equal(t, []string{"https://wx.example/api/site-wechat/bind/callback"}, registered.(testRegistration).RedirectURIs)
+	cfg.ConsoleMFAACR = "mfa"
+	_, err = loadCustomerPortal(file, "/site-control/customer")
+	require.ErrorIs(t, err, ErrInvalid)
 }

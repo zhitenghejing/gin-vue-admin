@@ -23,6 +23,11 @@ type WechatIdentity struct {
 	RequiredACR  string
 }
 
+// WechatOrigin is shared by the mini program, official accounts and OIDC registration.
+func WechatOrigin() string {
+	return configuredOrigin("GVA_SITE_WECHAT_ORIGIN", enrollmentOrigin(global.GVA_CONFIG.Identity.RedirectURL))
+}
+
 // Only an administrator enabling a channel may register the dedicated client.
 // Save its sealed credential before contacting Keycloak so retries reuse it.
 func (s Service) WechatLogin(ctx context.Context, provision bool) (WechatIdentity, error) {
@@ -31,21 +36,28 @@ func (s Service) WechatLogin(ctx context.Context, provision bool) (WechatIdentit
 	if err != nil {
 		return login, err
 	}
-	origin := enrollmentOrigin(global.GVA_CONFIG.Identity.RedirectURL)
+	origin := WechatOrigin()
 	if origin == "" {
 		return login, ErrUnavailable
 	}
 	callback := origin + "/api/site-wechat/bind/callback"
-	options := system.SiteClientOptions{ACR: "mfa"}
+	gatewayACR, gatewayFlow := "mfa", ""
 	portal, err := loadCustomerPortal(os.Getenv("GVA_SITE_CUSTOMER_OIDC_CONFIG"), "/site-control/customer")
 	if err != nil {
 		return login, err
 	}
 	if portal != nil {
-		options.ACR, options.BrowserFlow = portal.RequiredACR, portal.BrowserFlow
+		gatewayACR, gatewayFlow = portal.GatewayACR, portal.GatewayFlow
+	}
+	// Preserve the original registration key when an existing installation
+	// switches the same Keycloak client to the console login flow.
+	login.ClientID = "gva-wechat-" + credentialDigest(callback + "|" + gatewayACR + "|" + gatewayFlow)[:24]
+	options := system.SiteClientOptions{ACR: gatewayACR, BrowserFlow: gatewayFlow, LoginTheme: "gva-console"}
+	if portal != nil && portal.ConsolePasswordFlowID != "" {
+		options.ACR, options.BrowserFlow = portal.loginACR, portal.ConsolePasswordFlowID
+		options.PasswordOnly = true
 	}
 	login.RequiredACR = options.ACR
-	login.ClientID = "gva-wechat-" + credentialDigest(callback + "|" + options.ACR + "|" + options.BrowserFlow)[:24]
 	db := s.DB.WithContext(ctx)
 	var row wechatLoginClient
 	if err = db.Where("id = ?", login.ClientID).Limit(1).Find(&row).Error; err != nil {

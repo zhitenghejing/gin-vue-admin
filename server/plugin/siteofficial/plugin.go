@@ -3,7 +3,6 @@ package siteofficial
 import (
 	"errors"
 	"net/http"
-	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -78,12 +77,12 @@ func (Plugin) Register(engine *gin.Engine) {
 		db: db, apps: apps, channels: channels, provider: newProvider(),
 		control: sitecontrol.Service{DB: db}, registry: sitewechat.Registry{DB: db},
 	}}
-	redirect, err := url.Parse(global.GVA_CONFIG.Identity.RedirectURL)
-	if err != nil || redirect.Scheme != "https" || redirect.Host == "" {
+	origin := sitecontrol.WechatOrigin()
+	if origin == "" {
 		zap.L().Error("公众号需要中控 HTTPS 地址")
 		return
 	}
-	settings := sitecontrol.ChannelSettings{Service: a.control, Channel: sitecontrol.Notify, CheckChange: checkSiteTemplates, Origin: "https://" + redirect.Host, AutoOIDC: strings.TrimSpace(os.Getenv("GVA_SITE_WECHAT_CONFIG")) == ""}
+	settings := sitecontrol.ChannelSettings{Service: a.control, Channel: sitecontrol.Notify, CheckChange: checkSiteTemplates, Origin: origin, AutoOIDC: strings.TrimSpace(os.Getenv("GVA_SITE_WECHAT_CONFIG")) == ""}
 	for _, app := range apps {
 		settings.Defaults = append(settings.Defaults, sitecontrol.ChannelApp{AppID: app.AppID, Label: app.Label, Enabled: true, Secret: app.secret, Origin: app.Origin, MiniAppID: app.MiniAppID, Templates: app.Templates})
 	}

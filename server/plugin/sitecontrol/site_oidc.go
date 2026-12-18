@@ -31,7 +31,7 @@ func (row siteOIDC) gatewayID() string { return "gva-site-gateway-" + row.SiteID
 
 func (a API) siteACR() string {
 	if a.portal != nil {
-		return a.portal.RequiredACR
+		return a.portal.GatewayACR
 	}
 	return "mfa"
 }
@@ -89,7 +89,7 @@ func (a API) ensureSiteOIDC(ctx context.Context, siteID string, actor uint) erro
 	}
 	browserFlow := ""
 	if a.portal != nil {
-		browserFlow = a.portal.BrowserFlow
+		browserFlow = a.portal.GatewayFlow
 	}
 	if err = runtime.RegisterSiteClient(ctx, row.gatewayID(), site.Name+" · 远程网关", []string{row.Origin + "/access/callback"}, row.GatewaySecret, system.SiteClientOptions{RegistrationSaved: s.registration(site, row.gatewayID(), row.GatewaySecret), ACR: a.siteACR(), BrowserFlow: browserFlow}); err != nil {
 		return err
@@ -170,7 +170,7 @@ func zipSiteOIDC(site Site, row siteOIDC, issuer, night, gateway, acr string) ([
 		ClientSecret string `json:"clientSecret"`
 		RequiredACR  string `json:"requiredACR"`
 		MaxMFAAge    int    `json:"maxMFAAgeSeconds"`
-	}{site.ID, site.RemoteOrigin, issuer, row.gatewayID(), gateway, acr, int(customerMFAAge.Seconds())}, "", "  ")
+	}{site.ID, site.RemoteOrigin, issuer, row.gatewayID(), gateway, acr, int(customerAuthAge.Seconds())}, "", "  ")
 	if err != nil {
 		return nil, err
 	}
