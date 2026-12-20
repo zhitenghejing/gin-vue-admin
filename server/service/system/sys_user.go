@@ -227,6 +227,23 @@ func (userService *UserService) SetUserAuthorities(adminAuthorityID, id uint, au
 			global.GVA_LOG.Debug(TxErr.Error())
 			return errors.New("查询用户数据失败")
 		}
+		scope, err := userService.DelegatedUserRoles(tx, adminAuthorityID)
+		if err != nil {
+			return err
+		}
+		if scope != nil {
+			if err := tx.Model(&user).Association("Authorities").Find(&user.Authorities); err != nil {
+				return err
+			}
+			if !UserRolesInScope(scope, user) {
+				return errors.New("无权管理该用户的中控角色")
+			}
+			for _, role := range authorityIds {
+				if _, ok := scope[role]; !ok {
+					return errors.New("无权分配该中控角色")
+				}
+			}
+		}
 		TxErr = tx.Delete(&[]system.SysUserAuthority{}, "sys_user_id = ?", id).Error
 		if TxErr != nil {
 			return TxErr
@@ -408,4 +425,51 @@ func (userService *UserService) CheckManagedUserRoles(actorRole uint, user syste
 		}
 	}
 	return nil
+}
+
+// DelegatedUserRoles limits company accounts to subordinate roles even when
+// strict mode is disabled for the rest of the console. A nil map means that
+// the standard authority policy applies. An empty map grants no role.
+func (userService *UserService) DelegatedUserRoles(db *gorm.DB, actorRole uint) (map[uint]string, error) {
+	cfg := global.GVA_CONFIG.Identity
+	if !cfg.Enabled || !cfg.RequireCompanyAdmission || actorRole == system.SuperAdminAuthorityID {
+		return nil, nil
+	}
+	var roles []system.SysAuthority
+	if err := db.Select("authority_id", "authority_name", "parent_id").Where("deleted_at IS NULL").Find(&roles).Error; err != nil {
+		return nil, err
+	}
+	children := make(map[uint][]system.SysAuthority)
+	found := false
+	for _, role := range roles {
+		if role.AuthorityId == actorRole {
+			found = true
+		} else if role.ParentId != nil && role.AuthorityId != system.SuperAdminAuthorityID {
+			children[*role.ParentId] = append(children[*role.ParentId], role)
+		}
+	}
+	if actorRole == 0 || !found {
+		return nil, errors.New("当前角色不可用")
+	}
+	allowed := make(map[uint]string)
+	queue := children[actorRole]
+	for len(queue) > 0 {
+		role := queue[0]
+		queue = queue[1:]
+		allowed[role.AuthorityId] = role.AuthorityName
+		queue = append(queue, children[role.AuthorityId]...)
+	}
+	return allowed, nil
+}
+
+func UserRolesInScope(scope map[uint]string, user system.SysUser) bool {
+	if _, ok := scope[user.AuthorityId]; !ok {
+		return false
+	}
+	for _, role := range user.Authorities {
+		if _, ok := scope[role.AuthorityId]; !ok {
+			return false
+		}
+	}
+	return true
 }

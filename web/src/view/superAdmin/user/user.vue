@@ -24,6 +24,12 @@
       </el-form>
     </div>
     <div class="gva-table-box">
+      <el-alert
+        v-if="noAssignableRoles"
+        title="当前没有可分配的下级角色。如需开户或分配角色，请联系管理员。"
+        type="info"
+        :closable="false"
+      />
       <div class="gva-btn-list">
         <el-button v-if="canCreateUser" type="primary" icon="plus" @click="addUser"
           >新增用户</el-button
@@ -80,9 +86,12 @@
         />
         <el-table-column align="left" label="用户角色" min-width="200">
           <template #default="scope">
+            <span v-if="!canUserAction(scope.row, 'assignRoles')">
+              {{ scope.row.authorities?.map(role => role.authorityName).join('、') || '—' }}
+            </span>
             <el-cascader
+              v-else
               v-model="scope.row.authorityIds"
-              :disabled="!canUserAction(scope.row, 'assignRoles')"
               :options="authOptions"
               :show-all-levels="false"
               collapse-tags
@@ -336,6 +345,7 @@
   const appStore = useAppStore()
   const userStore = useUserStore()
   const canCreateUser = ref(false)
+  const noAssignableRoles = ref(false)
   const userActions = ref({})
   const canUserAction = (row, action) => userActions.value[row.ID]?.[action] === true
   const consoleAdmissionRequired = ref(false)
@@ -457,6 +467,7 @@
   const getTableData = async () => {
     const request = ++latestListRequest
     canCreateUser.value = false
+    noAssignableRoles.value = false
     userActions.value = {}
     const table = await getUserList({
       page: page.value,
@@ -476,6 +487,15 @@
       total.value = table.data.total
       page.value = table.data.page
       pageSize.value = table.data.pageSize
+      if (table.data.delegatedRoles != null) {
+        noAssignableRoles.value = Object.keys(table.data.delegatedRoles).length === 0
+        authOptions.value = Object.entries(table.data.delegatedRoles).map(([id, authorityName]) => ({
+          authorityId: Number(id), authorityName
+        }))
+      } else if (!authOptions.value.length) {
+        const res = await getAuthorityList()
+        if (request === latestListRequest && res.code === 0) setOptions(res.data)
+      }
     }
   }
 
@@ -492,13 +512,7 @@
     setAuthorityOptions(authData, authOptions.value)
   }
 
-  const initPage = async () => {
-    getTableData()
-    const res = await getAuthorityList()
-    setOptions(res.data)
-  }
-
-  initPage()
+  void getTableData()
 
   // 重置密码对话框相关
   const resetPwdDialog = ref(false)
@@ -738,13 +752,15 @@
   watch(() => userStore.userInfo.authorityId, () => {
     latestListRequest++
     canCreateUser.value = false
+    noAssignableRoles.value = false
     userActions.value = {}
     canManageWechatBindings.value = false
     canManageConsoleAdmission.value = false
     tableData.value = []
     addUserDialog.value = false
     resetPwdDialog.value = false
-    void initPage()
+    authOptions.value = []
+    void getTableData()
   })
 
   const switchEnable = async (row) => {

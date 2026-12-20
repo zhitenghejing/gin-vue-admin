@@ -59,7 +59,7 @@ func TestUserActionPermissionsAndServerRefusal(t *testing.T) {
 		return c, w
 	}
 	c, _ := ctx("")
-	actions := userActionPermissions(c, []model.SysUser{target})[target.ID]
+	actions := userActionPermissions(c, []model.SysUser{target}, nil)[target.ID]
 	require.True(t, actions["assignRoles"])
 	require.False(t, actions["edit"])
 	require.False(t, actions["delete"])
@@ -83,6 +83,41 @@ func TestUserActionPermissionsAndServerRefusal(t *testing.T) {
 		})
 	}
 
+	// Company delegation is bounded even under the default non-strict configuration.
+	global.GVA_CONFIG.Identity.Enabled = true
+	global.GVA_CONFIG.Identity.RequireCompanyAdmission = true
+	global.GVA_CONFIG.System.UseStrictAuth = false
+	scope, err := userService.DelegatedUserRoles(db, 10)
+	require.NoError(t, err)
+	require.Equal(t, map[uint]string{20: ""}, scope)
+	require.NoError(t, db.AutoMigrate(&model.IdentityAccount{}, &model.ConsoleAdmission{}))
+	listCtx, listWriter := ctx(`{"page":1,"pageSize":10}`)
+	new(BaseApi).GetUserList(listCtx)
+	var page struct {
+		Code int
+		Data struct {
+			DelegatedRoles map[uint]string
+			UserActions    map[uint]map[string]bool
+			CanCreateUser  bool
+		}
+	}
+	require.NoError(t, json.Unmarshal(listWriter.Body.Bytes(), &page))
+	require.Zero(t, page.Code)
+	require.Equal(t, scope, page.Data.DelegatedRoles)
+	require.True(t, page.Data.CanCreateUser)
+	require.True(t, page.Data.UserActions[target.ID]["assignRoles"])
+	require.False(t, page.Data.UserActions[target.ID]["delete"])
+	require.False(t, page.Data.UserActions[target.ID]["bindIdentity"])
+	require.False(t, page.Data.UserActions[target.ID]["edit"])
+	require.NoError(t, checkConsoleRoles(c, 20, []uint{20}))
+	for _, id := range []uint{10, 90, 91, model.SuperAdminAuthorityID} {
+		require.Error(t, checkConsoleRoles(c, 20, []uint{20, id}))
+		require.Error(t, userService.SetUserAuthorities(10, target.ID, []uint{id}))
+	}
+	require.NoError(t, userService.SetUserAuthorities(10, target.ID, []uint{20}))
+	require.False(t, userTargetAllowed(c, model.SysUser{AuthorityId: 20, Authorities: []model.SysAuthority{{AuthorityId: 91}}}))
+	global.GVA_CONFIG.Identity.Enabled = false
+	global.GVA_CONFIG.System.UseStrictAuth = true
 	// Authorized engineer registration and scoped role assignment remain available.
 	c, w := ctx(`{"username":"newengineer","password":"secret123","nickName":"new","authorityId":20,"authorityIds":[20],"enable":1}`)
 	new(BaseApi).Register(c)
@@ -121,7 +156,7 @@ func TestUserActionPermissionsAndServerRefusal(t *testing.T) {
 	e.ClearPolicy()
 	require.NoError(t, e.InvalidateCache())
 	require.False(t, allowedUserAction(c, "create"))
-	require.False(t, userActionPermissions(c, []model.SysUser{target})[target.ID]["assignRoles"])
+	require.False(t, userActionPermissions(c, []model.SysUser{target}, nil)[target.ID]["assignRoles"])
 	// Requested registration roles are constrained even without console admission.
 	c, w = ctx(`{"username":"newengineer","password":"secret123","nickName":"new","authorityId":91,"authorityIds":[91],"enable":1}`)
 	e.ClearPolicy()

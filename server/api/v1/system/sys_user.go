@@ -293,7 +293,16 @@ func (b *BaseApi) GetUserList(c *gin.Context) {
 		PageSize: pageInfo.PageSize,
 	}
 	identity := global.GVA_CONFIG.Identity
-	result := systemRes.ConsoleUserPage{PageResult: page, CanManageWechatBindings: sitecontrol.CanManageUserWechat(c), CanCreateUser: allowedUserAction(c, "create"), UserActions: userActionPermissions(c, list)}
+	scope, err := userService.DelegatedUserRoles(global.GVA_DB.WithContext(c.Request.Context()), utils.GetUserAuthorityId(c))
+	if err != nil {
+		response.FailWithMessage("读取角色范围失败", c)
+		return
+	}
+	result := systemRes.ConsoleUserPage{
+		PageResult: page, CanManageWechatBindings: sitecontrol.CanManageUserWechat(c),
+		CanCreateUser: allowedUserAction(c, "create") && (scope == nil || len(scope) > 0),
+		UserActions:   userActionPermissions(c, list, scope), DelegatedRoles: scope,
+	}
 	if identity.Enabled {
 		rows, err := companyUserRows(c.Request.Context(), list)
 		if err != nil {

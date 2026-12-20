@@ -7,6 +7,7 @@ import (
 	"github.com/flipped-aurora/gin-vue-admin/server/global"
 	"github.com/flipped-aurora/gin-vue-admin/server/model/common/response"
 	model "github.com/flipped-aurora/gin-vue-admin/server/model/system"
+	sysService "github.com/flipped-aurora/gin-vue-admin/server/service/system"
 	"github.com/flipped-aurora/gin-vue-admin/server/utils"
 	"github.com/gin-gonic/gin"
 )
@@ -35,7 +36,19 @@ func allowedUserAction(c *gin.Context, action string) bool {
 }
 
 func userTargetAllowed(c *gin.Context, user model.SysUser) bool {
-	return userService.CheckManagedUserRoles(utils.GetUserAuthorityId(c), user) == nil
+	actorRole := utils.GetUserAuthorityId(c)
+	scope, err := userService.DelegatedUserRoles(global.GVA_DB.WithContext(c.Request.Context()), actorRole)
+	if err != nil {
+		return false
+	}
+	return targetInScope(actorRole, scope, user)
+}
+
+func targetInScope(actorRole uint, scope map[uint]string, user model.SysUser) bool {
+	if scope != nil {
+		return sysService.UserRolesInScope(scope, user)
+	}
+	return userService.CheckManagedUserRoles(actorRole, user) == nil
 }
 
 func requireUserAction(c *gin.Context, action string, target uint) bool {
@@ -53,13 +66,17 @@ func requireUserAction(c *gin.Context, action string, target uint) bool {
 	return allowed
 }
 
-func userActionPermissions(c *gin.Context, users []model.SysUser) map[uint]map[string]bool {
+func userActionPermissions(c *gin.Context, users []model.SysUser, scope map[uint]string) map[uint]map[string]bool {
+	base := map[string]bool{}
+	for action := range userActions {
+		base[action] = allowedUserAction(c, action)
+	}
 	permissions := make(map[uint]map[string]bool, len(users))
 	for _, user := range users {
 		actions := map[string]bool{}
-		inScope := userTargetAllowed(c, user)
+		inScope := targetInScope(utils.GetUserAuthorityId(c), scope, user)
 		for action := range userActions {
-			actions[action] = inScope && allowedUserAction(c, action)
+			actions[action] = inScope && base[action]
 		}
 		actions["delete"] = actions["delete"] && user.ID != utils.GetUserID(c)
 		actions["bindIdentity"] = actions["bindIdentity"] && global.GVA_CONFIG.Identity.Enabled

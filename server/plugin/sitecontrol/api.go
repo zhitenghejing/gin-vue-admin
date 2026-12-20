@@ -111,7 +111,7 @@ func (a API) actor(c *gin.Context, admin bool) (Actor, error) {
 	if !admin {
 		return actor, nil
 	}
-	if actor.authorityID != claims.AuthorityId || !a.admins.allows(actor.ID, actor.authorityID) {
+	if !a.admins.allows(actor.ID, actor.authorityID) {
 		return Actor{}, ErrDenied
 	}
 	return actor, nil
