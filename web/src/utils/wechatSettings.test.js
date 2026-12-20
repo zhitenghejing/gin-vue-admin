@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { channelDraft, channelPayload } from '../plugin/site-control/view/wechat-settings.js'
+import { channelDraft, channelPayload, channelSettingsState } from '../plugin/site-control/view/wechat-settings.js'
 
 test('editing an app never copies a secret; changing the AppID needs a fresh secret', () => {
   const app = { appId: 'wx1234567890abcdef', hasSecret: true, enabled: true, secret: 'must not copy' }
@@ -23,4 +23,15 @@ test('official account editor isolates templates and rejects duplicates', () => 
   assert.equal(channelPayload(draft, 1, true).templates[0].summaryField, 'thing3')
   draft.templates.push({ ...draft.templates[0] })
   assert.throws(() => channelPayload(draft, 1, true), /重复/)
+})
+
+test('unavailable settings routes differ from disabled channels and transient failures', () => {
+  const disabled = { enabled: false, apps: [] }
+  assert.deepEqual(channelSettingsState({ status: 'fulfilled', value: { code: 0, data: disabled } }),
+    { data: disabled, unavailable: false })
+  for (const status of [401, 403, 404, 503]) {
+    assert.deepEqual(channelSettingsState({ status: 'rejected', reason: { response: { status } } }),
+      { data: null, unavailable: status === 404 })
+  }
+  assert.deepEqual(channelSettingsState({ status: 'fulfilled', value: { code: 7 } }), { data: null, unavailable: false })
 })

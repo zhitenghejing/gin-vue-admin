@@ -94,7 +94,7 @@ const displayData = computed(() => {
     icon: 'fa-question-circle',
     color: 'text-gray-400 dark:text-gray-300',
     message: props.errorData.message || '发生了一个未知错误。',
-    tips: '请检查控制台获取更多信息。'
+    tips: '请稍后重试。若仍失败，请将操作时间和错误信息告知管理员。'
   };
 });
 

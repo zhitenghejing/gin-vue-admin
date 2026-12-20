@@ -68,6 +68,6 @@ export const saveAlertHandling = (data) => post('alerts/handling', data)
 export const issueAlertToken = (siteId) => post('alerts/token', { siteId })
 
 export const getWechatSettings = (channel) =>
-  service({ url: base + '/' + channel + '/settings', method: 'get', donNotShowLoading: true })
+  service({ url: base + '/' + channel + '/settings', method: 'get', donNotShowLoading: true, quietNotFound: true })
 export const saveWechatSettings = (channel, data) =>
   service({ url: base + '/' + channel + '/settings', method: 'post', data, timeout: 30000 })

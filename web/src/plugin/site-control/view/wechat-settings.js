@@ -42,3 +42,10 @@ export function channelPayload(draft, version, official) {
   }
   return payload
 }
+
+export function channelSettingsState(result) {
+  return {
+    data: result.status === 'fulfilled' && result.value?.code === 0 ? result.value.data : null,
+    unavailable: result.status === 'rejected' && result.reason?.response?.status === 404
+  }
+}
