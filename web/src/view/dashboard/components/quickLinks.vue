@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
     <button
       v-for="item in shortcuts"
@@ -12,6 +12,7 @@
       </span>
       <span class="min-w-0">{{ item.title }}</span>
     </button>
+    <el-empty v-if="shortcuts.length === 0" description="暂无可用快捷功能" />
   </div>
 </template>
 
@@ -25,14 +26,18 @@
     Memo
   } from '@element-plus/icons-vue'
   import { useRouter } from 'vue-router'
+  import { computed } from 'vue'
+  import { useRouterStore } from '@/pinia/modules/router'
+  import { authorizedShortcuts } from '@/utils/authorized-shortcuts'
 
   const router = useRouter()
+  const routerStore = useRouterStore()
 
   const toPath = (item) => {
-    router.push({ name: item.path })
+    if (shortcuts.value.some((entry) => entry.path === item.path)) router.push({ name: item.path })
   }
 
-  const shortcuts = [
+  const candidates = [
     { icon: Menu, title: '菜单管理', path: 'menu' },
     { icon: Link, title: 'API管理', path: 'api' },
     { icon: Service, title: '角色管理', path: 'authority' },
@@ -40,6 +45,7 @@
     { icon: Files, title: '自动化包', path: 'autoPkg' },
     { icon: Memo, title: '自动代码', path: 'autoCode' }
   ]
+  const shortcuts = computed(() => authorizedShortcuts(candidates, routerStore.asyncRouters[0]?.children))
 </script>
 
 <style scoped>

@@ -47,3 +47,9 @@
 - 预览响应增加 `X-GVA-Preview-Build`，用于版本探测；业务响应结构和鉴权保持不变。普通启动不设置预览环境变量时行为不变。
 
 统一身份相关变更参见 [后台统一身份契约](identity.md)。
+
+## 中控用户动作与快捷入口（QA H19/H20）
+
+- `POST /user/getUserList` 保留分页字段，始终附带 `canCreateUser` 与 `userActions`（以用户 ID 为键，动作键为 `edit/delete/assignRoles/bindIdentity/resetPassword/create`，值为布尔值）。按钮依据当前角色的 Casbin API 权限及目标全部角色范围计算，默认无授权；角色范围沿用 `system.use-strict-auth` 配置。
+- 注册在未申请中控准入时也校验所选角色存在、主角色属于所选集合及可分配范围。开户权限独立于通用编辑；编辑携带 `authorityIds` 时还必须通过 `setUserAuthorities` 权限检查。角色组不能为空。
+- 仪表盘快捷功能使用当前异步导航树，过滤隐藏节点及其子节点；刷新授权时先清空旧树，忽略过期响应，无可用入口显示空态。撤权须经导航刷新生效，服务端每次请求仍执行授权。

@@ -217,6 +217,9 @@ func (userService *UserService) SetUserAuthority(id uint, authorityId uint) (err
 //@return: err error
 
 func (userService *UserService) SetUserAuthorities(adminAuthorityID, id uint, authorityIds []uint) (err error) {
+	if len(authorityIds) == 0 {
+		return errors.New("请选择用户角色")
+	}
 	return global.GVA_DB.Transaction(func(tx *gorm.DB) error {
 		var user system.SysUser
 		TxErr := tx.Where("id = ?", id).First(&user).Error
@@ -363,7 +366,7 @@ func (userService *UserService) GetUserInfo(uuid uuid.UUID) (user system.SysUser
 
 func (userService *UserService) FindUserById(id int) (user *system.SysUser, err error) {
 	var u system.SysUser
-	err = global.GVA_DB.Where("id = ?", id).First(&u).Error
+	err = global.GVA_DB.Preload("Authorities").Where("id = ?", id).First(&u).Error
 	return &u, err
 }
 
@@ -390,4 +393,19 @@ func (userService *UserService) FindUserByUuid(uuid string) (user *system.SysUse
 func (userService *UserService) ResetPassword(ID uint, password string) (err error) {
 	err = global.GVA_DB.Model(&system.SysUser{}).Where("id = ?", ID).Update("password", utils.BcryptHash(password)).Error
 	return err
+}
+
+// CheckManagedUserRoles applies the configured role scope to every role of a target.
+func (userService *UserService) CheckManagedUserRoles(actorRole uint, user system.SysUser) error {
+	if user.AuthorityId == 0 {
+		return errors.New("目标用户角色无效")
+	}
+	roles := append([]system.SysAuthority{}, user.Authorities...)
+	roles = append(roles, system.SysAuthority{AuthorityId: user.AuthorityId})
+	for _, role := range roles {
+		if err := AuthorityServiceApp.CheckAuthorityIDAuth(actorRole, role.AuthorityId); err != nil {
+			return err
+		}
+	}
+	return nil
 }
