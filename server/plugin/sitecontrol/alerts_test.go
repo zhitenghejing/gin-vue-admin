@@ -228,15 +228,70 @@ func TestDirectAlertKeyDoesNotDependOnVPN(t *testing.T) {
 	require.NoError(t, err)
 	r := httptest.NewRequest("POST", "/ingest", nil)
 	r.Header.Set("Authorization", "Bearer "+key)
-	sender, err := s.alertSource(r, nil)
+	api := API{service: s}
+	sender, err := api.alertSource(r)
 	require.NoError(t, err)
 	require.Equal(t, site.ID, sender.SiteID)
 	require.Equal(t, site.TenantID, sender.Tenant.ID)
 	r.Header.Add("Authorization", "Bearer "+key)
-	_, err = s.alertSource(r, nil)
+	_, err = api.alertSource(r)
 	require.ErrorIs(t, err, ErrDenied)
 	r.Header.Set("Authorization", "Bearer "+key)
 	require.NoError(t, s.deleteSite(t.Context(), nil, nil, 1, removalRequest{ID: site.ID, TenantID: site.TenantID}))
-	_, err = s.alertSource(r, nil)
+	_, err = api.alertSource(r)
 	require.Error(t, err)
+}
+
+func TestAlertSenderVPNRebind(t *testing.T) {
+	ctx := t.Context()
+	s := openService(t)
+	s.onCall = &callGateway{}
+	site := newSite(t, s, credentialDigest("agent"), credentialDigest("gateway"))
+	require.NoError(t, s.saveOnCall(ctx, 1, testPolicy(site.TenantID)))
+	cfg := &vpnConfig{managed: &vpnManagedCCD{}}
+	oldID := uuid.NewString()
+	require.NoError(t, s.DB.Create(&siteInstallation{SiteID: site.ID, VPNID: oldID, Address: "10.253.17.12"}).Error)
+	event := nightingaleAlert{IncidentID: uuid.NewString(), Severity: 1, RuleName: "原有报警", TriggerTime: time.Now().Unix() - 100}
+	tenant := Tenant{ID: site.TenantID}
+	legacy, err := event.message(oldID, tenant)
+	require.NoError(t, err)
+	require.NoError(t, s.saveAlert(ctx, legacy))
+	other := event
+	other.IncidentID = uuid.NewString()
+	unrelated, err := other.message(oldID, tenant)
+	require.NoError(t, err)
+	require.NoError(t, s.saveAlert(ctx, unrelated))
+	require.NoError(t, disconnectInstallation(s.DB, oldID, 1))
+	direct, err := s.issueAlertToken(ctx, cfg, 1, site.ID)
+	require.NoError(t, err)
+	vpn := vpnManagedSite{ID: uuid.NewString(), TunnelAddress: "10.253.17.13", TenantID: site.TenantID, Name: "Rebound"}
+	require.NoError(t, s.DB.Create(&vpn).Error)
+	require.NoError(t, reconnectInstallation(s.DB, vpn))
+	req := httptest.NewRequest("POST", "/ingest", nil)
+	req.Header.Set("Authorization", "Bearer "+direct)
+	api := API{service: s, vpn: cfg}
+	_, err = api.alertSource(req)
+	require.NoError(t, err)
+	key, err := s.issueAlertToken(ctx, cfg, 1, vpn.ID)
+	require.NoError(t, err)
+	t.Run("rotate", func(t *testing.T) {
+		_, err := api.alertSource(req)
+		require.Error(t, err)
+	})
+	req.Header.Set("Authorization", "Bearer "+key)
+	sender, err := api.alertSource(req)
+	require.NoError(t, err)
+	require.Equal(t, site.ID, sender.SiteID)
+	row, err := event.message(sender.SiteID, sender.Tenant)
+	require.NoError(t, err)
+	row.legacyVPNID = sender.VPNID
+	require.NoError(t, s.saveAlert(ctx, row))
+	var count int64
+	require.NoError(t, s.DB.Model(&alertMessage{}).Count(&count).Error)
+	require.EqualValues(t, 2, count)
+	now := time.Now().Unix()
+	row.RecoveredAt = &now
+	require.NoError(t, s.saveAlert(ctx, row))
+	require.Equal(t, "stopped", loadCallAlert(t, s, legacy.ID).CallStatus)
+	require.Equal(t, "pending", loadCallAlert(t, s, unrelated.ID).CallStatus)
 }

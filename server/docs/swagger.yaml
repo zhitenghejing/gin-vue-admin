@@ -6488,6 +6488,7 @@ paths:
       - SiteControlMachine
   /site-control/alerts/oncall:
     get:
+      description: 仅限已登录的中控管理员，需具备对应接口的访问权限。
       responses:
         "200":
           description: OK
@@ -6504,6 +6505,7 @@ paths:
       tags:
       - SiteControl
     post:
+      description: 仅限已登录的中控管理员，需具备对应接口的访问权限。
       parameters:
       - description: 按北京时间每周循环的值班表
         in: body

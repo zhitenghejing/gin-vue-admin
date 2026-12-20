@@ -39,7 +39,7 @@
             <el-button type="danger" link @click="draft.shifts.splice(i, 1)">删除班次</el-button>
           </div>
           <el-checkbox-group v-model="shift.days" aria-label="每周重复">
-            <el-checkbox v-for="(day, d) in days" :key="day" :value="d + 1">{{ day }}</el-checkbox>
+            <el-checkbox v-for="(day, d) in DAYS" :key="day" :value="d + 1">{{ day }}</el-checkbox>
           </el-checkbox-group>
           <div class="line">
             <el-time-picker v-model="shift.start" format="HH:mm" value-format="HH:mm" :clearable="false" aria-label="上班时间" />
@@ -63,6 +63,7 @@
       </template>
     </el-form>
     <template #footer>
+      <el-button v-if="draft" :disabled="saving" @click="reloadTenant">重新加载排班</el-button>
       <el-button :disabled="saving" @click="close()">取消</el-button>
       <el-button type="primary" :disabled="!dirty" :loading="saving" @click="save">保存排班</el-button>
     </template>
@@ -75,7 +76,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { getOnCall, saveOnCall } from '../api/site-control.js'
 
 const emit = defineEmits(['saved'])
-const days = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
+const DAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
 const newContact = () => ({ name: '', phone: '' })
 const newShift = () => ({
   days: [1, 2, 3, 4, 5, 6, 7], start: '00:00', end: '00:00', contacts: [newContact()]
@@ -121,6 +122,31 @@ async function close(done) {
 
 async function selectTenant(tenantId) {
   if (!(await canDiscard())) return
+  loadDraft(tenantId)
+}
+
+async function reloadTenant() {
+  if (!(await canDiscard())) return
+  saving.value = true
+  try {
+    const tenantId = draft.value.tenantId
+    const result = await getOnCall()
+    if (result.code !== 0) return
+    settings.value = result.data
+    if (result.data.tenants.some((tenant) => tenant.id === tenantId)) {
+      loadDraft(tenantId)
+    } else {
+      draft.value = null
+      ElMessage.warning('该客户已被删除，请重新选择客户')
+    }
+  } catch {
+    // Keep the draft if the request fails.
+  } finally {
+    saving.value = false
+  }
+}
+
+function loadDraft(tenantId) {
   const prior = policies.value.get(tenantId)
   draft.value = prior ? structuredClone(prior) : {
     tenantId, version: 0, enabled: false, includeWarnings: false, timeoutSeconds: 90, shifts: [newShift()]

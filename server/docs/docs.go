@@ -4749,6 +4749,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
+                "description": "仅限已登录的中控管理员，需具备对应接口的访问权限。",
                 "tags": [
                     "SiteControl"
                 ],
@@ -4780,6 +4781,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
+                "description": "仅限已登录的中控管理员，需具备对应接口的访问权限。",
                 "tags": [
                     "SiteControl"
                 ],

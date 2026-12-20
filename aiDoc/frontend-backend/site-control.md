@@ -182,7 +182,7 @@ dev3 使用已有的 OpenVPN 固定地址 `10.253.217.11`。公司侧 TCP 转发
 
 一级菜单「报警消息」记录夜莺的 1 级（严重）和 2 级（警告）故障及恢复。管理员可模糊搜索客户、设备名称、设备标识、设备类型、规则和报警内容，按级别、恢复、阅读状态及触发时间筛选。已读状态供管理员共享。处理记录保存操作人、故障原因、处理说明和后续建议，故障恢复状态随夜莺事件更新。
 
-在「夜莺接入」选择发送站点并生成上报令牌。可选择已登记的业务站点（含无 VPN 的站点），或已关联客户的独立 VPN。管理员向 `POST /api/site-control/alerts/token` 提交 `{ "siteId": "站点 UUID" }`，返回的 `data.token` 仅显示一次。同一自动接入站点的业务 ID 和 VPN ID 共用一把密钥。重新签发时两端需同步更新。删除业务站点、客户或关联的 VPN 配置后，相应凭据失效，历史报警保留。
+在「夜莺接入」选择发送站点并生成上报令牌。可选择已登记的业务站点（含无 VPN 的站点），或已关联客户的独立 VPN。管理员向 `POST /api/site-control/alerts/token` 提交 `{ "siteId": "站点 UUID" }`，返回的 `data.token` 仅显示一次。同一自动接入站点的业务 ID 和 VPN ID 共用一把密钥。解绑期间签发的业务站点令牌在重绑后沿用，重新签发时旧令牌失效，两端需同步更新。删除业务站点、客户或关联的 VPN 配置后，相应凭据失效，历史报警保留。
 
 公网和 VPN 使用相同路径。管理员概览中的 `alertPublicOrigin`、`alertVpnOrigin` 分别返回公网 HTTPS 和隧道内报警源地址。VPN HTTP 使用私有 IPv4 与端口并要求站点令牌，机器证书同步仍使用独立 mTLS 入口。旧环境可保留 TLS。`alertVpnEnabled` 表示是否配置专用监听，包含隧道地址直连和私有套接字网桥两种部署。报警列表可搜站点名称和 ID，行内的 `siteName` 是上报时的站点名称，`firstIngress` 和 `lastIngress` 分别记录首次、最近一次接收入口。入口标记由服务端监听器设置，`public` 表示常规 Web 入口，`vpn` 表示报警专用 VPN 监听，`machine` 表示兼容的机器 mTLS 监听。历史记录空值表示未记录。
 
@@ -211,7 +211,7 @@ dev3 使用已有的 OpenVPN 固定地址 `10.253.217.11`。公司侧 TCP 转发
 
 ## 报警电话
 
-管理员在「报警消息 → 报警电话」管理客户排班。使用 `GET /api/site-control/alerts/oncall` 查询 `gatewayReady`、`tenants` 和 `policies`。后者含明文值班号码，仅供中控管理员配置。使用 `POST /api/site-control/alerts/oncall` 单独保存一位客户的配置。首次 version 为 0，后续传回当前版本，冲突时重新加载。示例如下。
+管理员在「报警消息 → 报警电话」管理客户排班。使用 `GET /api/site-control/alerts/oncall` 查询 `gatewayReady`、`tenants` 和 `policies`。后者含明文值班号码，仅供中控管理员配置。使用 `POST /api/site-control/alerts/oncall` 单独保存一位客户的配置。首次 version 为 0，后续传回当前版本，版本冲突时点击「重新加载排班」，确认放弃未保存的修改后读取当前客户的最新排班。示例如下。
 
 ```json
 {

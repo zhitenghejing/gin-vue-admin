@@ -1,8 +1,10 @@
 package sitecontrol
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/flipped-aurora/gin-vue-admin/server/utils"
 	"github.com/gin-gonic/gin"
@@ -21,6 +23,47 @@ type alertIngestError struct {
 	Error string `json:"error"`
 }
 
+type alertListenerKey struct{}
+
+// WithAlertListener marks a private listener in process, independent of any
+// forwarded headers. This metadata never authorizes the sender.
+func WithAlertListener(r *http.Request, vpn bool) *http.Request {
+	name := "machine"
+	if vpn {
+		name = "vpn"
+	}
+	return r.WithContext(context.WithValue(r.Context(), alertListenerKey{}, name))
+}
+
+// AlertIngress identifies the listener handling this delivery.
+func AlertIngress(ctx context.Context) string {
+	if name, ok := ctx.Value(alertListenerKey{}).(string); ok {
+		return name
+	}
+	return "public"
+}
+
+func (a API) alertSource(r *http.Request) (alertSender, error) {
+	auth := r.Header.Values("Authorization")
+	var secret string
+	if len(auth) > 0 {
+		scheme, token, _ := strings.Cut(auth[0], " ")
+		if len(auth) != 1 || !strings.EqualFold(scheme, "Bearer") || token == "" {
+			return alertSender{}, ErrDenied
+		}
+		secret = token
+	}
+	var verified *Site
+	if r.TLS != nil && len(r.TLS.VerifiedChains) > 0 {
+		site, err := a.service.AuthenticateSite(r, false)
+		if err != nil {
+			return alertSender{}, err
+		}
+		verified = &site
+	}
+	return a.service.resolveAlertSender(r.Context(), a.vpn, secret, verified)
+}
+
 // ingestAlert godoc
 // @Tags SiteControlMachine
 // @Summary 接收夜莺原生 Webhook 的 1、2 级故障及恢复事件
@@ -36,7 +79,7 @@ type alertIngestError struct {
 // @Router /site-control/alerts/ingest [post]
 func (a API) ingestAlert(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
-	sender, err := a.service.alertSource(c.Request, a.vpn)
+	sender, err := a.alertSource(c.Request)
 	switch {
 	case errors.Is(err, ErrDenied), errors.Is(err, gorm.ErrRecordNotFound):
 		c.JSON(http.StatusUnauthorized, alertIngestError{Error: "站点报警凭据无效"})

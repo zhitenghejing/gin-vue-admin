@@ -81,7 +81,7 @@
       </el-table-column>
       <el-table-column label="报警电话" width="112">
         <template #default="{ row }">
-          <el-tag v-if="row.callStatus" :type="callType(row.callStatus)" size="small">{{ callLabels[row.callStatus] }}</el-tag>
+          <el-tag v-if="row.callStatus" :type="callType(row.callStatus)" size="small">{{ CALL_LABELS[row.callStatus] }}</el-tag>
           <span v-else>—</span>
         </template>
       </el-table-column>
@@ -126,7 +126,7 @@
 
         <div v-if="detail.callStatus" class="alert-handling">
           <div class="alert-actions">
-            <strong>报警电话 · {{ callLabels[detail.callStatus] }}</strong>
+            <strong>报警电话 · {{ CALL_LABELS[detail.callStatus] }}</strong>
             <el-button link :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
           </div>
           <p v-if="detail.callStatus === 'waiting'" class="alert-secondary">按 1 确认截止时间 {{ formatDate(detail.callDue) }}</p>
@@ -138,7 +138,7 @@
               <template #default="{ row }">{{ formatDate(row.updatedAt) }}</template>
             </el-table-column>
             <el-table-column label="通话结果" width="100">
-              <template #default="{ row }">{{ callLabels[row.result] }}</template>
+              <template #default="{ row }">{{ CALL_LABELS[row.result] }}</template>
             </el-table-column>
           </el-table>
         </div>
@@ -167,9 +167,10 @@
       <el-form label-position="top" @submit.prevent="generateToken">
         <p class="alert-secondary setup-note">在夜莺「2.0平台推送」中，选择下方一个地址填入「GVA 报警接收地址」。</p>
         <el-form-item label="公网域名 · 报警接收地址">
-          <el-input ref="urlInput" :model-value="webhookURL" readonly>
+          <el-input v-if="webhookURL" ref="urlInput" :model-value="webhookURL" readonly>
             <template #append><el-button @click="copy(webhookURL, urlInput)">复制地址</el-button></template>
           </el-input>
+          <span v-else class="alert-secondary">{{ sourcesLoading ? '正在读取接入配置' : '未获取到公网 HTTPS 地址，请检查接入配置' }}</span>
         </el-form-item>
         <el-form-item label="VPN 隧道 · 报警接收地址">
           <el-input v-if="vpnWebhookURL" ref="vpnUrlInput" :model-value="vpnWebhookURL" readonly>
@@ -212,7 +213,7 @@ import {
 defineOptions({ name: 'SiteControlAlerts' })
 
 const onCallDrawer = ref()
-const callLabels = {
+const CALL_LABELS = {
   pending: '等待拨号', waiting: '等待确认', confirmed: '已按键确认', exhausted: '全员未确认',
   stopped: '已停止', off_duty: '无人值班', unavailable: '网关未配置', expired: '任务过期',
   calling: '已发起', answered: '已接通', busy: '忙线', no_answer: '未接听',
@@ -247,9 +248,7 @@ const token = ref('')
 const generating = ref(false)
 const urlInput = ref()
 const tokenInput = ref()
-const apiBase = (import.meta.env.VITE_BASE_API || '/api').replace(/\/$/, '')
-const publicURL = new URL(apiBase + '/site-control/alerts/ingest', window.location.origin).href
-const webhookURL = ref(publicURL)
+const webhookURL = ref('')
 const vpnWebhookURL = ref('')
 const vpnHint = ref('')
 const vpnUrlInput = ref()
@@ -352,7 +351,7 @@ async function openSetup() {
   token.value = ''
   source.value = ''
   sources.value = []
-  webhookURL.value = publicURL
+  webhookURL.value = ''
   vpnWebhookURL.value = ''
   vpnHint.value = ''
   setupOpen.value = true
@@ -362,7 +361,7 @@ async function openSetup() {
     if (customers.code !== 0) return
     const { tenants, sites, alertPublicOrigin, alertVpnOrigin, alertVpnEnabled } = customers.data
     const path = '/api/site-control/alerts/ingest'
-    if (alertPublicOrigin) webhookURL.value = alertPublicOrigin + path
+    if (alertPublicOrigin?.startsWith('https://')) webhookURL.value = alertPublicOrigin + path
     if (alertVpnOrigin) vpnWebhookURL.value = alertVpnOrigin + path
     vpnHint.value = alertVpnEnabled ? '隧道已监听，请配置 VPN 报警接收地址' : '当前环境未启用 VPN 报警监听'
     const names = new Map(tenants.map((tenant) => [tenant.id, tenant.name]))

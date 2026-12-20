@@ -3,7 +3,6 @@ package sitecontrol
 import (
 	"context"
 	"errors"
-	"net/http"
 	"net/netip"
 	"os"
 	"strconv"
@@ -29,6 +28,7 @@ type alertMessage struct {
 	FirstIngress string `json:"firstIngress" gorm:"size:16"`
 	LastIngress  string `json:"lastIngress" gorm:"size:16"`
 	legacyVPNID  string
+	LinkedSiteID string `json:"-" gorm:"size:36;index:linked_alert_event"`
 
 	CallStatus  string          `json:"callStatus" gorm:"size:24"`
 	CallVersion uint            `json:"-"`
@@ -38,7 +38,7 @@ type alertMessage struct {
 
 	ID           string     `json:"id" gorm:"size:36;primaryKey"`
 	SiteID       string     `json:"siteId" gorm:"size:36;not null;uniqueIndex:site_alert_event"`
-	EventKey     string     `json:"-" gorm:"size:64;not null;uniqueIndex:site_alert_event"`
+	EventKey     string     `json:"-" gorm:"size:64;not null;uniqueIndex:site_alert_event;index:linked_alert_event"`
 	IncidentID   string     `json:"incidentId,omitempty" gorm:"size:36"`
 	TenantID     string     `json:"tenantId" gorm:"size:36;not null;index"`
 	CustomerName string     `json:"customerName" gorm:"size:255;not null"`
@@ -171,15 +171,15 @@ func (s Service) saveAlert(ctx context.Context, row alertMessage) error {
 		if row.legacyVPNID != "" && row.legacyVPNID != row.SiteID {
 			ids = append(ids, row.legacyVPNID)
 		}
-		event := tx.Model(&alertMessage{}).Where("tenant_id = ? AND site_id IN ? AND event_key = ?", row.TenantID, ids, row.EventKey).Session(&gorm.Session{})
-		if len(ids) > 1 {
-			var previous alertMessage
-			if err := event.Select("id").Where("site_id = ?", row.legacyVPNID).Limit(1).Find(&previous).Error; err != nil {
-				return err
-			}
-			if previous.ID != "" {
-				return updateExistingAlert(event, row)
-			}
+		event := tx.Model(&alertMessage{}).
+			Where("tenant_id = ? AND event_key = ?", row.TenantID, row.EventKey).
+			Where("site_id IN ? OR linked_site_id = ?", ids, row.SiteID).Session(&gorm.Session{})
+		var previous alertMessage
+		if err := event.Select("id").Limit(1).Find(&previous).Error; err != nil {
+			return err
+		}
+		if previous.ID != "" {
+			return updateExistingAlert(event, row)
 		}
 		if err := s.planCall(tx, &row, time.Now().UTC()); err != nil {
 			return err
@@ -231,26 +231,6 @@ func AlertVPNOrigin(bind string) (string, error) {
 	return origin, nil
 }
 
-type alertListenerKey struct{}
-
-// WithAlertListener marks a private listener in process, independent of any
-// forwarded headers. This metadata never authorizes the sender.
-func WithAlertListener(r *http.Request, vpn bool) *http.Request {
-	name := "machine"
-	if vpn {
-		name = "vpn"
-	}
-	return r.WithContext(context.WithValue(r.Context(), alertListenerKey{}, name))
-}
-
-// AlertIngress identifies the listener handling this delivery.
-func AlertIngress(ctx context.Context) string {
-	if name, ok := ctx.Value(alertListenerKey{}).(string); ok {
-		return name
-	}
-	return "public"
-}
-
 type alertSender struct {
 	SiteID, Name, VPNID string
 	Tenant              Tenant
@@ -261,12 +241,15 @@ func businessSender(db *gorm.DB, site Site) (alertSender, error) {
 	if err := db.First(&sender.Tenant, "id = ?", site.TenantID).Error; err != nil {
 		return alertSender{}, err
 	}
+	var err error
+	sender.VPNID, err = boundAlertVPN(db, site.ID)
+	return sender, err
+}
+
+func boundAlertVPN(db *gorm.DB, siteID string) (string, error) {
 	var install siteInstallation
-	if err := db.Select("vpn_id").Where("site_id = ? AND address <> ?", site.ID, "").Limit(1).Find(&install).Error; err != nil {
-		return alertSender{}, err
-	}
-	sender.VPNID = install.VPNID
-	return sender, nil
+	err := db.Select("vpn_id").Where("site_id = ? AND address <> ?", siteID, "").Limit(1).Find(&install).Error
+	return install.VPNID, err
 }
 
 func vpnSender(db *gorm.DB, id, address string, managed bool) (alertSender, error) {
@@ -318,12 +301,12 @@ func (s Service) issueAlertToken(ctx context.Context, cfg *vpnConfig, actor uint
 	}
 	err = s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// A mapped installation has one key slot, whichever ID the client supplied.
-		var install siteInstallation
-		if err := tx.Select("vpn_id").Where("site_id = ? AND address <> ?", siteID, "").Limit(1).Find(&install).Error; err != nil {
+		vpnID, err := boundAlertVPN(tx, siteID)
+		if err != nil {
 			return err
 		}
-		if install.VPNID != "" {
-			siteID = install.VPNID
+		if vpnID != "" {
+			siteID = vpnID
 		}
 		entry := alertSourceToken{SiteID: siteID, Digest: credentialDigest(secret)}
 		var sender alertSender
@@ -332,7 +315,7 @@ func (s Service) issueAlertToken(ctx context.Context, cfg *vpnConfig, actor uint
 			return err
 		}
 		if address == "" {
-			if install.VPNID != "" {
+			if vpnID != "" {
 				return ErrDenied
 			}
 			var site Site
@@ -350,6 +333,11 @@ func (s Service) issueAlertToken(ctx context.Context, cfg *vpnConfig, actor uint
 				return err
 			}
 		}
+		if sender.SiteID != entry.SiteID {
+			if err := tx.Delete(&alertSourceToken{}, "site_id = ?", sender.SiteID).Error; err != nil {
+				return err
+			}
+		}
 		if err := tx.Clauses(clause.OnConflict{
 			Columns: []clause.Column{{Name: "site_id"}}, DoUpdates: clause.AssignmentColumns([]string{"digest", "direct"}),
 		}).Create(&entry).Error; err != nil {
@@ -363,11 +351,7 @@ func (s Service) issueAlertToken(ctx context.Context, cfg *vpnConfig, actor uint
 	return secret, nil
 }
 
-func tokenSender(db *gorm.DB, cfg *vpnConfig, authorization string) (alertSender, error) {
-	scheme, secret, _ := strings.Cut(authorization, " ")
-	if !strings.EqualFold(scheme, "Bearer") {
-		return alertSender{}, ErrDenied
-	}
+func tokenSender(db *gorm.DB, cfg *vpnConfig, secret string) (alertSender, error) {
 	digest, err := vpnCredential(secret)
 	if err != nil {
 		return alertSender{}, err
@@ -390,28 +374,20 @@ func tokenSender(db *gorm.DB, cfg *vpnConfig, authorization string) (alertSender
 	return vpnSender(db, source.SiteID, address, managed)
 }
 
-func (s Service) alertSource(r *http.Request, cfg *vpnConfig) (alertSender, error) {
-	db := s.DB.WithContext(r.Context())
-	auth := r.Header.Values("Authorization")
-	if len(auth) > 1 {
-		return alertSender{}, ErrDenied
+func (s Service) resolveAlertSender(ctx context.Context, cfg *vpnConfig, secret string, site *Site) (alertSender, error) {
+	db := s.DB.WithContext(ctx)
+	if site == nil {
+		return tokenSender(db, cfg, secret)
 	}
-	if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 {
-		return tokenSender(db, cfg, r.Header.Get("Authorization"))
+	if secret == "" {
+		return businessSender(db, *site)
 	}
-	site, err := s.AuthenticateSite(r, false)
+	sender, err := tokenSender(db, cfg, secret)
 	if err != nil {
 		return alertSender{}, err
 	}
-	if len(auth) == 1 {
-		sender, err := tokenSender(db, cfg, auth[0])
-		if err != nil {
-			return alertSender{}, err
-		}
-		if sender.SiteID != site.ID || sender.Tenant.ID != site.TenantID {
-			return alertSender{}, ErrDenied
-		}
-		return sender, nil
+	if sender.SiteID != site.ID || sender.Tenant.ID != site.TenantID {
+		return alertSender{}, ErrDenied
 	}
-	return businessSender(db, site)
+	return sender, nil
 }

@@ -11,6 +11,7 @@ import (
 
 // @Tags SiteControl
 // @Summary 查看客户电话值班表及网关配置状态
+// @Description 仅限已登录的中控管理员，需具备对应接口的访问权限。
 // @Security ApiKeyAuth
 // @Success 200 {object} response.Response{data=onCallSettings}
 // @Router /site-control/alerts/oncall [get]
@@ -25,6 +26,7 @@ func (a API) getOnCall(c *gin.Context) {
 
 // @Tags SiteControl
 // @Summary 更新客户电话值班表并停止旧排班待拨任务
+// @Description 仅限已登录的中控管理员，需具备对应接口的访问权限。
 // @Security ApiKeyAuth
 // @Param body body onCallPolicy true "按北京时间每周循环的值班表"
 // @Success 200 {object} response.Response
