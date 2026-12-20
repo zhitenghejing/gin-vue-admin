@@ -8,9 +8,10 @@
       <el-tab-pane v-for="item in channels" :key="item.key" :label="item.label" :name="item.key" :disabled="saving">
         <wechat-channel-form v-if="settings[item.key]" :channel="item.key" :settings="settings[item.key]"
           :mini-app-id="settings.wechat?.apps?.[0]?.appId" @saving="saving = $event" @saved="settings[item.key] = $event" />
+        <el-empty v-else-if="unavailable[item.key]" :description="item.label + '服务暂不可用，请联系管理员确认服务已启用并检查接口配置。'" />
         <el-empty v-else :description="loading ? '读取配置中' : '读取配置失败，请刷新重试'" />
       </el-tab-pane>
-      <el-tab-pane :disabled="saving" label="绑定状态" name="bindings">
+      <el-tab-pane :disabled="saving || unavailable.wechat" label="绑定状态" name="bindings">
         <el-table v-loading="loading" :data="bindings" empty-text="暂无绑定">
           <el-table-column label="人员" min-width="130">
             <template #default="{ row }">{{ people[row.personId] ?? row.personId }}</template>
@@ -24,7 +25,7 @@
           </el-table-column>
         </el-table>
       </el-tab-pane>
-      <el-tab-pane :disabled="saving" label="告警投递" name="deliveries">
+      <el-tab-pane :disabled="saving || unavailable.official" label="告警投递" name="deliveries">
         <el-table v-loading="loading" :data="deliveries" empty-text="暂无公众号投递记录">
           <el-table-column label="站点" min-width="130">
             <template #default="{ row }">{{ siteLabel(row.siteId) }}</template>
@@ -49,6 +50,7 @@
 <script setup>
 import './site-control.scss'
 import { onMounted, ref, watch } from 'vue'
+import { channelSettingsState } from './wechat-settings.js'
 import WechatChannelForm from './wechat-channel-form.vue'
 import { formatDate } from '@/utils/format'
 import { getOfficialChannels, getSiteControl, getWechatBindings, getWechatSettings } from '../api/site-control.js'
@@ -58,6 +60,7 @@ defineOptions({ name: 'SiteControlWechat' })
 const channels = [{ key: 'wechat', label: '小程序渠道' }, { key: 'official', label: '公众号渠道' }]
 const tab = ref('wechat')
 const settings = ref({})
+const unavailable = ref({})
 const saving = ref(false)
 const sites = ref([])
 const people = ref({})
@@ -71,9 +74,13 @@ async function load() {
   loading.value = true
   try {
     const results = await Promise.allSettled(channels.map(item => getWechatSettings(item.key)))
-    settings.value = Object.fromEntries(results.map((result, i) => [
-      channels[i].key, result.status === 'fulfilled' && result.value?.code === 0 ? result.value.data : null
-    ]))
+    channels.forEach(({ key }, i) => {
+      const state = channelSettingsState(results[i])
+      settings.value[key] = state.data
+      unavailable.value[key] = state.unavailable
+    })
+    if (tab.value === 'bindings' && unavailable.value.wechat) tab.value = 'wechat'
+    if (tab.value === 'deliveries' && unavailable.value.official) tab.value = 'official'
   } finally {
     loading.value = false
   }
@@ -81,7 +88,8 @@ async function load() {
 }
 
 async function loadHistory(key) {
-  if (!['bindings', 'deliveries'].includes(key)) return
+  if (loading.value || !['bindings', 'deliveries'].includes(key)) return
+  if (unavailable.value[key === 'bindings' ? 'wechat' : 'official']) return
   if (key === 'bindings') bindings.value = []
   else deliveries.value = []
   const [control, records] = await Promise.all([

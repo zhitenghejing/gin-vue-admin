@@ -195,6 +195,7 @@ service.interceptors.response.use(
     }
 
     if (error.config?.quietError) return Promise.reject(error)
+    if (error.config?.quietNotFound && error.response?.status === 404) return Promise.reject(error)
 
     if (!error.response) {
       resetLoading()
