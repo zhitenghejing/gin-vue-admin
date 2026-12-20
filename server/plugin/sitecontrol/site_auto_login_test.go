@@ -161,13 +161,32 @@ func (p *loopbackLogin) exerciseLaunch(t *testing.T, f *autoFixture, site Site, 
 	s := f.api.service
 	ctx := t.Context()
 	_, err := s.StartLaunch(ctx, f.op, site.ID)
-	require.Error(t, err)
+	require.ErrorIs(t, err, ErrDenied)
 	grant, err := s.SaveGrant(ctx, 1, GrantInput{PersonID: f.engineer.ID, SiteID: site.ID, Channel: Web, StartsAt: time.Now().Add(-time.Minute), EndsAt: time.Now().Add(time.Hour)})
 	require.NoError(t, err)
+	savedAt := time.Now()
 	var launch LaunchResult
+	var lastState, lastReason string
 	require.Eventually(t, func() bool {
-		launch, err = s.StartLaunch(ctx, f.op, site.ID)
-		return err == nil
+		rows, readErr := s.MySites(ctx, f.op)
+		if readErr != nil {
+			return false
+		}
+		for _, row := range rows {
+			if row.SiteID != site.ID {
+				continue
+			}
+			if row.State != lastState || row.PendingReason != lastReason {
+				t.Logf("Web grant +%s state=%s reason=%s", time.Since(savedAt).Round(time.Millisecond), row.State, row.PendingReason)
+				lastState, lastReason = row.State, row.PendingReason
+			}
+			if row.State != "ready" {
+				return false
+			}
+			launch, err = s.StartLaunch(ctx, f.op, site.ID)
+			return err == nil
+		}
+		return false
 	}, 25*time.Second, 200*time.Millisecond, "actual agent must acknowledge the new grant")
 	address, err := url.Parse(launch.URL)
 	require.NoError(t, err)
@@ -198,6 +217,8 @@ func (p *loopbackLogin) exerciseLaunch(t *testing.T, f *autoFixture, site Site, 
 	require.Equal(t, "/landing", visit(remoteCallback, http.StatusSeeOther))
 	visit(remoteCallback, http.StatusForbidden)
 	require.NoError(t, s.Revoke(ctx, 1, grant.ID))
+	_, err = s.StartLaunch(ctx, f.op, site.ID)
+	require.ErrorIs(t, err, ErrDenied)
 	visit("/site/v17/login", http.StatusForbidden)
 	t.Log("real gateway and Nightingale browser callbacks, replay and revocation verified with isolated signed tokens")
 }

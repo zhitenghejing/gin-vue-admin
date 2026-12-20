@@ -112,36 +112,49 @@ func localWebScopeReady(site Site, now time.Time) bool {
 }
 
 func grantReady(site Site, grant Grant, now time.Time) error {
-	if grant.Channel == Web && !gatewayFresh(site, now) {
+	if grantPendingReason(site, grant, now) != "" {
 		return ErrUnavailable
-	}
-	if !siteFresh(site, now) || site.ReadyVersion < grant.SiteVersion ||
-		!slices.Contains(site.ReadyGrantIDs, grant.ID) || grantMappingFailed(site, grant) {
-		return ErrUnavailable
-	}
-	if grant.WebScope == SiteLocalWebScope {
-		if !localWebScopeReady(site, now) {
-			return ErrUnavailable
-		}
-		return nil
-	}
-	allowed := allowedGroups(site)
-	for _, group := range grant.GroupIDs {
-		if !slices.Contains(allowed, group) {
-			return ErrUnavailable
-		}
 	}
 	return nil
 }
 
+// Keep the engineer's status consistent with launch checks. Never expose
+// another person's mapping, group identifiers or site credentials.
+func grantPendingReason(site Site, grant Grant, now time.Time) string {
+	switch {
+	case !siteFresh(site, now):
+		return "site-offline"
+	case grant.Channel == Web && !gatewayFresh(site, now):
+		return "gateway-offline"
+	case site.ReadyVersion < grant.SiteVersion:
+		return "version-pending"
+	case grantMappingFailed(site, grant):
+		return "mapping-error"
+	case grant.WebScope == SiteLocalWebScope && !localWebScopeReady(site, now):
+		return "local-scope-pending"
+	case !slices.Contains(site.ReadyGrantIDs, grant.ID):
+		return "grant-pending"
+	}
+	if grant.WebScope != SiteLocalWebScope {
+		allowed := allowedGroups(site)
+		for _, group := range grant.GroupIDs {
+			if !slices.Contains(allowed, group) {
+				return "group-unavailable"
+			}
+		}
+	}
+	return ""
+}
+
 type MySite struct {
-	TenantID   string    `json:"tenantId"`
-	TenantName string    `json:"tenantName"`
-	SiteID     string    `json:"siteId"`
-	SiteName   string    `json:"siteName"`
-	State      string    `json:"state"`
-	Healthy    bool      `json:"healthy"`
-	EndsAt     time.Time `json:"endsAt,omitempty"`
+	TenantID      string    `json:"tenantId"`
+	TenantName    string    `json:"tenantName"`
+	SiteID        string    `json:"siteId"`
+	SiteName      string    `json:"siteName"`
+	State         string    `json:"state"`
+	PendingReason string    `json:"pendingReason,omitempty"`
+	Healthy       bool      `json:"healthy"`
+	EndsAt        time.Time `json:"endsAt,omitempty"`
 }
 
 func (s Service) MySites(ctx context.Context, actor Actor) ([]MySite, error) {
@@ -193,14 +206,18 @@ func (s Service) MySites(ctx context.Context, actor Actor) ([]MySite, error) {
 				item.State = "scheduled"
 			case grantCurrent(db, site, person, grant, now) != nil:
 				item.State = "unauthorized"
-			case !item.Healthy:
-				item.State = "offline"
-			case grantMappingFailed(site, grant):
-				item.State = "mapping-error"
-			case grantReady(site, grant, now) != nil:
-				item.State = "syncing"
 			default:
-				item.State = "ready"
+				item.PendingReason = grantPendingReason(site, grant, now)
+				switch item.PendingReason {
+				case "":
+					item.State = "ready"
+				case "site-offline", "gateway-offline":
+					item.State = "offline"
+				case "mapping-error":
+					item.State = "mapping-error"
+				default:
+					item.State = "syncing"
+				}
 			}
 		}
 		items = append(items, item)

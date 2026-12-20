@@ -14597,6 +14597,9 @@ const docTemplate = `{
                 "healthy": {
                     "type": "boolean"
                 },
+                "pendingReason": {
+                    "type": "string"
+                },
                 "siteId": {
                     "type": "string"
                 },

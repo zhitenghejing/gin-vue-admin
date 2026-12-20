@@ -2068,6 +2068,8 @@ definitions:
         type: string
       healthy:
         type: boolean
+      pendingReason:
+        type: string
       siteId:
         type: string
       siteName:
