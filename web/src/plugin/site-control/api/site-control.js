@@ -62,6 +62,8 @@ export const disconnectVPNHub = (session) => post('vpn/hub/disconnect', { sessio
 export const createVPNHubSite = (data) => post('vpn/hub/sites', data)
 export const deleteVPNHubSite = (siteId) => post('vpn/hub/sites/delete', { siteId })
 
+export const getOnCall = () => service({ url: base + '/alerts/oncall', method: 'get' })
+export const saveOnCall = (data) => post('alerts/oncall', data)
 export const getAlertMessages = (params) => service({ url: base + '/alerts', method: 'get', params, donNotShowLoading: true })
 export const markAlertMessagesRead = (ids) => post('alerts/read', { ids })
 export const saveAlertHandling = (data) => post('alerts/handling', data)

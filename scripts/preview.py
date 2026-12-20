@@ -4,6 +4,7 @@ import argparse
 import contextlib
 import fcntl
 import hashlib
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -169,7 +170,7 @@ def stop(record):
 def site_control_environment(identity):
     if not any(key in identity for key in ('siteControlAdminIds', 'siteControlViewRoleIds', 'siteControlMachineTLS',
                                            'siteControlVPNHub', 'siteControlWechatConfig', 'siteControlCustomerOIDCConfig',
-                                           'siteControlAutomationConfig')):
+                                           'siteControlAutomationConfig', 'siteControlAlertVPN')):
         return {}
     admins = identity.get('siteControlAdminIds')
     viewers = identity.get('siteControlViewRoleIds', [])
@@ -209,6 +210,32 @@ def site_control_environment(identity):
         if not isinstance(automation, str) or not Path(automation).is_absolute():
             raise RuntimeError('automatic site preview needs an absolute configuration path')
         env['GVA_SITE_AUTOMATION_CONFIG'] = automation
+    if 'siteControlAlertVPN' in identity:
+        alert = identity['siteControlAlertVPN']
+        if (not isinstance(alert, dict) or set(alert) != {'socket', 'origin'}
+                or not isinstance(alert['socket'], str)
+                or not Path(alert['socket']).is_absolute() or Path(alert['socket']).name != 'alerts.sock'
+                or not isinstance(alert['origin'], str)):
+            raise RuntimeError('VPN alerts require an absolute alerts.sock and an origin')
+        origin = urlsplit(alert['origin'])
+        try:
+            port = origin.port
+        except ValueError as error:
+            raise RuntimeError('VPN alert port is invalid') from error
+        if (origin.scheme not in ('http', 'https') or not origin.hostname or not port
+                or alert['origin'] != f'{origin.scheme}://{origin.hostname}:{port}'):
+            raise RuntimeError('VPN alerts need a host and port without credentials, path or query')
+        if origin.scheme == 'http':
+            try:
+                ip = ipaddress.IPv4Address(origin.hostname)
+            except ValueError as error:
+                raise RuntimeError('VPN HTTP alerts require a private IPv4 address') from error
+            if not any(ip in ipaddress.ip_network(net) for net in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')):
+                raise RuntimeError('VPN HTTP alerts require a private IPv4 address')
+        elif 'siteControlMachineTLS' not in identity:
+            raise RuntimeError('VPN HTTPS alerts require machine TLS')
+        env['GVA_SITE_ALERT_VPN_BIND'] = 'unix:' + alert['socket']
+        env['GVA_SITE_ALERT_VPN_ORIGIN'] = alert['origin']
     if 'siteControlWechatConfig' in identity:
         wechat = identity['siteControlWechatConfig']
         if not isinstance(wechat, str) or not Path(wechat).is_absolute():

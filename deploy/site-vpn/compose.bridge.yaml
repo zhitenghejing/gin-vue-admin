@@ -15,6 +15,8 @@ services:
       - "${GVA_SITE_BRIDGE_CONTROL_PORT:-30445}"
       - "-issuer-port"
       - "${GVA_SITE_BRIDGE_ISSUER_PORT:-30446}"
+      - "-alert-port"
+      - "${GVA_SITE_BRIDGE_ALERT_PORT:-0}"
     volumes:
       - type: bind
         source: "${GVA_SITE_BRIDGE_DIR:?Set the private bridge directory}/bin/site-vpn-bridge"

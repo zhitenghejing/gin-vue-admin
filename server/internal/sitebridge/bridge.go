@@ -114,6 +114,14 @@ func privateSocket(dir, name string) func() (net.Listener, error) {
 	}
 }
 
+// ListenAlerts accepts alerts from the VPN namespace on a private socket.
+func ListenAlerts(path string) (net.Listener, error) {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path || filepath.Base(path) != "alerts.sock" {
+		return nil, errConfig
+	}
+	return privateSocket(filepath.Dir(path), "alerts.sock")()
+}
+
 func pipe(a, b net.Conn) {
 	defer b.Close()
 	until := time.Now().Add(10 * time.Minute)
@@ -241,6 +249,7 @@ type VPN struct {
 	Dir                           string
 	Subnet                        netip.Prefix
 	Port, ControlPort, IssuerPort int
+	AlertPort                     int // zero disables the dedicated webhook listener
 }
 
 func (v VPN) allowed(ip netip.Addr) bool {
@@ -275,7 +284,7 @@ func StartVPN(ctx context.Context, v VPN) (func(), error) {
 			}
 		}}
 	}
-	return serve(ctx,
+	endpoints := []endpoint{
 		endpoint{privateSocket(v.Dir, "vpn.sock"), func(ctx context.Context, c net.Conn) {
 			var ip [4]byte
 			if _, err := io.ReadFull(c, ip[:]); err != nil {
@@ -292,5 +301,12 @@ func StartVPN(ctx context.Context, v VPN) (func(), error) {
 			}
 		}},
 		ingress("control.sock", v.ControlPort), ingress("issuer.sock", v.IssuerPort),
-	)
+	}
+	if p := v.AlertPort; p != 0 {
+		if p < 1 || p > 65535 || p == v.Port || p == v.ControlPort || p == v.IssuerPort {
+			return nil, errConfig
+		}
+		endpoints = append(endpoints, ingress("alerts.sock", p))
+	}
+	return serve(ctx, endpoints...)
 }

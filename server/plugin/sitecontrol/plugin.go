@@ -110,6 +110,11 @@ func (Plugin) Register(engine *gin.Engine) {
 	if err != nil {
 		zap.L().Error("site VPN enrollment is disabled", zap.Error(err))
 	}
+	service.onCall, err = loadCallGateway(strings.TrimSpace(os.Getenv("GVA_ONCALL_CONFIG")))
+	if err != nil {
+		zap.L().Error("on-call gateway disabled, check GVA_ONCALL_CONFIG")
+	}
+	service.startOnCall()
 	api := API{service: service, admins: admins, vpn: vpn, cleanupWake: service.startCleanup()}
 	if os.Getenv("GVA_SITE_CONTROL_TLS_BIND") != "" {
 		api.certIssuer, err = loadSiteCertificateIssuer(os.Getenv("GVA_SITE_CONTROL_TLS_CLIENT_CA_FILE"), os.Getenv("GVA_SITE_CONTROL_TLS_CLIENT_CA_KEY_FILE"))
@@ -153,6 +158,9 @@ func (Plugin) Register(engine *gin.Engine) {
 	admin.GET("/overview", api.overview)
 	admin.GET("/audit", api.audit)
 	admin.GET("/alerts", api.listAlerts)
+	admin.GET("/alerts/oncall", api.getOnCall)
+	admin.POST("/alerts/oncall", api.saveOnCall)
+	engine.POST(base+"/alerts/oncall/callback", api.onCallCallback)
 	admin.POST("/alerts/read", api.readAlerts)
 	admin.POST("/alerts/handling", api.saveAlertHandling)
 	admin.POST("/alerts/token", api.rotateAlertToken)
@@ -218,6 +226,8 @@ var adminEndpoints = []endpoint{
 	{http.MethodGet, "/site-control/overview", "查看站点运营配置"},
 	{http.MethodGet, "/site-control/audit", "查询站点访问审计"},
 	{http.MethodGet, "/site-control/alerts", "查看报警消息"},
+	{http.MethodGet, "/site-control/alerts/oncall", "查看报警电话排班"},
+	{http.MethodPost, "/site-control/alerts/oncall", "设置报警电话排班"},
 	{http.MethodPost, "/site-control/alerts/read", "标记报警已读"},
 	{http.MethodPost, "/site-control/alerts/handling", "保存报警处理记录"},
 	{http.MethodPost, "/site-control/alerts/token", "生成夜莺报警上报密钥"},

@@ -52,6 +52,7 @@ import { getSiteAudit, getSiteControl } from '../api/site-control.js'
 defineOptions({ name: 'SiteControlAudit' })
 
 const AUDIT_ACTION_LABELS = {
+  'alert.oncall.save': '更新报警电话排班',
   'site.certificates.issue': '签发站点证书',
   'site.channels': '更新站点微信渠道',
   'keycloak.removed': 'Keycloak 清理完成',

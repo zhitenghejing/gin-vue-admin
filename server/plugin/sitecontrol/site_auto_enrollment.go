@@ -192,6 +192,11 @@ func disconnectInstallation(tx *gorm.DB, vpnID string, actor uint) error {
 	if err = tx.Where("site_id = ?", site.ID).Delete(&MachineIdentity{}).Error; err != nil {
 		return err
 	}
+	// Preserve the link for pre-upgrade events keyed by the retiring VPN ID.
+	if err := tx.Model(&alertMessage{}).Where("tenant_id = ? AND site_id = ?", site.TenantID, vpnID).
+		Update("linked_site_id", site.ID).Error; err != nil {
+		return err
+	}
 	// The detached marker cannot be a VPN UUID, and stays unique on all DBs.
 	row.VPNID = "off-" + strings.ReplaceAll(site.ID, "-", "")
 	row.Address, row.KeyHash, row.Sealed, row.ExpiresAt = "", "", "", time.Time{}
@@ -213,6 +218,11 @@ func reconnectInstallation(tx *gorm.DB, vpn vpnManagedSite) error {
 	}
 	if row.Address != "" || row.KeyHash != "" || row.Sealed != "" {
 		return ErrConflict
+	}
+	// Keep the existing key until it is rotated or the new VPN is removed.
+	if err := tx.Model(&alertSourceToken{}).Where("site_id = ? AND direct = ?", site.ID, true).
+		Updates(map[string]any{"site_id": vpn.ID, "direct": false}).Error; err != nil {
+		return err
 	}
 	return tx.Model(&row).Updates(map[string]any{"vpn_id": vpn.ID, "address": vpn.TunnelAddress}).Error
 }

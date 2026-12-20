@@ -91,6 +91,10 @@ sudo GVA_SITE_VPN_HUB_DIR=/srv/gva-site-vpn \
 
 ## 通过 VPN 接收站点业务告警
 
+报警消息 Webhook 的 HTTP 配置见下方「接入 GVA 报警消息」。本节的公众号事件使用独立的机器证书通道，不能发往 HTTP 端口。两者并用时，将公众号事件发往已有的机器 mTLS 入口（如 30445），保留 9444 给报警消息。
+
+### 兼容原有公众号事件 mTLS 监听
+
 1. 在同一 Linux 接入主机运行 GVA。容器部署时让 GVA 使用主机网络。重新运行上面的 `prepare.py` 命令，加上 `--alert-port 9444`。重启 hub，以应用仅面向隧道内公司地址及该 TCP 端口的防火墙规则。公司主机已有的默认拒绝策略也需允许该流量。
 2. 确认 `tun-gva-site` 已持有公司侧隧道地址，再使用 `GVA_SITE_ALERT_VPN_BIND=10.253.17.1:9444` 启动 GVA。监听器使用现有 `GVA_SITE_CONTROL_TLS_CERT_FILE`、`GVA_SITE_CONTROL_TLS_KEY_FILE` 和 `GVA_SITE_CONTROL_TLS_CLIENT_CA_FILE`。公众号投递使用 `POST /api/site-control/agent/events`。服务端证书继续匹配夜莺 `[Center.SiteAccess].ControlOrigin` 的主机名。
 3. 在站点连接服务设置 `N9E_SITE_VPN_ALERT_PORT=9444`，在夜莺的 `[Center.SiteAccess]` 启用 `AlertPush = true` 并设置 `AlertPushSocket = "/run/n9e-site-vpn/alerts.sock"`。GVA 的站点通知许可和公众号设置沿用[微信渠道开通流程](../../aiDoc/frontend-backend/site-control.md#开通微信端)。
@@ -100,12 +104,28 @@ sudo GVA_SITE_VPN_HUB_DIR=/srv/gva-site-vpn \
 
 ### 接入 GVA 报警消息
 
-GVA 的私有告警监听器也接受 `POST /api/site-control/alerts/ingest`。在 GVA「报警消息 → 夜莺接入」为客户的 VPN 配置生成密钥。夜莺可启用原生单事件 Webhook，例如在负责发送的 Nightingale 告警进程配置中使用以下设置。隧道接入时，发送进程须能通过 OpenVPN 到达公司服务端的隧道地址。示例域名应解析到该地址，并匹配服务端证书。站点已使用全局 Webhook 时，可在对应的报警规则通知流程增加同样的 JSON 回调。
+每个发送站点在 GVA「报警消息 → 夜莺接入」生成独立令牌。两条线路均接受 `POST /api/site-control/alerts/ingest`，用同一站点密钥和同一 incident_id 即可切换线路。未关联 VPN 的业务站点可直接从公网入口上报。
+
+- 公网示例为 `https://gva.example.com/api/site-control/alerts/ingest`。显示域名默认取中控登录回调的 HTTPS 源，可用 `GVA_SITE_ALERT_PUBLIC_ORIGIN=https://gva.example.com` 指定。反向代理应向 GVA 转发 Authorization 请求头。
+- 隧道示例为 `http://10.253.17.1:9444/api/site-control/alerts/ingest`。在 hub 使用 `--alert-port 9444` 并限制流量仅来自隧道。中控直接监听时设置 `GVA_SITE_ALERT_VPN_BIND=10.253.17.1:9444` 和 `GVA_SITE_ALERT_VPN_ORIGIN=http://10.253.17.1:9444`。HTTP 源地址必须与隧道私有 IPv4 和端口一致。公网只用 HTTPS。两个 ORIGIN 均不含路径，单独设置 ORIGIN 不会开启监听。
+- VPN HTTP 入口只接收报警上报，使用站点令牌认证，不需要站点证书。夜莺发送进程需要有到隧道网关的路由，请避免让 HTTP 请求经过代理。原有未设置 VPN ORIGIN 或使用 HTTPS 的环境保留 TLS 模式。切勿用共享出口 IP、站点名称、设备 IP 或请求头中的站点 ID 作为身份。两个凭据冲突会返回 401。
+
+#### OpenVPN 在独立容器中时
+
+使用上文的 Docker 网桥时，隧道 IP 位于 OpenVPN 容器内。保留控制端口和登录端口，同时给 `prepare.py` 传入 `--alert-port 9444`，设置 `GVA_SITE_BRIDGE_ALERT_PORT=9444` 并更新桥接二进制和服务。GVA 设置 `GVA_SITE_ALERT_VPN_BIND=unix:/srv/gva-site-bridge/run/alerts.sock`，该目录须为 GVA 与网桥共享的私有目录（0700）。网桥只在隧道网关地址接收分配范围内的连接，将 HTTP 请求转发至私有套接字。保持上述 HTTP ORIGIN，网桥和中控的端口与协议配置须一致。
+
+worktree 预览可在私有 `identity.json` 配置 `siteControlMachineTLS`、`siteControlVPNHub`、`siteControlAutomationConfig`，另加 `"siteControlAlertVPN":{"socket":"/srv/gva-site-bridge/run/alerts.sock","origin":"http://10.253.17.1:9444"}`。验证时从站点 VPN 侧上报，并核对页面的最近入口。已有站点的环境需先核对固定地址、登记和证书，避免地址重复分配。
+
+#### 夜莺发送配置
+
+使用夜莺「2.0平台推送」时，将公网或 VPN 地址填入「GVA 报警接收地址」，将「复制令牌」得到的 43 个字符直接粘贴到「GVA 站点报警令牌」。夜莺发送时自动添加 `Bearer ` 前缀。旧版 GVA 复制的值需去掉开头的 `Bearer `（含空格），无需重新签发。
+
+手动配置通用 Webhook 时需要填写完整的 Authorization 值。夜莺可启用原生单事件 Webhook，例如在负责发送的 Nightingale 告警进程配置中使用以下设置。隧道接入时，发送进程须能通过 OpenVPN 到达公司服务端的隧道地址。站点已使用全局 Webhook 时，可在对应的报警规则通知流程增加同样的 JSON 回调。
 
 ```toml
 [Alert.Alerting.GlobalWebhook]
 Enable = true
-Url = "https://alerts.example.com:9444/api/site-control/alerts/ingest"
+Url = "http://10.253.17.1:9444/api/site-control/alerts/ingest"
 Headers = ["Authorization", "Bearer <GVA 生成的本站密钥>"]
 Timeout = 10
 SkipVerify = false

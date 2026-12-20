@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flipped-aurora/gin-vue-admin/server/internal/sitebridge"
+	"github.com/flipped-aurora/gin-vue-admin/server/plugin/sitecontrol"
 	"go.uber.org/zap"
 )
 
@@ -30,12 +32,64 @@ func startSiteControlTLS(handler http.Handler, routerPrefix string) (func(), err
 	if address == "" && alertAddress == "" {
 		return func() {}, nil
 	}
-	if alertAddress != "" {
+	if alertAddress != "" && !strings.HasPrefix(alertAddress, "unix:") {
 		bind, err := netip.ParseAddrPort(alertAddress)
 		if err != nil || !bind.Addr().Is4() || !bind.Addr().IsPrivate() || bind.Port() == 0 {
-			return nil, errors.New("告警 mTLS 入口须绑定 OpenVPN 服务端的私有 IPv4 地址和端口")
+			return nil, errors.New("VPN 报警入口须绑定 OpenVPN 服务端的私有 IPv4 地址和端口")
 		}
 	}
+	origin, err := sitecontrol.AlertVPNOrigin(alertAddress)
+	if err != nil {
+		return nil, err
+	}
+	plainAlerts := strings.HasPrefix(origin, "http://")
+	var machineTLS, alertTLS *tls.Config
+	if address != "" || !plainAlerts {
+		machineTLS, err = siteControlTLSConfig()
+		if err != nil {
+			return nil, err
+		}
+		if !plainAlerts {
+			alertTLS = machineTLS.Clone()
+			alertTLS.ClientAuth = tls.VerifyClientCertIfGiven
+		}
+	}
+	var servers []*http.Server
+	for _, entry := range []struct {
+		address string
+		handler http.Handler
+		config  *tls.Config
+	}{
+		{address, siteControlMachineRoutes(handler, routerPrefix), machineTLS},
+		{alertAddress, siteControlAlertRoutes(handler, routerPrefix), alertTLS},
+	} {
+		if entry.address == "" {
+			continue
+		}
+		var listener net.Listener
+		if socket, ok := strings.CutPrefix(entry.address, "unix:"); ok && entry.address == alertAddress {
+			listener, err = sitebridge.ListenAlerts(socket)
+		} else {
+			listener, err = net.Listen("tcp", entry.address)
+		}
+		if err != nil {
+			for _, server := range servers {
+				_ = server.Close()
+			}
+			return nil, err
+		}
+		servers = append(servers, serveSiteControl(listener, entry.handler, entry.config))
+	}
+	return func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		for _, server := range servers {
+			_ = server.Shutdown(ctx)
+		}
+	}, nil
+}
+
+func siteControlTLSConfig() (*tls.Config, error) {
 	cert, err := tls.LoadX509KeyPair(os.Getenv("GVA_SITE_CONTROL_TLS_CERT_FILE"), os.Getenv("GVA_SITE_CONTROL_TLS_KEY_FILE"))
 	if err != nil {
 		return nil, err
@@ -48,54 +102,31 @@ func startSiteControlTLS(handler http.Handler, routerPrefix string) (func(), err
 	if !clientCAs.AppendCertsFromPEM(pem) {
 		return nil, errors.New("站点授权 mTLS 的客户端 CA 文件无效")
 	}
-	machine := siteControlMachineRoutes(handler, routerPrefix)
-	var servers []*http.Server
-	for _, entry := range []struct {
-		address    string
-		handler    http.Handler
-		clientAuth tls.ClientAuthType
-	}{
-		{address, machine, tls.RequireAndVerifyClientCert},
-		{alertAddress, siteControlAlertRoutes(handler, routerPrefix), tls.VerifyClientCertIfGiven},
-	} {
-		if entry.address == "" {
-			continue
-		}
-		listener, err := net.Listen("tcp", entry.address)
-		if err != nil {
-			for _, server := range servers {
-				_ = server.Close()
-			}
-			return nil, err
-		}
-		servers = append(servers, serveSiteControlTLS(listener, entry.handler, cert, clientCAs, entry.clientAuth))
-	}
-	return func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		for _, server := range servers {
-			_ = server.Shutdown(ctx)
-		}
+	return &tls.Config{
+		MinVersion: tls.VersionTLS12, ClientAuth: tls.RequireAndVerifyClientCert,
+		ClientCAs: clientCAs, Certificates: []tls.Certificate{cert},
 	}, nil
 }
 
-func serveSiteControlTLS(listener net.Listener, handler http.Handler, cert tls.Certificate, clientCAs *x509.CertPool, clientAuth tls.ClientAuthType) *http.Server {
+func serveSiteControl(listener net.Listener, handler http.Handler, cfg *tls.Config) *http.Server {
 	server := &http.Server{
-		Handler:           handler,
+		Handler: handler, TLSConfig: cfg,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
-		IdleTimeout:       time.Minute,
+		IdleTimeout:       90 * time.Second,
 		MaxHeaderBytes:    32 << 10,
-		TLSConfig: &tls.Config{
-			MinVersion: tls.VersionTLS12, ClientAuth: clientAuth,
-			ClientCAs: clientCAs, Certificates: []tls.Certificate{cert},
-		},
 	}
 	go func() {
 		defer listener.Close()
-		if err := server.ServeTLS(listener, "", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			zap.L().Error("站点授权 mTLS listener 停止", zap.Error(err))
+		var err error
+		if cfg == nil {
+			err = server.Serve(listener)
+		} else {
+			err = server.ServeTLS(listener, "", "")
+		}
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			zap.L().Error("站点专用监听停止", zap.Error(err))
 		}
 	}()
 	return server
@@ -104,7 +135,7 @@ func serveSiteControlTLS(listener net.Listener, handler http.Handler, cert tls.C
 func siteControlAlertRoutes(next http.Handler, routerPrefix string) http.Handler {
 	machine := siteControlMachineRoutes(next, routerPrefix)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.TLS == nil || r.Method != http.MethodPost || r.URL.RawPath != "" {
+		if r.Method != http.MethodPost || r.URL.RawPath != "" {
 			http.NotFound(w, r)
 			return
 		}
@@ -112,7 +143,7 @@ func siteControlAlertRoutes(next http.Handler, routerPrefix string) http.Handler
 		case siteControlEventPath:
 			machine.ServeHTTP(w, r)
 		case siteAlertIngestPath:
-			forwardSiteControlRoute(next, routerPrefix, w, r)
+			forwardSiteControlRoute(next, routerPrefix, w, sitecontrol.WithAlertListener(r, true))
 		default:
 			http.NotFound(w, r)
 		}
@@ -133,6 +164,9 @@ func siteControlMachineRoutes(next http.Handler, routerPrefix string) http.Handl
 		default:
 			http.NotFound(w, r)
 			return
+		}
+		if r.URL.Path == siteAlertIngestPath {
+			r = sitecontrol.WithAlertListener(r, false)
 		}
 		forwardSiteControlRoute(next, routerPrefix, w, r)
 	})

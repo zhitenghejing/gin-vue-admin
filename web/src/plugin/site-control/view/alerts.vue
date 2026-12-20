@@ -2,14 +2,19 @@
   <section class="gva-table-box alert-page">
     <header class="alert-heading">
       <h2><el-icon><Bell /></el-icon> 报警消息</h2>
-      <el-button :icon="Connection" @click="openSetup">夜莺接入</el-button>
+      <div class="alert-actions">
+        <el-button :icon="Phone" @click="onCallDrawer.open()">报警电话</el-button>
+        <el-button :icon="Connection" @click="openSetup">夜莺接入</el-button>
+      </div>
     </header>
+
+    <OnCallDrawer ref="onCallDrawer" @saved="load" />
 
     <el-form class="alert-filters" aria-label="报警筛选" @submit.prevent="search">
       <el-input
         v-model="filter.q" :prefix-icon="Search" clearable maxlength="120"
         class="alert-keyword" aria-label="搜索报警"
-        placeholder="搜索客户、设备、IP 或报警内容" @clear="search"
+        placeholder="搜索客户、站点、设备或报警内容" @clear="search"
       />
       <el-select v-model="filter.severity" clearable placeholder="报警级别" aria-label="报警级别" @change="search">
         <el-option label="1 级 · 严重" :value="1" />
@@ -43,7 +48,12 @@
       @selection-change="selected = $event"
     >
       <el-table-column type="selection" width="44" :selectable="(row) => !row.readAt" />
-      <el-table-column prop="customerName" label="客户名称" min-width="125" show-overflow-tooltip />
+      <el-table-column label="客户 / 发送站点" min-width="158" show-overflow-tooltip>
+        <template #default="{ row }">
+          <div>{{ row.customerName }}</div>
+          <div class="alert-secondary">{{ row.siteName || row.siteId.slice(0, 8) }} · {{ ingressName(row.lastIngress) }}</div>
+        </template>
+      </el-table-column>
       <el-table-column label="设备" min-width="142" show-overflow-tooltip>
         <template #default="{ row }">
           <div>{{ row.deviceName || row.deviceIdent || '—' }}</div>
@@ -68,6 +78,12 @@
       </el-table-column>
       <el-table-column label="报警内容" min-width="165" show-overflow-tooltip>
         <template #default="{ row }"><span :class="{ 'alert-unread': !row.readAt }">{{ row.summary }}</span></template>
+      </el-table-column>
+      <el-table-column label="报警电话" width="112">
+        <template #default="{ row }">
+          <el-tag v-if="row.callStatus" :type="callType(row.callStatus)" size="small">{{ CALL_LABELS[row.callStatus] }}</el-tag>
+          <span v-else>—</span>
+        </template>
       </el-table-column>
       <el-table-column prop="handlerName" label="处理人" min-width="78" show-overflow-tooltip>
         <template #default="{ row }">{{ row.handlerName || '—' }}</template>
@@ -95,6 +111,9 @@
         <el-descriptions :column="2" border>
           <el-descriptions-item label="客户">{{ detail.customerName }}</el-descriptions-item>
           <el-descriptions-item label="设备">{{ detail.deviceName || '—' }}</el-descriptions-item>
+          <el-descriptions-item label="发送站点" :span="2">{{ detail.siteName || '—' }} · {{ detail.siteId }}</el-descriptions-item>
+          <el-descriptions-item label="首次入口">{{ ingressName(detail.firstIngress) }}</el-descriptions-item>
+          <el-descriptions-item label="最近入口">{{ ingressName(detail.lastIngress) }}</el-descriptions-item>
           <el-descriptions-item label="设备标识">{{ detail.deviceIdent || '—' }}</el-descriptions-item>
           <el-descriptions-item label="设备类型">{{ detail.deviceType || '—' }}</el-descriptions-item>
           <el-descriptions-item label="报警时间">{{ eventTime(detail.triggeredAt) }}</el-descriptions-item>
@@ -104,6 +123,25 @@
           <el-descriptions-item label="规则" :span="2">{{ detail.ruleName }}</el-descriptions-item>
         </el-descriptions>
         <p v-if="detail.details && detail.details !== detail.summary" class="alert-detail-text">{{ detail.details }}</p>
+
+        <div v-if="detail.callStatus" class="alert-handling">
+          <div class="alert-actions">
+            <strong>报警电话 · {{ CALL_LABELS[detail.callStatus] }}</strong>
+            <el-button link :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
+          </div>
+          <p v-if="detail.callStatus === 'waiting'" class="alert-secondary">按 1 确认截止时间 {{ formatDate(detail.callDue) }}</p>
+          <el-table v-if="detail.calls?.length" :data="detail.calls" size="small">
+            <el-table-column label="值班人" min-width="115">
+              <template #default="{ row }">{{ row.name }} {{ row.maskedPhone }}</template>
+            </el-table-column>
+            <el-table-column label="状态更新时间" min-width="145">
+              <template #default="{ row }">{{ formatDate(row.updatedAt) }}</template>
+            </el-table-column>
+            <el-table-column label="通话结果" width="100">
+              <template #default="{ row }">{{ CALL_LABELS[row.result] }}</template>
+            </el-table-column>
+          </el-table>
+        </div>
 
         <div class="alert-handling">
           <h3>处理记录</h3>
@@ -127,26 +165,36 @@
 
     <el-dialog v-model="setupOpen" title="夜莺接入" width="min(580px, 94vw)" destroy-on-close @closed="token = ''">
       <el-form label-position="top" @submit.prevent="generateToken">
-        <el-form-item label="Webhook 地址">
-          <el-input ref="urlInput" :model-value="webhookURL" readonly>
+        <p class="alert-secondary setup-note">在夜莺「2.0平台推送」中，选择下方一个地址填入「GVA 报警接收地址」。</p>
+        <el-form-item label="公网域名 · 报警接收地址">
+          <el-input v-if="webhookURL" ref="urlInput" :model-value="webhookURL" readonly>
             <template #append><el-button @click="copy(webhookURL, urlInput)">复制地址</el-button></template>
           </el-input>
+          <span v-else class="alert-secondary">{{ sourcesLoading ? '正在读取接入配置' : '未获取到公网 HTTPS 地址，请检查接入配置' }}</span>
         </el-form-item>
-        <el-form-item label="客户 VPN">
+        <el-form-item label="VPN 隧道 · 报警接收地址">
+          <el-input v-if="vpnWebhookURL" ref="vpnUrlInput" :model-value="vpnWebhookURL" readonly>
+            <template #append><el-button @click="copy(vpnWebhookURL, vpnUrlInput)">复制地址</el-button></template>
+          </el-input>
+          <span v-else class="alert-secondary">{{ vpnHint || (sourcesLoading ? '正在读取接入配置' : '读取接入配置失败，请重试') }}</span>
+          <span v-if="vpnWebhookURL.startsWith('http://')" class="alert-secondary">仅通过 VPN 隧道使用此 HTTP 地址，公网请使用上方 HTTPS 地址。</span>
+        </el-form-item>
+        <el-form-item label="发送站点">
           <el-select
-            v-model="source" filterable placeholder="选择要上报报警的客户" :loading="sourcesLoading"
-            no-data-text="暂无已关联客户的 VPN 配置" class="!w-full" @change="token = ''"
+            v-model="source" filterable placeholder="选择客户和夜莺发送站点" :loading="sourcesLoading"
+            no-data-text="请先登记业务站点或关联客户 VPN" class="!w-full" @change="token = ''"
           >
             <el-option v-for="item in sources" :key="item.siteId" :value="item.siteId" :label="item.label" />
           </el-select>
         </el-form-item>
-        <el-form-item v-if="token" label="Authorization 请求头">
-          <el-input ref="tokenInput" :model-value="'Bearer ' + token" readonly autocomplete="off">
-            <template #append><el-button @click="copy('Bearer ' + token, tokenInput)">复制请求头</el-button></template>
+        <el-form-item v-if="token" label="GVA 站点报警令牌">
+          <el-input ref="tokenInput" :model-value="token" readonly autocomplete="off">
+            <template #append><el-button @click="copy(token, tokenInput)">复制令牌</el-button></template>
           </el-input>
+          <span class="alert-secondary">令牌仅显示一次。直接粘贴到夜莺同名字段，无需添加 Bearer 前缀。</span>
         </el-form-item>
-        <p class="alert-secondary setup-note">在夜莺 Webhook 设置 POST 地址和 Authorization 请求头。接收 1、2 级故障和恢复事件。</p>
-        <el-button type="primary" native-type="submit" :disabled="!source" :loading="generating">生成上报密钥</el-button>
+        <p class="alert-secondary setup-note">每个站点使用独立令牌，公网和 VPN 共用。请勿跨站复制。</p>
+        <el-button type="primary" native-type="submit" :disabled="!source" :loading="generating">{{ token ? '重新生成令牌' : '生成上报令牌' }}</el-button>
       </el-form>
     </el-dialog>
   </section>
@@ -154,14 +202,28 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
-import { Bell, CircleCheck, Connection, Refresh, Search } from '@element-plus/icons-vue'
+import { Bell, CircleCheck, Connection, Phone, Refresh, Search } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import OnCallDrawer from './on-call-drawer.vue'
 import { formatDate } from '@/utils/format'
 import {
   getAlertMessages, getCustomerVPN, getSiteControl, issueAlertToken, markAlertMessagesRead, saveAlertHandling
 } from '../api/site-control.js'
 
 defineOptions({ name: 'SiteControlAlerts' })
+
+const onCallDrawer = ref()
+const CALL_LABELS = {
+  pending: '等待拨号', waiting: '等待确认', confirmed: '已按键确认', exhausted: '全员未确认',
+  stopped: '已停止', off_duty: '无人值班', unavailable: '网关未配置', expired: '任务过期',
+  calling: '已发起', answered: '已接通', busy: '忙线', no_answer: '未接听',
+  hangup: '挂断未确认', failed: '外呼失败', timeout: '确认超时'
+}
+const callType = (status) => {
+  if (status === 'confirmed') return 'success'
+  if (['exhausted', 'unavailable', 'expired'].includes(status)) return 'danger'
+  return ['pending', 'waiting'].includes(status) ? 'warning' : 'info'
+}
 
 const emptyFilter = () => ({ q: '', severity: undefined, status: '', read: '' })
 const filter = reactive(emptyFilter())
@@ -186,8 +248,11 @@ const token = ref('')
 const generating = ref(false)
 const urlInput = ref()
 const tokenInput = ref()
-const apiBase = (import.meta.env.VITE_BASE_API || '/api').replace(/\/$/, '')
-const webhookURL = new URL(apiBase + '/site-control/alerts/ingest', window.location.origin).href
+const webhookURL = ref('')
+const vpnWebhookURL = ref('')
+const vpnHint = ref('')
+const vpnUrlInput = ref()
+const ingressName = (value) => ({ public: '公网', vpn: 'VPN 隧道', machine: '机器专线' })[value] || '未记录入口'
 let requestNumber = 0
 
 function search() {
@@ -282,21 +347,38 @@ async function saveHandling() {
 }
 
 async function openSetup() {
+  if (sourcesLoading.value) return
   token.value = ''
   source.value = ''
   sources.value = []
+  webhookURL.value = ''
+  vpnWebhookURL.value = ''
+  vpnHint.value = ''
   setupOpen.value = true
   sourcesLoading.value = true
   try {
-    const [customers, bindings] = await Promise.all([getSiteControl(), getCustomerVPN()])
-    if (customers.code !== 0 || bindings.code !== 0) return
-    const names = new Map(customers.data.tenants.map((tenant) => [tenant.id, tenant.name]))
-    sources.value = bindings.data.filter((item) => names.has(item.tenantId)).map((item) => ({
-      siteId: item.siteId,
-      label: names.get(item.tenantId) + ' · ' + item.address
+    const customers = await getSiteControl()
+    if (customers.code !== 0) return
+    const { tenants, sites, alertPublicOrigin, alertVpnOrigin, alertVpnEnabled } = customers.data
+    const path = '/api/site-control/alerts/ingest'
+    if (alertPublicOrigin?.startsWith('https://')) webhookURL.value = alertPublicOrigin + path
+    if (alertVpnOrigin) vpnWebhookURL.value = alertVpnOrigin + path
+    vpnHint.value = alertVpnEnabled ? '隧道已监听，请配置 VPN 报警接收地址' : '当前环境未启用 VPN 报警监听'
+    const names = new Map(tenants.map((tenant) => [tenant.id, tenant.name]))
+    sources.value = sites.map((site) => ({
+      siteId: site.id,
+      label: [names.get(site.tenantId), site.name, site.tunnelAddress, site.id].filter(Boolean).join(' · ')
     }))
+    const registered = new Set(sites.flatMap((site) => [site.id, site.vpnSiteId]))
+    const bindings = await getCustomerVPN()
+    if (bindings.code !== 0) return
+    for (const item of bindings.data) {
+      if (names.has(item.tenantId) && !registered.has(item.siteId)) {
+        sources.value.push({ siteId: item.siteId, label: [names.get(item.tenantId), '独立 VPN', item.address, item.siteId].join(' · ') })
+      }
+    }
   } catch {
-    // The shared request handler shows transport errors.
+    // A failed VPN lookup does not remove registered business sites.
   } finally {
     sourcesLoading.value = false
   }
@@ -307,7 +389,7 @@ async function generateToken() {
   const site = source.value
   generating.value = true
   try {
-    await ElMessageBox.confirm('生成后，本站原有的上报密钥会立即失效。请同步更新夜莺的请求头。', '生成上报密钥', { type: 'warning' })
+    await ElMessageBox.confirm('生成后，本站原有令牌会立即失效。请同步更新夜莺中使用该令牌的所有推送配置。', '生成上报令牌', { type: 'warning' })
     if (source.value !== site || !setupOpen.value) return
     const result = await issueAlertToken(site)
     if (result.code === 0 && source.value === site && setupOpen.value) token.value = result.data.token
@@ -353,6 +435,7 @@ onMounted(load)
 }
 
 .alert-heading {
+  flex-wrap: wrap;
   justify-content: space-between;
   margin-bottom: 20px;
 }
