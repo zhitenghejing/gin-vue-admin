@@ -27,6 +27,7 @@ services:
       SSL_CERT_FILE: ${GVA_CA_BUNDLE_CONTAINER:-/etc/ssl/certs/ca-certificates.crt}
       GVA_IDENTITY_DIRECTORY_BASE_URL: ${GVA_IDENTITY_DIRECTORY_BASE_URL:-}
       GVA_SITE_CONTROL_ENABLED: "true"
+      GVA_ONCALL_CONFIG: "${GVA_ONCALL_CONFIG:-}"
       GVA_SITE_CONTROL_ADMIN_USER_IDS: "${GVA_SITE_CONTROL_ADMIN_USER_IDS:-}"
     volumes:
       - ${COMPANY_STATE_DIR:?Set the installation state directory}/gva:/app/config:ro

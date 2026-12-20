@@ -30,6 +30,7 @@ var (
 )
 
 type Service struct {
+	onCall     *callGateway
 	automation *siteAutomation
 	DB         *gorm.DB
 	Issuer     string
@@ -38,7 +39,7 @@ type Service struct {
 func (s Service) Migrate() error {
 	if err := s.DB.AutoMigrate(&wechatLoginClient{}, &wechatSetting{}, &Tenant{}, &Site{}, &MachineIdentity{}, &Person{}, &CustomerAssignment{}, &Grant{},
 		&GrantRevision{}, &Launch{}, &LaunchReceipt{}, &Audit{}, &Invitation{}, &EmployeeOpening{}, &vpnEnrollment{}, &vpnManagedSite{},
-		&alertMessage{}, &alertSourceToken{}, &vpnServerSelection{}, &siteOIDC{}, &nativeOIDCClient{}, &issuedSitePair{}, &siteInstallation{}, &customerLoginFlow{}, &customerSiteSession{}, &identityResource{}); err != nil {
+		&onCallPolicy{}, &alertMessage{}, &alertSourceToken{}, &vpnServerSelection{}, &siteOIDC{}, &nativeOIDCClient{}, &issuedSitePair{}, &siteInstallation{}, &customerLoginFlow{}, &customerSiteSession{}, &identityResource{}); err != nil {
 		return err
 	}
 	return migrateCustomerAssignments(s.DB)

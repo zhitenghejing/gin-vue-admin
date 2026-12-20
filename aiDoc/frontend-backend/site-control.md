@@ -182,7 +182,13 @@ dev3 使用已有的 OpenVPN 固定地址 `10.253.217.11`。公司侧 TCP 转发
 
 一级菜单「报警消息」记录夜莺的 1 级（严重）和 2 级（警告）故障及恢复。管理员可模糊搜索客户、设备名称、设备标识、设备类型、规则和报警内容，按级别、恢复、阅读状态及触发时间筛选。已读状态供管理员共享。处理记录保存操作人、故障原因、处理说明和后续建议，故障恢复状态随夜莺事件更新。
 
-在「夜莺接入」选择已关联客户的 VPN 配置并生成上报密钥。密钥仅在生成后显示，重新生成立即撤销旧密钥。客户或 VPN 配置移除后，相应密钥失效，已入库的历史报警保留。
+在「夜莺接入」选择发送站点并生成上报令牌。可选择已登记的业务站点（含无 VPN 的站点），或已关联客户的独立 VPN。管理员向 `POST /api/site-control/alerts/token` 提交 `{ "siteId": "站点 UUID" }`，返回的 `data.token` 仅显示一次。同一自动接入站点的业务 ID 和 VPN ID 共用一把密钥。重新签发时两端需同步更新。删除业务站点、客户或关联的 VPN 配置后，相应凭据失效，历史报警保留。
+
+公网和 VPN 使用相同路径。管理员概览中的 `alertPublicOrigin`、`alertVpnOrigin` 分别返回公网 HTTPS 和隧道内报警源地址。VPN HTTP 使用私有 IPv4 与端口并要求站点令牌，机器证书同步仍使用独立 mTLS 入口。旧环境可保留 TLS。`alertVpnEnabled` 表示是否配置专用监听，包含隧道地址直连和私有套接字网桥两种部署。报警列表可搜站点名称和 ID，行内的 `siteName` 是上报时的站点名称，`firstIngress` 和 `lastIngress` 分别记录首次、最近一次接收入口。入口标记由服务端监听器设置，`public` 表示常规 Web 入口，`vpn` 表示报警专用 VPN 监听，`machine` 表示兼容的机器 mTLS 监听。历史记录空值表示未记录。
+
+凭据确定发送站点。请求体中的客户和站点字段、来源 IP 及转发头均不参与授权。证书和密钥同时提交时必须都有效且属于同一站点。自动接入根据明确的安装绑定将 VPN ID 映射到业务站点 ID，独立 VPN 沿用自身 ID。两条线路用同一站点和同一事件标识去重，恢复可以切换线路。旧 VPN ID 下已有的事件继续沿用原记录，不重复生成电话任务。
+
+夜莺「2.0平台推送」的「GVA 站点报警令牌」只填写 43 个字符的原始令牌。GVA 的「复制令牌」直接复制 `data.token`，由夜莺发送时添加 `Bearer ` 前缀。
 
 夜莺原生 Webhook 将单条事件 JSON 对象发送到 `POST /api/site-control/alerts/ingest`，请求头为 `Content-Type: application/json` 和 `Authorization: Bearer <上报密钥>`。也可通过私有 TLS 监听器用已登记的站点代理证书认证。GVA 根据凭据确定客户。
 
@@ -202,6 +208,25 @@ dev3 使用已有的 OpenVPN 固定地址 `10.253.217.11`。公司侧 TCP 转发
 返回 `204` 表示已接收、已去重或该级别超出接收范围，`400` 表示格式无效，`401` 表示凭据无效，`503` 表示可重新投递。
 
 管理接口使用 GVA 管理员登录会话和托管中控权限。用 `GET /api/site-control/alerts` 分页查询，可传 `q`、`severity`、`status=firing|recovered`、`read=unread|read`、`from`、`to`、`page`、`pageSize`。时间区间包含开始时刻，结束时刻不包含。用 `POST /api/site-control/alerts/read` 提交 `{ "ids": [...] }` 标记已读，用 `POST /api/site-control/alerts/handling` 提交 `id`、`rootCause`、`handling` 和 `followUp` 保存处理记录。
+
+## 报警电话
+
+管理员在「报警消息 → 报警电话」管理客户排班。使用 `GET /api/site-control/alerts/oncall` 查询 `gatewayReady`、`tenants` 和 `policies`。后者含明文值班号码，仅供中控管理员配置。使用 `POST /api/site-control/alerts/oncall` 单独保存一位客户的配置。首次 version 为 0，后续传回当前版本，冲突时重新加载。示例如下。
+
+```json
+{
+  "tenantId": "77854dcb-5f05-471f-b2d2-babf26c09702",
+  "version": 0, "enabled": true, "includeWarnings": false, "timeoutSeconds": 90,
+  "shifts": [{
+    "days": [1,2,3,4,5,6,7], "start": "00:00", "end": "00:00",
+    "contacts": [{"name":"主班","phone":"13800000001"},{"name":"备班","phone":"13800000002"}]
+  }]
+}
+```
+
+- 每客户最多 32 班。按中控首次收到故障时的北京时间选择班次，周一为 1，周日为 7，按开始日计算。起始含、结束不含，结束早于开始即跨天，相同表示连续 24 小时。禁止重叠，空档不补拨。每班 1–5 人，电话号码为 7–15 位数字，可带 + 前缀。确认时限为 30–300 秒。
+- 仅新入库的 1 级故障触发，includeWarnings 开启后也处理 2 级。每人按序尝试一次，按 1 确认停止升级。已读不影响电话。保存处理记录、恢复、删除客户或更新排班会停止未完成任务。更换班次时间到达后，已启动的升级沿用原班次。
+- 报警列表新增 `callStatus`、`callDue` 及 `calls`。空状态表示不触发；pending 和 waiting 表示待拨与等待确认，callDue 分别表示待拨时间和确认截止时间。confirmed、exhausted、stopped、off_duty、expired、unavailable 分别表示已确认、无人确认、已停止、无人值班、任务过期、网关未配置。每条记录提供 callId、name、maskedPhone、startedAt、updatedAt 和 result。见[外呼与回调协议](../../deploy/company-install/README.md#报警电话网关)。
 
 ## 灰度与回退
 

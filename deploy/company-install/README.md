@@ -42,3 +42,48 @@
 - 运行期的致慧安装配置通过只读挂载提供。通过安装入口维护该配置。
 - 备份应包含致慧与 Keycloak 的 PostgreSQL 数据、致慧上传卷和私有安装状态目录。状态目录包含 JWT 签名密钥、令牌加密密钥及 OIDC 客户端凭据。
 - 夜莺仍由各客户站点独立部署。工程师远程入口、VPN 和站点双向 TLS 按[托管中控部署说明](../../aiDoc/frontend-backend/site-control.md)接入。
+
+## 报警电话网关
+
+GVA 收到[夜莺报警 Webhook](../site-vpn/README.md#接入-gva-报警消息)后查找客户值班表。公众号通知通道保持独立。电话默认关闭，启用前需要一个可播放语音、采集 DTMF 按键并回调 GVA 的 HTTPS 网关。
+
+1. 在公司安装目录 `$COMPANY_STATE_DIR/gva/oncall.json` 创建仅服务账号可读的配置文件。以下为占位示例。分别用 `openssl rand -hex 32` 生成两个独立密钥，并将它们配置到网关。密钥为 32–256 个可见 ASCII 字符，不含空格。
+2. 在安装环境中设置 `GVA_ONCALL_CONFIG=/app/config/oncall.json` 并重新创建 GVA 容器。直接启动后端时使用实际文件路径。两个 URL 均使用 HTTPS，无用户信息、查询参数或片段。回调走中控正常 API 入口，需确保网关能从获准的网络访问该地址。保持中控管理入口的网段限制。
+3. 在「报警消息 → 报警电话」选择客户，先在隔离测试网关验证排班、主班未接、备班按 1 和故障恢复，再启用生产排班。配置错误或缺失时无法启用新排班，现有报警仍入库。要停用并取消待拨任务，先在页面停用并保存，再移除网关配置。
+
+```json
+{
+  "endpoint": "https://voice.example.org/v1/calls",
+  "token": "<外呼请求密钥>",
+  "callbackUrl": "https://gva.example.org/api/site-control/alerts/oncall/callback",
+  "callbackToken": "<回调密钥>"
+}
+```
+
+### GVA 发起外呼
+
+GVA 向 `endpoint` 发送 JSON POST，带 `Authorization: Bearer <token>` 和 `Idempotency-Key: <callId>`。网关按 callId 去重，将 message 作为纯文本播报，在 10 秒内以 2xx 表示已受理。GVA 不跟随重定向。非 2xx 或请求失败会触发升级，包括响应超时，网关应尽快应答以避免同时呼叫多人。建议网关按号设置频率和费用上限。不同故障会独立发起电话。
+
+```json
+{
+  "alertId": "3ba31032-7ed9-4868-9cbe-0558db16c274",
+  "callId": "be4050ea-7218-4843-aa53-3678bda8db66",
+  "phone": "13800000001",
+  "message": "示例医院，磁盘空间不足。请按 1 确认接单。",
+  "callbackUrl": "https://gva.example.org/api/site-control/alerts/oncall/callback",
+  "timeoutSeconds": 90,
+  "confirmKey": "1"
+}
+```
+
+### 网关回调
+
+网关向预先核对过的 `callbackUrl` 发送 JSON POST，带 `Authorization: Bearer <callbackToken>`。原样返回 alertId 和 callId。按 1 时在挂断前立即回调以下事件，确认后不再发送挂断事件。
+
+```json
+{"alertId":"3ba31032-7ed9-4868-9cbe-0558db16c274","callId":"be4050ea-7218-4843-aa53-3678bda8db66","event":"dtmf","digit":"1"}
+```
+
+- `answered` 表示接通，仍需按键确认。未接听、忙线、失败和未确认挂断分别用 `no_answer`、`busy`、`failed` 和 `hangup`，无需 digit。这些事件结束本次尝试并安排下一位。
+- 从 GVA 发起该次呼叫开始计时，网关应在 timeoutSeconds 内结束呼叫。超时未确认自动升级。回调返回 204 表示已处理或已忽略过期、重复、非当前呼叫的事件。400 表示参数无效，401 表示鉴权失败，503 可在时限内重试。
+- GVA 每 2 秒检查到期任务，每个实例最多并发 8 个网关请求。先记录呼叫尝试再请求网关。进程在此期间中断时，重启后按超时升级，不重复拨打该次号码。待拨时间逾期超过 15 分钟时不再补拨。已提交给网关的通话无法由 GVA 撤回。

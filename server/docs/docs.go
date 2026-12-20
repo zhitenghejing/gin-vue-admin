@@ -4578,7 +4578,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "客户、设备、规则或报警内容",
+                        "description": "客户、站点、设备、规则或报警内容",
                         "name": "q",
                         "in": "query"
                     },
@@ -4689,7 +4689,7 @@ const docTemplate = `{
         },
         "/site-control/alerts/ingest": {
             "post": {
-                "description": "使用客户的上报密钥或私有监听器上已验证的站点代理证书。重复上报和超出级别范围的事件返回 204。",
+                "description": "公网 HTTPS 和 VPN 隧道 HTTP 共用站点上报密钥。私有 TLS 监听器也可用已验证的站点代理证书，双凭据须对应同一站点。重复上报和超出级别范围的事件返回 204。",
                 "consumes": [
                     "application/json"
                 ],
@@ -4742,6 +4742,112 @@ const docTemplate = `{
                 }
             }
         },
+        "/site-control/alerts/oncall": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "SiteControl"
+                ],
+                "summary": "查看客户电话值班表及网关配置状态",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/sitecontrol.onCallSettings"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "SiteControl"
+                ],
+                "summary": "更新客户电话值班表并停止旧排班待拨任务",
+                "parameters": [
+                    {
+                        "description": "按北京时间每周循环的值班表",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/sitecontrol.onCallPolicy"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/site-control/alerts/oncall/callback": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "SiteControlMachine"
+                ],
+                "summary": "外呼网关上报通话事件，按键 1 确认",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bearer \u003c外呼回调密钥\u003e",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "事件 answered、busy、no_answer、failed、hangup 或 dtmf（digit 为字符串 1）",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/sitecontrol.callEvent"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "description": "Unauthorized"
+                    },
+                    "503": {
+                        "description": "Service Unavailable"
+                    }
+                }
+            }
+        },
         "/site-control/alerts/read": {
             "post": {
                 "security": [
@@ -4784,10 +4890,10 @@ const docTemplate = `{
                 "tags": [
                     "SiteControl"
                 ],
-                "summary": "签发客户 VPN 的报警上报密钥并撤销上一个密钥",
+                "summary": "签发业务站点或客户 VPN 的报警上报密钥并撤销上一个密钥",
                 "parameters": [
                     {
-                        "description": "已关联客户的 VPN 配置",
+                        "description": "业务站点或已关联客户的 VPN 配置 ID",
                         "name": "body",
                         "in": "body",
                         "required": true,
@@ -14509,6 +14615,15 @@ const docTemplate = `{
         "sitecontrol.Overview": {
             "type": "object",
             "properties": {
+                "alertPublicOrigin": {
+                    "type": "string"
+                },
+                "alertVpnEnabled": {
+                    "type": "boolean"
+                },
+                "alertVpnOrigin": {
+                    "type": "string"
+                },
                 "assignments": {
                     "type": "array",
                     "items": {
@@ -15016,6 +15131,18 @@ const docTemplate = `{
         "sitecontrol.alertMessage": {
             "type": "object",
             "properties": {
+                "callDue": {
+                    "type": "string"
+                },
+                "callStatus": {
+                    "type": "string"
+                },
+                "calls": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/sitecontrol.onCallAttempt"
+                    }
+                },
                 "customerName": {
                     "type": "string"
                 },
@@ -15029,6 +15156,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "deviceType": {
+                    "type": "string"
+                },
+                "firstIngress": {
                     "type": "string"
                 },
                 "followUp": {
@@ -15049,6 +15179,9 @@ const docTemplate = `{
                 "incidentId": {
                     "type": "string"
                 },
+                "lastIngress": {
+                    "type": "string"
+                },
                 "readAt": {
                     "type": "string"
                 },
@@ -15065,6 +15198,9 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "siteId": {
+                    "type": "string"
+                },
+                "siteName": {
                     "type": "string"
                 },
                 "summary": {
@@ -15116,6 +15252,23 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "token": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitecontrol.callEvent": {
+            "type": "object",
+            "properties": {
+                "alertId": {
+                    "type": "string"
+                },
+                "callId": {
+                    "type": "string"
+                },
+                "digit": {
+                    "type": "string"
+                },
+                "event": {
                     "type": "string"
                 }
             }
@@ -15277,6 +15430,110 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "trigger_value": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitecontrol.onCallAttempt": {
+            "type": "object",
+            "properties": {
+                "callId": {
+                    "type": "string"
+                },
+                "maskedPhone": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "result": {
+                    "type": "string"
+                },
+                "startedAt": {
+                    "type": "string"
+                },
+                "updatedAt": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitecontrol.onCallContact": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "phone": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitecontrol.onCallPolicy": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                },
+                "includeWarnings": {
+                    "type": "boolean"
+                },
+                "shifts": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/sitecontrol.onCallShift"
+                    }
+                },
+                "tenantId": {
+                    "type": "string"
+                },
+                "timeoutSeconds": {
+                    "type": "integer"
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "sitecontrol.onCallSettings": {
+            "type": "object",
+            "properties": {
+                "gatewayReady": {
+                    "type": "boolean"
+                },
+                "policies": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/sitecontrol.onCallPolicy"
+                    }
+                },
+                "tenants": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/sitecontrol.Tenant"
+                    }
+                }
+            }
+        },
+        "sitecontrol.onCallShift": {
+            "type": "object",
+            "properties": {
+                "contacts": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/sitecontrol.onCallContact"
+                    }
+                },
+                "days": {
+                    "description": "Monday = 1",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "end": {
+                    "type": "string"
+                },
+                "start": {
                     "type": "string"
                 }
             }

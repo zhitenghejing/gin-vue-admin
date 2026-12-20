@@ -23,9 +23,34 @@ func TestFixedHubEndpoints(t *testing.T) {
 	}
 	require.True(t, cfg.allowed(netip.MustParseAddr("10.12.0.2")))
 	require.True(t, cfg.allowed(netip.MustParseAddr("10.12.0.254")))
+	for _, port := range []int{-1, 65536, cfg.Port, cfg.ControlPort, cfg.IssuerPort} {
+		cfg.AlertPort = port
+		_, err := StartVPN(t.Context(), cfg)
+		require.ErrorIs(t, err, errConfig)
+	}
+	cfg.AlertPort = 0
 	cfg.IssuerPort = cfg.ControlPort
 	_, err := StartVPN(t.Context(), cfg)
 	require.Error(t, err)
+}
+
+func TestPrivateAlertListener(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "alerts.sock")
+	require.NoError(t, os.Chmod(dir, 0755))
+	_, err := ListenAlerts(path)
+	require.ErrorIs(t, err, errConfig)
+	require.NoError(t, os.Chmod(dir, 0700))
+	_, err = ListenAlerts(filepath.Join(dir, "issuer.sock"))
+	require.ErrorIs(t, err, errConfig)
+	ln, err := ListenAlerts(path)
+	require.NoError(t, err)
+	defer ln.Close()
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	require.Equal(t, os.FileMode(0600), info.Mode().Perm())
+	_, err = ListenAlerts(path)
+	require.ErrorIs(t, err, errConfig)
 }
 
 func TestHostCompanyIssuer(t *testing.T) {

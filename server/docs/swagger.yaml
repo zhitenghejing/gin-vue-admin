@@ -2081,6 +2081,12 @@ definitions:
     type: object
   sitecontrol.Overview:
     properties:
+      alertPublicOrigin:
+        type: string
+      alertVpnEnabled:
+        type: boolean
+      alertVpnOrigin:
+        type: string
       assignments:
         items:
           $ref: '#/definitions/sitecontrol.CustomerAssignment'
@@ -2414,6 +2420,14 @@ definitions:
     type: object
   sitecontrol.alertMessage:
     properties:
+      callDue:
+        type: string
+      callStatus:
+        type: string
+      calls:
+        items:
+          $ref: '#/definitions/sitecontrol.onCallAttempt'
+        type: array
       customerName:
         type: string
       details:
@@ -2423,6 +2437,8 @@ definitions:
       deviceName:
         type: string
       deviceType:
+        type: string
+      firstIngress:
         type: string
       followUp:
         type: string
@@ -2436,6 +2452,8 @@ definitions:
         type: string
       incidentId:
         type: string
+      lastIngress:
+        type: string
       readAt:
         type: string
       recoveredAt:
@@ -2447,6 +2465,8 @@ definitions:
       severity:
         type: integer
       siteId:
+        type: string
+      siteName:
         type: string
       summary:
         type: string
@@ -2480,6 +2500,17 @@ definitions:
   sitecontrol.alertTokenResult:
     properties:
       token:
+        type: string
+    type: object
+  sitecontrol.callEvent:
+    properties:
+      alertId:
+        type: string
+      callId:
+        type: string
+      digit:
+        type: string
+      event:
         type: string
     type: object
   sitecontrol.channelInput:
@@ -2585,6 +2616,74 @@ definitions:
       trigger_time:
         type: integer
       trigger_value:
+        type: string
+    type: object
+  sitecontrol.onCallAttempt:
+    properties:
+      callId:
+        type: string
+      maskedPhone:
+        type: string
+      name:
+        type: string
+      result:
+        type: string
+      startedAt:
+        type: string
+      updatedAt:
+        type: string
+    type: object
+  sitecontrol.onCallContact:
+    properties:
+      name:
+        type: string
+      phone:
+        type: string
+    type: object
+  sitecontrol.onCallPolicy:
+    properties:
+      enabled:
+        type: boolean
+      includeWarnings:
+        type: boolean
+      shifts:
+        items:
+          $ref: '#/definitions/sitecontrol.onCallShift'
+        type: array
+      tenantId:
+        type: string
+      timeoutSeconds:
+        type: integer
+      version:
+        type: integer
+    type: object
+  sitecontrol.onCallSettings:
+    properties:
+      gatewayReady:
+        type: boolean
+      policies:
+        items:
+          $ref: '#/definitions/sitecontrol.onCallPolicy'
+        type: array
+      tenants:
+        items:
+          $ref: '#/definitions/sitecontrol.Tenant'
+        type: array
+    type: object
+  sitecontrol.onCallShift:
+    properties:
+      contacts:
+        items:
+          $ref: '#/definitions/sitecontrol.onCallContact'
+        type: array
+      days:
+        description: Monday = 1
+        items:
+          type: integer
+        type: array
+      end:
+        type: string
+      start:
         type: string
     type: object
   sitecontrol.removalRequest:
@@ -6278,7 +6377,7 @@ paths:
   /site-control/alerts:
     get:
       parameters:
-      - description: 客户、设备、规则或报警内容
+      - description: 客户、站点、设备、规则或报警内容
         in: query
         name: q
         type: string
@@ -6354,7 +6453,8 @@ paths:
     post:
       consumes:
       - application/json
-      description: 使用客户的上报密钥或私有监听器上已验证的站点代理证书。重复上报和超出级别范围的事件返回 204。
+      description: 公网 HTTPS 和 VPN 隧道 HTTP 共用站点上报密钥。私有 TLS 监听器也可用已验证的站点代理证书，双凭据须对应同一站点。重复上报和超出级别范围的事件返回
+        204。
       parameters:
       - description: Bearer <上报密钥>
         in: header
@@ -6386,6 +6486,69 @@ paths:
       summary: 接收夜莺原生 Webhook 的 1、2 级故障及恢复事件
       tags:
       - SiteControlMachine
+  /site-control/alerts/oncall:
+    get:
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/sitecontrol.onCallSettings'
+              type: object
+      security:
+      - ApiKeyAuth: []
+      summary: 查看客户电话值班表及网关配置状态
+      tags:
+      - SiteControl
+    post:
+      parameters:
+      - description: 按北京时间每周循环的值班表
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.onCallPolicy'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - ApiKeyAuth: []
+      summary: 更新客户电话值班表并停止旧排班待拨任务
+      tags:
+      - SiteControl
+  /site-control/alerts/oncall/callback:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Bearer <外呼回调密钥>
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: 事件 answered、busy、no_answer、failed、hangup 或 dtmf（digit 为字符串 1）
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.callEvent'
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+        "401":
+          description: Unauthorized
+        "503":
+          description: Service Unavailable
+      summary: 外呼网关上报通话事件，按键 1 确认
+      tags:
+      - SiteControlMachine
   /site-control/alerts/read:
     post:
       parameters:
@@ -6408,7 +6571,7 @@ paths:
   /site-control/alerts/token:
     post:
       parameters:
-      - description: 已关联客户的 VPN 配置
+      - description: 业务站点或已关联客户的 VPN 配置 ID
         in: body
         name: body
         required: true
@@ -6426,7 +6589,7 @@ paths:
               type: object
       security:
       - ApiKeyAuth: []
-      summary: 签发客户 VPN 的报警上报密钥并撤销上一个密钥
+      summary: 签发业务站点或客户 VPN 的报警上报密钥并撤销上一个密钥
       tags:
       - SiteControl
   /site-control/assignment:

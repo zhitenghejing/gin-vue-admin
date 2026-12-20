@@ -5,6 +5,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"gorm.io/gorm"
 )
 
 type alertQuery struct {
@@ -38,10 +40,10 @@ func (s Service) alerts(ctx context.Context, filter alertQuery) (alertPage, erro
 	query := s.DB.WithContext(ctx).Model(&alertMessage{})
 	if keyword != "" {
 		pattern := "%" + alertSearchEscape.Replace(strings.ToLower(keyword)) + "%"
-		query = query.Where(`(LOWER(customer_name) LIKE ? ESCAPE '!' OR LOWER(device_name) LIKE ? ESCAPE '!'
+		query = query.Where(`(LOWER(customer_name) LIKE ? ESCAPE '!' OR LOWER(site_name) LIKE ? ESCAPE '!' OR LOWER(site_id) LIKE ? ESCAPE '!' OR LOWER(device_name) LIKE ? ESCAPE '!'
 			OR LOWER(device_ident) LIKE ? ESCAPE '!' OR LOWER(device_type) LIKE ? ESCAPE '!'
 			OR LOWER(rule_name) LIKE ? ESCAPE '!' OR LOWER(summary) LIKE ? ESCAPE '!')`,
-			pattern, pattern, pattern, pattern, pattern, pattern)
+			pattern, pattern, pattern, pattern, pattern, pattern, pattern, pattern)
 	}
 	if filter.Severity != 0 {
 		query = query.Where("severity = ?", filter.Severity)
@@ -106,12 +108,17 @@ func (s Service) handleAlert(ctx context.Context, actor uint, name string, input
 		utf8.RuneCountInString(input.Handling) > 2000 || utf8.RuneCountInString(input.FollowUp) > 2000 {
 		return ErrInvalid
 	}
-	result := s.DB.WithContext(ctx).Model(&alertMessage{}).Where("id = ?", input.ID).Updates(map[string]any{
-		"handled_at": time.Now().UTC(), "handled_by": actor, "handler_name": alertText(255, name),
-		"root_cause": input.RootCause, "handling": input.Handling, "follow_up": input.FollowUp,
+	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := stopOnCall(tx.Where("id = ?", input.ID)); err != nil {
+			return err
+		}
+		result := tx.Model(&alertMessage{}).Where("id = ?", input.ID).Updates(map[string]any{
+			"handled_at": time.Now().UTC(), "handled_by": actor, "handler_name": alertText(255, name),
+			"root_cause": input.RootCause, "handling": input.Handling, "follow_up": input.FollowUp,
+		})
+		if result.Error == nil && result.RowsAffected == 0 {
+			return ErrInvalid
+		}
+		return result.Error
 	})
-	if result.Error == nil && result.RowsAffected == 0 {
-		return ErrInvalid
-	}
-	return result.Error
 }

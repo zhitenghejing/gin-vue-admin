@@ -21,6 +21,7 @@ func main() {
 	flag.IntVar(&cfg.Port, "site-port", 8443, "Nightingale mTLS port")
 	flag.IntVar(&cfg.ControlPort, "control-port", 30445, "machine mTLS port on the VPN")
 	flag.IntVar(&cfg.IssuerPort, "issuer-port", 30446, "Keycloak TLS port on the VPN")
+	flag.IntVar(&cfg.AlertPort, "alert-port", 0, "optional alarm port on the VPN")
 	flag.Parse()
 	var err error
 	cfg.Subnet, err = netip.ParsePrefix(*network)

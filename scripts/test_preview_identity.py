@@ -10,6 +10,30 @@ import preview_identity as identity
 
 
 class IdentityPreviewTests(unittest.TestCase):
+    def test_vpn_alert_http_requires_private_address_and_port(self):
+        alert = {'socket': '/private/run/alerts.sock', 'origin': 'http://10.10.12.1:9444'}
+        cfg = {'siteControlAdminIds': [1], 'siteControlAlertVPN': alert}
+        env = preview.site_control_environment(cfg)
+        self.assertEqual(env['GVA_SITE_ALERT_VPN_ORIGIN'], alert['origin'])
+        for origin in ('http://example.test:9444', 'http://8.8.8.8:9444', 'http://127.0.0.1:9444',
+                       'http://10.10.12.1', 'http://10.10.12.1:9444/path', 'http://u@10.10.12.1:9444'):
+            with self.subTest(origin=origin), self.assertRaises(RuntimeError):
+                preview.site_control_environment({**cfg, 'siteControlAlertVPN': {**alert, 'origin': origin}})
+
+    def test_vpn_alert_https_needs_machine_tls(self):
+        alert = {'socket': '/private/run/alerts.sock', 'origin': 'https://10.10.12.1:9444'}
+        cfg = {'siteControlAdminIds': [1], 'siteControlAlertVPN': alert}
+        with self.assertRaises(RuntimeError):
+            preview.site_control_environment(cfg)
+        cfg['siteControlMachineTLS'] = {'bind': '127.0.0.1:30445', 'certificateFile': '/p/control.crt',
+                                       'keyFile': '/p/control.key', 'clientCAFile': '/p/ca.crt'}
+        env = preview.site_control_environment(cfg)
+        self.assertEqual(env['GVA_SITE_ALERT_VPN_BIND'], 'unix:/private/run/alerts.sock')
+        self.assertEqual(env['GVA_SITE_ALERT_VPN_ORIGIN'], alert['origin'])
+        for bad in ({'socket': '/private/run/control.sock'}, {'origin': 'ftp://10.10.12.1:9444'}):
+            with self.assertRaises(RuntimeError):
+                preview.site_control_environment({**cfg, 'siteControlAlertVPN': {**alert, **bad}})
+
     def test_site_control_machine_tls_is_bound_to_preview_loopback(self):
         tls = {'bind': '127.0.0.1:30442', 'certificateFile': '/preview/control.crt',
                'keyFile': '/preview/control.key', 'clientCAFile': '/preview/ca.crt'}

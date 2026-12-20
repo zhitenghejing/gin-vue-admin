@@ -131,3 +131,112 @@ func TestNightingaleLegacyWebhookAndVerifiedSiteCertificate(t *testing.T) {
 	require.Equal(t, site.ID, result.List[0].SiteID)
 	require.Equal(t, start+600, *result.List[0].RecoveredAt)
 }
+
+func TestAlertSenderAcrossPublicAndVPN(t *testing.T) {
+	ctx := t.Context()
+	s := openService(t)
+	s.onCall = &callGateway{}
+	raw := []byte("agent of mapped installation")
+	sum := sha256.Sum256(raw)
+	site := newSite(t, s, hex.EncodeToString(sum[:]), credentialDigest("gateway"))
+	other := newSite(t, s, credentialDigest("other-agent"), credentialDigest("other-gateway"))
+	require.NoError(t, s.saveOnCall(ctx, 1, testPolicy(site.TenantID)))
+	vpn := vpnManagedSite{ID: uuid.NewString(), TunnelAddress: "10.253.17.12", TenantID: site.TenantID, Name: "VPN alias"}
+	require.NoError(t, s.DB.Create(&vpn).Error)
+	require.NoError(t, s.DB.Create(&siteInstallation{SiteID: site.ID, VPNID: vpn.ID, Address: vpn.TunnelAddress}).Error)
+	cfg := &vpnConfig{managed: &vpnManagedCCD{}}
+	old, err := s.issueAlertToken(ctx, cfg, 1, vpn.ID)
+	require.NoError(t, err)
+	key, err := s.issueAlertToken(ctx, cfg, 1, site.ID)
+	require.NoError(t, err)
+	otherKey, err := s.issueAlertToken(ctx, nil, 1, other.ID)
+	require.NoError(t, err)
+	engine := gin.New()
+	api := API{service: s, vpn: cfg}
+	engine.POST("/ingest", api.ingestAlert)
+	incident := uuid.NewString()
+	start := time.Now().Unix() - 100
+	push := func(token string, tunnel, certified, recovered bool) int {
+		body, err := json.Marshal(map[string]any{
+			"incident_id": incident, "severity": 1, "rule_name": "同名告警", "trigger_time": start,
+			"is_recovered": recovered, "recover_time": start + 30, "siteId": other.ID, "tenantId": other.TenantID, "siteName": "伪造", "ingress": "vpn",
+		})
+		require.NoError(t, err)
+		req := httptest.NewRequest("POST", "https://ingest.invalid/ingest", bytes.NewReader(body))
+		req.Header.Set("X-Forwarded-For", vpn.TunnelAddress)
+		req.Header.Set("X-Alert-Ingress", "vpn")
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		if tunnel {
+			req = WithAlertListener(req, true)
+		}
+		if certified {
+			cert := &x509.Certificate{Raw: raw, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+			req.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert}, VerifiedChains: [][]*x509.Certificate{{cert}}}
+		}
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	require.Equal(t, 401, push("", true, false, false))
+	require.Equal(t, 401, push(old, false, false, false))
+	require.Equal(t, 401, push(otherKey, true, true, false))
+	require.Equal(t, 204, push(key, false, false, false))
+	page, err := s.alerts(ctx, alertQuery{Keyword: site.ID, Page: 1, PageSize: 10})
+	require.NoError(t, err)
+	require.Len(t, page.List, 1)
+	row := page.List[0]
+	require.Equal(t, site.Name, row.SiteName)
+	require.Equal(t, site.TenantID, row.TenantID)
+	require.Equal(t, "public", row.FirstIngress)
+	require.Equal(t, "pending", row.CallStatus)
+	call, err := s.claimCall(ctx, row.ID, time.Now().UTC())
+	require.NoError(t, err)
+	require.NotEmpty(t, call.CallID)
+	require.Equal(t, 204, push(key, true, true, false))
+	require.Equal(t, 204, push("", true, true, true))
+	require.Equal(t, 204, push(otherKey, false, false, false))
+	page, err = s.alerts(ctx, alertQuery{Keyword: site.Name, Page: 1, PageSize: 10})
+	require.NoError(t, err)
+	require.Len(t, page.List, 2)
+	after := loadCallAlert(t, s, row.ID)
+	require.Equal(t, "public", after.FirstIngress)
+	require.Equal(t, "vpn", after.LastIngress)
+	require.Equal(t, "stopped", after.CallStatus)
+	require.Equal(t, start+30, *after.RecoveredAt)
+	require.Len(t, after.Calls, 1)
+	// A legacy VPN-keyed firing event must not get a second call after upgrading.
+	incident = uuid.NewString()
+	legacy, err := (nightingaleAlert{IncidentID: incident, Severity: 1, RuleName: "原有报警", TriggerTime: start}).message(vpn.ID, Tenant{ID: site.TenantID})
+	require.NoError(t, err)
+	require.NoError(t, s.saveAlert(ctx, legacy))
+	require.Equal(t, 204, push(key, false, false, false))
+	require.Equal(t, 204, push("", true, true, true))
+	page, err = s.alerts(ctx, alertQuery{Page: 1, PageSize: 10})
+	require.NoError(t, err)
+	require.Len(t, page.List, 3)
+	require.Equal(t, "stopped", loadCallAlert(t, s, legacy.ID).CallStatus)
+	require.NoError(t, s.DB.Delete(&vpn).Error)
+	require.Equal(t, 401, push(key, false, false, false))
+}
+
+func TestDirectAlertKeyDoesNotDependOnVPN(t *testing.T) {
+	s := openService(t)
+	site := newSite(t, s, credentialDigest("agent"), credentialDigest("gateway"))
+	key, err := s.issueAlertToken(t.Context(), nil, 1, site.ID)
+	require.NoError(t, err)
+	r := httptest.NewRequest("POST", "/ingest", nil)
+	r.Header.Set("Authorization", "Bearer "+key)
+	sender, err := s.alertSource(r, nil)
+	require.NoError(t, err)
+	require.Equal(t, site.ID, sender.SiteID)
+	require.Equal(t, site.TenantID, sender.Tenant.ID)
+	r.Header.Add("Authorization", "Bearer "+key)
+	_, err = s.alertSource(r, nil)
+	require.ErrorIs(t, err, ErrDenied)
+	r.Header.Set("Authorization", "Bearer "+key)
+	require.NoError(t, s.deleteSite(t.Context(), nil, nil, 1, removalRequest{ID: site.ID, TenantID: site.TenantID}))
+	_, err = s.alertSource(r, nil)
+	require.Error(t, err)
+}

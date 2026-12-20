@@ -31,6 +31,9 @@ type API struct {
 }
 
 type Overview struct {
+	AlertPublicOrigin   string               `json:"alertPublicOrigin"`
+	AlertVPNOrigin      string               `json:"alertVpnOrigin"`
+	AlertVPNEnabled     bool                 `json:"alertVpnEnabled"`
 	Cleanup             map[string]int64     `json:"cleanup"`
 	AutoConnect         bool                 `json:"autoConnect"`
 	OnboardingGuide     string               `json:"onboardingGuide,omitempty"`
@@ -126,7 +129,16 @@ func (a API) overview(c *gin.Context) {
 		writeResult(c, nil, err)
 		return
 	}
+	alertBind := strings.TrimSpace(os.Getenv("GVA_SITE_ALERT_VPN_BIND"))
+	alertOrigin, err := AlertVPNOrigin(alertBind)
+	if err != nil {
+		writeResult(c, nil, err)
+		return
+	}
 	data := Overview{
+		AlertVPNOrigin:      alertOrigin,
+		AlertPublicOrigin:   configuredOrigin("GVA_SITE_ALERT_PUBLIC_ORIGIN", enrollmentOrigin(global.GVA_CONFIG.Identity.RedirectURL)),
+		AlertVPNEnabled:     alertBind != "",
 		AutoConnect:         a.service.automation != nil,
 		CertificateIssuance: a.certIssuer.available(),
 		Tenants:             []Tenant{}, Sites: []Site{}, People: []Person{}, Assignments: []CustomerAssignment{}, Engineers: engineers,

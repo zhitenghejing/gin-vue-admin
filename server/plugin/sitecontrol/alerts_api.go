@@ -24,7 +24,7 @@ type alertIngestError struct {
 // ingestAlert godoc
 // @Tags SiteControlMachine
 // @Summary 接收夜莺原生 Webhook 的 1、2 级故障及恢复事件
-// @Description 使用客户的上报密钥或私有监听器上已验证的站点代理证书。重复上报和超出级别范围的事件返回 204。
+// @Description 公网 HTTPS 和 VPN 隧道 HTTP 共用站点上报密钥。私有 TLS 监听器也可用已验证的站点代理证书，双凭据须对应同一站点。重复上报和超出级别范围的事件返回 204。
 // @Accept json
 // @Produce json
 // @Param Authorization header string false "Bearer <上报密钥>"
@@ -36,7 +36,7 @@ type alertIngestError struct {
 // @Router /site-control/alerts/ingest [post]
 func (a API) ingestAlert(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
-	siteID, tenant, err := a.service.alertSource(c.Request, a.vpn)
+	sender, err := a.service.alertSource(c.Request, a.vpn)
 	switch {
 	case errors.Is(err, ErrDenied), errors.Is(err, gorm.ErrRecordNotFound):
 		c.JSON(http.StatusUnauthorized, alertIngestError{Error: "站点报警凭据无效"})
@@ -55,11 +55,14 @@ func (a API) ingestAlert(c *gin.Context) {
 		c.Status(http.StatusNoContent)
 		return
 	}
-	message, err := event.message(siteID, tenant)
+	message, err := event.message(sender.SiteID, sender.Tenant)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, alertIngestError{Error: "报警标识、故障时间或规则名称无效"})
 		return
 	}
+	message.SiteName, message.legacyVPNID = sender.Name, sender.VPNID
+	message.FirstIngress = AlertIngress(c.Request.Context())
+	message.LastIngress = message.FirstIngress
 	if err := a.service.saveAlert(c.Request.Context(), message); err != nil {
 		c.JSON(http.StatusServiceUnavailable, alertIngestError{Error: "报警保存暂不可用"})
 		return
@@ -71,7 +74,7 @@ func (a API) ingestAlert(c *gin.Context) {
 // @Tags SiteControl
 // @Summary 分页查询报警消息
 // @Security ApiKeyAuth
-// @Param q query string false "客户、设备、规则或报警内容"
+// @Param q query string false "客户、站点、设备、规则或报警内容"
 // @Param severity query int false "1 或 2，省略时查询所有级别"
 // @Param status query string false "firing 或 recovered"
 // @Param read query string false "unread 或 read"
@@ -142,9 +145,9 @@ func (a API) saveAlertHandling(c *gin.Context) {
 
 // rotateAlertToken godoc
 // @Tags SiteControl
-// @Summary 签发客户 VPN 的报警上报密钥并撤销上一个密钥
+// @Summary 签发业务站点或客户 VPN 的报警上报密钥并撤销上一个密钥
 // @Security ApiKeyAuth
-// @Param body body vpnCodeRequest true "已关联客户的 VPN 配置"
+// @Param body body vpnCodeRequest true "业务站点或已关联客户的 VPN 配置 ID"
 // @Success 200 {object} response.Response{data=alertTokenResult}
 // @Router /site-control/alerts/token [post]
 func (a API) rotateAlertToken(c *gin.Context) {
