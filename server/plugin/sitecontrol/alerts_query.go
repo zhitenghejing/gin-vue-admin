@@ -10,6 +10,8 @@ import (
 )
 
 type alertQuery struct {
+	actor *Actor // server-only scope; never bound from request
+
 	Keyword  string `form:"q"`
 	Severity int    `form:"severity"`
 	Status   string `form:"status"`
@@ -21,6 +23,7 @@ type alertQuery struct {
 }
 
 type alertPage struct {
+	ReadOnly bool           `json:"readOnly"`
 	List     []alertMessage `json:"list"`
 	Total    int64          `json:"total"`
 	Page     int            `json:"page"`
@@ -38,6 +41,18 @@ func (s Service) alerts(ctx context.Context, filter alertQuery) (alertPage, erro
 		return out, ErrInvalid
 	}
 	query := s.DB.WithContext(ctx).Model(&alertMessage{})
+	if filter.actor != nil {
+		out.ReadOnly = true
+		person, err := personForActor(s.DB.WithContext(ctx), *filter.actor)
+		if err != nil {
+			if err == ErrDenied {
+				return out, nil
+			}
+			return out, err
+		}
+		assigned := s.DB.Model(&CustomerAssignment{}).Select("tenant_id").Where("person_id = ? AND admin_user_id = ? AND active = ?", person.ID, filter.actor.ID, true)
+		query = query.Where("tenant_id IN (?)", assigned)
+	}
 	if keyword != "" {
 		pattern := "%" + alertSearchEscape.Replace(strings.ToLower(keyword)) + "%"
 		query = query.Where(`(LOWER(customer_name) LIKE ? ESCAPE '!' OR LOWER(site_name) LIKE ? ESCAPE '!' OR LOWER(site_id) LIKE ? ESCAPE '!' OR LOWER(device_name) LIKE ? ESCAPE '!'

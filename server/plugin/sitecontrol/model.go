@@ -14,8 +14,9 @@ const (
 )
 
 type Tenant struct {
-	ID   string `json:"id" gorm:"size:36;primaryKey"`
-	Name string `json:"name" gorm:"size:255;not null"`
+	CreatedBy uint   `json:"-" gorm:"not null;default:0;index"`
+	ID        string `json:"id" gorm:"size:36;primaryKey"`
+	Name      string `json:"name" gorm:"size:255;not null"`
 }
 
 func (Tenant) TableName() string { return "site_control_tenants" }

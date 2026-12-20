@@ -28,3 +28,6 @@
 
 - [Go 内嵌前端发行模式](done/embedded-web.md)：可选 embedweb 构建、Go 入口分流与发行验证。
 - [QA H19/H20 中控用户动作与快捷导航](done/qa-h19-h20-console-actions.md)：已实现动作/目标授权、角色分配隔离和导航清单过滤，排除 H83。
+
+
+- [QA H16/H17 受限角色入口](done/qa-h16-h17-delegation.md)：R05 本人客户三项业务与 R02 有效派工报警只读，保留操作员边界。
