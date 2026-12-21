@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -138,6 +139,7 @@ func TestAlertMenuMigration(t *testing.T) {
 	require.NoError(t, s.DB.AutoMigrate(&identity.SysBaseMenu{}, &identity.SysAuthorityMenu{}, &identity.SysApi{}))
 	old := identity.SysBaseMenu{Name: alertMenuName, Path: "alerts", Meta: identity.Meta{Title: "报警消息"}}
 	require.NoError(t, s.DB.Create(&old).Error)
+	require.NoError(t, s.DB.Create(&identity.SysAuthorityMenu{MenuId: strconv.Itoa(int(old.ID)), AuthorityId: "7003"}).Error)
 	for range 2 {
 		_, err := registerAccess(s.DB, operatorPolicy{byRole: true}, map[uint]bool{9528: true})
 		require.NoError(t, err)
@@ -151,6 +153,10 @@ func TestAlertMenuMigration(t *testing.T) {
 	require.Equal(t, old.ID, children[0].ID)
 	require.Equal(t, "报警历史", children[0].Title)
 	require.Equal(t, "报警策略", children[1].Title)
+	var menuIDs []string
+	require.NoError(t, s.DB.Model(&identity.SysAuthorityMenu{}).Where("sys_authority_authority_id = ?", "7003").
+		Pluck("sys_base_menu_id", &menuIDs).Error)
+	require.ElementsMatch(t, []string{strconv.Itoa(int(old.ID)), strconv.Itoa(int(parent.ID))}, menuIDs)
 }
 
 func TestCustomerPolicyListStartsEmptyAndNeverInheritsCall123(t *testing.T) {

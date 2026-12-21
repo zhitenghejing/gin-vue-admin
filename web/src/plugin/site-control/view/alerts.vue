@@ -2,11 +2,12 @@
   <section class="gva-table-box alert-page">
     <header class="alert-heading">
       <h2><el-icon><Bell /></el-icon> 报警历史</h2>
-      <div class="alert-actions">
+      <div v-if="!readOnly" class="alert-actions">
         <el-button :icon="Connection" @click="openSetup">夜莺接入</el-button>
       </div>
     </header>
 
+    <el-alert v-if="readOnly" title="仅显示当前有效派工客户的报警；未派工时列表为空。" type="info" :closable="false" />
     <el-form class="alert-filters" aria-label="报警筛选" @submit.prevent="search">
       <el-input
         v-model="filter.q" :prefix-icon="Search" clearable maxlength="120"
@@ -33,7 +34,7 @@
     </el-form>
 
     <div class="alert-actions">
-      <el-button :disabled="!unreadSelected.length" :loading="marking" :icon="CircleCheck" @click="markRead(unreadSelected)">
+      <el-button v-if="!readOnly" :disabled="!unreadSelected.length" :loading="marking" :icon="CircleCheck" @click="markRead(unreadSelected)">
         标记已读<span v-if="unreadSelected.length">（{{ unreadSelected.length }}）</span>
       </el-button>
       <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
@@ -43,7 +44,7 @@
       v-loading="loading" :data="records" row-key="id" empty-text="暂无匹配的报警历史"
       @selection-change="selected = $event"
     >
-      <el-table-column type="selection" width="44" :selectable="(row) => !row.readAt" />
+      <el-table-column v-if="!readOnly" type="selection" width="44" :selectable="(row) => !row.readAt" />
       <el-table-column label="客户 / 发送站点" min-width="158" show-overflow-tooltip>
         <template #default="{ row }">
           <div>{{ row.customerName }}</div>
@@ -139,7 +140,12 @@
         <div class="alert-handling">
           <h3>处理记录</h3>
           <p v-if="detail.handledAt" class="alert-secondary">{{ detail.handlerName }} · {{ formatDate(detail.handledAt) }}</p>
-          <el-form label-position="top" @submit.prevent="saveHandling">
+          <el-descriptions v-if="readOnly" :column="1">
+            <el-descriptions-item label="故障原因">{{ detail.rootCause || '—' }}</el-descriptions-item>
+            <el-descriptions-item label="处理说明">{{ detail.handling || '—' }}</el-descriptions-item>
+            <el-descriptions-item label="后续建议">{{ detail.followUp || '—' }}</el-descriptions-item>
+          </el-descriptions>
+          <el-form v-if="!readOnly" label-position="top" @submit.prevent="saveHandling">
             <el-form-item label="故障原因">
               <el-input v-model="handling.rootCause" maxlength="255" />
             </el-form-item>
@@ -206,6 +212,7 @@ import {
 
 defineOptions({ name: 'SiteControlAlerts' })
 
+const readOnly = ref(true)
 const CALL_LABELS = {
   answer_fail: '近期已接听', pending: '等待拨号', waiting: '等待确认', confirmed: '已按键确认', exhausted: '全员未确认',
   stopped: '已停止', off_duty: '无人值班', unavailable: '网关未配置', expired: '任务过期',
@@ -284,19 +291,26 @@ async function load() {
   loading.value = true
   try {
     const result = await getAlertMessages(params)
-    if (request !== requestNumber || result.code !== 0) return
+    if (request !== requestNumber) return
+    if (result.code !== 0) {
+      records.value = []; total.value = 0; detail.value = null; detailOpen.value = false; readOnly.value = true
+      return
+    }
     const lastPage = Math.max(1, Math.ceil(result.data.total / pageSize.value))
     if (page.value > lastPage) {
       page.value = lastPage
       await load()
       return
     }
+    readOnly.value = Boolean(result.data.readOnly)
     records.value = result.data.list
     total.value = result.data.total
     const current = detailOpen.value && records.value.find((row) => row.id === detail.value?.id)
-    if (current) detail.value = current
+    if (detailOpen.value) { detail.value = current || null; if (!current) detailOpen.value = false }
   } catch {
-    // The shared request handler shows transport errors.
+    if (request === requestNumber) {
+      records.value = []; total.value = 0; detail.value = null; detailOpen.value = false; readOnly.value = true
+    }
   } finally {
     if (request === requestNumber) loading.value = false
   }
@@ -309,6 +323,7 @@ function openAlert(row) {
 }
 
 async function markRead(ids) {
+  if (readOnly.value) return
   if (marking.value) return
   marking.value = true
   try {
@@ -324,6 +339,7 @@ async function markRead(ids) {
 }
 
 async function saveHandling() {
+  if (readOnly.value) return
   if (saving.value || !handling.handling.trim()) return
   saving.value = true
   try {

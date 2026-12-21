@@ -23,7 +23,17 @@ func checkConsoleRoles(c *gin.Context, selected uint, roles []uint) error {
 		return errors.New("请设置有效的中控用户角色")
 	}
 	actorRole := utils.GetUserAuthorityId(c)
+	scope, err := userService.DelegatedUserRoles(global.GVA_DB.WithContext(c.Request.Context()), actorRole)
+	if err != nil {
+		return err
+	}
 	for _, role := range roles {
+		if scope != nil {
+			if _, ok := scope[role]; !ok {
+				return errors.New("无权管理该用户的中控角色")
+			}
+			continue
+		}
 		var authority model.SysAuthority
 		if err := global.GVA_DB.WithContext(c.Request.Context()).First(&authority, "authority_id = ?", role).Error; err != nil {
 			return errors.New("请设置有效的中控用户角色")

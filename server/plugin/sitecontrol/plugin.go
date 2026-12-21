@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -69,21 +68,12 @@ func operatorMenu(name string) bool {
 
 // FilterSessionMenus narrows the role menu for a company session. Two users
 // sharing one role may have different access under an explicit operator list.
+// Selected business and alert menus remain visible only with exact action policies.
 func FilterSessionMenus(menus []identity.SysMenu, userID, roleID uint) []identity.SysMenu {
 	if configuredOperators().allows(userID, roleID) {
 		return menus
 	}
-	return withoutOperatorMenus(menus)
-}
-
-func withoutOperatorMenus(menus []identity.SysMenu) []identity.SysMenu {
-	menus = slices.DeleteFunc(menus, func(m identity.SysMenu) bool { return operatorMenu(m.Name) })
-	for i := range menus {
-		if len(menus[i].Children) > 0 {
-			menus[i].Children = withoutOperatorMenus(menus[i].Children)
-		}
-	}
-	return menus
+	return filterDelegatedMenus(menus, roleID)
 }
 
 func (Plugin) Register(engine *gin.Engine) {
@@ -357,6 +347,21 @@ func registerAccess(db *gorm.DB, admins operatorPolicy, viewers map[uint]bool) (
 				companyMenus[i] = menu.ID
 			}
 			menuID := strconv.FormatUint(uint64(menu.ID), 10)
+			if menu.Name == alertMenuName {
+				// Existing roles selected history while it was a top-level menu.
+				// Link only its new parent, without granting policy access.
+				var historyRoles []string
+				if err := tx.Model(&identity.SysAuthorityMenu{}).Where("sys_base_menu_id = ?", menuID).
+					Pluck("sys_authority_authority_id", &historyRoles).Error; err != nil {
+					return err
+				}
+				for _, role := range historyRoles {
+					parent := identity.SysAuthorityMenu{MenuId: strconv.FormatUint(uint64(notificationID), 10), AuthorityId: role}
+					if err := tx.Where(&parent).FirstOrCreate(&parent).Error; err != nil {
+						return err
+					}
+				}
+			}
 			roles := viewers
 			if operatorMenu(menu.Name) {
 				roles = managers

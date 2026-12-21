@@ -4603,6 +4603,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
+                "description": "操作员查看全部；明确授权的公司会话仅查看当前有效派工客户的报警（只读），分页总数使用相同范围。",
                 "tags": [
                     "SiteControl"
                 ],
@@ -5990,6 +5991,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
+                "description": "操作员返回完整 Overview；明确授权 overview 及三项业务动作之一的角色返回 delegated=true 的受限视图，仅包含本人创建的客户及已授权动作所需数据。",
                 "tags": [
                     "SiteControl"
                 ],
@@ -11632,7 +11634,7 @@ const docTemplate = `{
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/response.PageResult"
+                                            "$ref": "#/definitions/response.ConsoleUserPage"
                                         },
                                         "msg": {
                                             "type": "string"
@@ -14074,6 +14076,48 @@ const docTemplate = `{
                 }
             }
         },
+        "response.ConsoleUserPage": {
+            "type": "object",
+            "properties": {
+                "canCreateUser": {
+                    "type": "boolean"
+                },
+                "canManageConsoleAdmission": {
+                    "type": "boolean"
+                },
+                "canManageWechatBindings": {
+                    "type": "boolean"
+                },
+                "consoleAdmissionRequired": {
+                    "type": "boolean"
+                },
+                "delegatedRoles": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "list": {},
+                "page": {
+                    "type": "integer"
+                },
+                "pageSize": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
+                },
+                "userActions": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "type": "boolean"
+                        }
+                    }
+                }
+            }
+        },
         "response.Email": {
             "type": "object",
             "properties": {
@@ -14892,6 +14936,9 @@ const docTemplate = `{
                 "healthy": {
                     "type": "boolean"
                 },
+                "pendingReason": {
+                    "type": "string"
+                },
                 "siteId": {
                     "type": "string"
                 },
@@ -15587,6 +15634,9 @@ const docTemplate = `{
                 },
                 "pageSize": {
                     "type": "integer"
+                },
+                "readOnly": {
+                    "type": "boolean"
                 },
                 "total": {
                     "type": "integer"

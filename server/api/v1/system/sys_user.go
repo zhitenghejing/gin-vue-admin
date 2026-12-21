@@ -175,6 +175,9 @@ func (b *BaseApi) TokenNext(c *gin.Context, user system.SysUser) {
 // @Success  200   {object}  response.Response{data=systemRes.SysUserResponse,msg=string}  "用户注册账号,返回包括用户信息"
 // @Router   /user/admin_register [post]
 func (b *BaseApi) Register(c *gin.Context) {
+	if !requireUserAction(c, "create", 0) {
+		return
+	}
 	var r systemReq.Register
 	err := c.ShouldBindJSON(&r)
 	if err != nil {
@@ -186,13 +189,13 @@ func (b *BaseApi) Register(c *gin.Context) {
 		response.FailWithMessage(err.Error(), c)
 		return
 	}
+	if err := checkConsoleRoles(c, r.AuthorityId, r.AuthorityIds); err != nil {
+		response.FailWithMessage(err.Error(), c)
+		return
+	}
 	if r.ConsoleAdmission {
 		if !canManageConsoleAdmission(c) {
 			response.FailWithMessage("没有中控准入管理权限", c)
-			return
-		}
-		if err := checkConsoleRoles(c, r.AuthorityId, r.AuthorityIds); err != nil {
-			response.FailWithMessage(err.Error(), c)
 			return
 		}
 	}
@@ -263,7 +266,7 @@ func (b *BaseApi) ChangePassword(c *gin.Context) {
 // @accept    application/json
 // @Produce   application/json
 // @Param     data  body      systemReq.GetUserList                                        true  "页码, 每页大小"
-// @Success   200   {object}  response.Response{data=response.PageResult,msg=string}  "分页获取用户列表,返回包括列表,总数,页码,每页数量"
+// @Success   200   {object}  response.Response{data=systemRes.ConsoleUserPage,msg=string}  "分页获取用户列表,返回包括列表,总数,页码,每页数量"
 // @Router    /user/getUserList [post]
 func (b *BaseApi) GetUserList(c *gin.Context) {
 	var pageInfo systemReq.GetUserList
@@ -290,8 +293,17 @@ func (b *BaseApi) GetUserList(c *gin.Context) {
 		PageSize: pageInfo.PageSize,
 	}
 	identity := global.GVA_CONFIG.Identity
-	result := systemRes.ConsoleUserPage{PageResult: page, CanManageWechatBindings: sitecontrol.CanManageUserWechat(c)}
-	if identity.Enabled && identity.RequireCompanyAdmission {
+	scope, err := userService.DelegatedUserRoles(global.GVA_DB.WithContext(c.Request.Context()), utils.GetUserAuthorityId(c))
+	if err != nil {
+		response.FailWithMessage("读取角色范围失败", c)
+		return
+	}
+	result := systemRes.ConsoleUserPage{
+		PageResult: page, CanManageWechatBindings: sitecontrol.CanManageUserWechat(c),
+		CanCreateUser: allowedUserAction(c, "create") && (scope == nil || len(scope) > 0),
+		UserActions:   userActionPermissions(c, list, scope), DelegatedRoles: scope,
+	}
+	if identity.Enabled {
 		rows, err := companyUserRows(c.Request.Context(), list)
 		if err != nil {
 			global.GVA_LOG.Error("获取中控准入失败", zap.Error(err))
@@ -299,11 +311,8 @@ func (b *BaseApi) GetUserList(c *gin.Context) {
 			return
 		}
 		result.List = rows
-		result.ConsoleAdmissionRequired = true
+		result.ConsoleAdmissionRequired = identity.RequireCompanyAdmission
 		result.CanManageConsoleAdmission = canManageConsoleAdmission(c)
-	} else if !result.CanManageWechatBindings {
-		response.OkWithDetailed(page, "获取成功", c)
-		return
 	}
 	response.OkWithDetailed(result, "获取成功", c)
 }
@@ -378,6 +387,9 @@ func (b *BaseApi) SetUserAuthorities(c *gin.Context) {
 		response.FailWithMessage(err.Error(), c)
 		return
 	}
+	if !requireUserAction(c, "assignRoles", sua.ID) {
+		return
+	}
 	authorityID := utils.GetUserAuthorityId(c)
 	err = userService.SetUserAuthorities(authorityID, sua.ID, sua.AuthorityIds)
 	if err != nil {
@@ -407,6 +419,9 @@ func (b *BaseApi) DeleteUser(c *gin.Context) {
 	err = utils.Verify(reqId, utils.IdVerify)
 	if err != nil {
 		response.FailWithMessage(err.Error(), c)
+		return
+	}
+	if !requireUserAction(c, "delete", uint(reqId.ID)) {
 		return
 	}
 	jwtId := utils.GetUserID(c)
@@ -448,7 +463,13 @@ func (b *BaseApi) SetUserInfo(c *gin.Context) {
 		response.FailWithMessage(err.Error(), c)
 		return
 	}
+	if !requireUserAction(c, "edit", user.ID) {
+		return
+	}
 	if len(user.AuthorityIds) != 0 {
+		if !requireUserAction(c, "assignRoles", user.ID) {
+			return
+		}
 		authorityID := utils.GetUserAuthorityId(c)
 		err = userService.SetUserAuthorities(authorityID, user.ID, user.AuthorityIds)
 		if err != nil {
@@ -576,6 +597,9 @@ func (b *BaseApi) ResetPassword(c *gin.Context) {
 	err := c.ShouldBindJSON(&rps)
 	if err != nil {
 		response.FailWithMessage(err.Error(), c)
+		return
+	}
+	if !requireUserAction(c, "resetPassword", rps.ID) {
 		return
 	}
 	err = userService.ResetPassword(rps.ID, rps.Password)

@@ -116,6 +116,7 @@ func (a API) ingestAlert(c *gin.Context) {
 // listAlerts godoc
 // @Tags SiteControl
 // @Summary 分页查询报警消息
+// @Description 操作员查看全部；明确授权的公司会话仅查看当前有效派工客户的报警（只读），分页总数使用相同范围。
 // @Security ApiKeyAuth
 // @Param q query string false "客户、站点、设备、规则或报警内容"
 // @Param severity query int false "1 或 2，省略时查询所有级别"
@@ -129,7 +130,8 @@ func (a API) ingestAlert(c *gin.Context) {
 // @Failure 401 {object} response.Response
 // @Router /site-control/alerts [get]
 func (a API) listAlerts(c *gin.Context) {
-	if _, err := a.actor(c, true); err != nil {
+	actor, err := a.alertViewer(c)
+	if err != nil {
 		writeResult(c, nil, err)
 		return
 	}
@@ -137,6 +139,9 @@ func (a API) listAlerts(c *gin.Context) {
 	if c.ShouldBindQuery(&query) != nil {
 		writeResult(c, nil, ErrInvalid)
 		return
+	}
+	if !a.admins.allows(actor.ID, actor.authorityID) {
+		query.actor = &actor
 	}
 	rows, err := a.service.alerts(c.Request.Context(), query)
 	writeResult(c, rows, err)

@@ -24,8 +24,14 @@
       </el-form>
     </div>
     <div class="gva-table-box">
+      <el-alert
+        v-if="noAssignableRoles"
+        title="当前没有可分配的下级角色。如需开户或分配角色，请联系管理员。"
+        type="info"
+        :closable="false"
+      />
       <div class="gva-btn-list">
-        <el-button type="primary" icon="plus" @click="addUser"
+        <el-button v-if="canCreateUser" type="primary" icon="plus" @click="addUser"
           >新增用户</el-button
         >
       </div>
@@ -80,7 +86,11 @@
         />
         <el-table-column align="left" label="用户角色" min-width="200">
           <template #default="scope">
+            <span v-if="!canUserAction(scope.row, 'assignRoles')">
+              {{ scope.row.authorities?.map(role => role.authorityName).join('、') || '—' }}
+            </span>
             <el-cascader
+              v-else
               v-model="scope.row.authorityIds"
               :options="authOptions"
               :show-all-levels="false"
@@ -111,6 +121,7 @@
           <template #default="scope">
             <el-switch
               v-model="scope.row.enable"
+              :disabled="!canUserAction(scope.row, 'edit')"
               inline-prompt
               :active-value="1"
               :inactive-value="2"
@@ -146,6 +157,7 @@
               type="primary"
               link
               icon="delete"
+              v-if="canUserAction(scope.row, 'delete')"
               @click="deleteUserFunc(scope.row)"
               >删除</el-button
             >
@@ -153,6 +165,7 @@
               type="primary"
               link
               icon="edit"
+              v-if="canUserAction(scope.row, 'edit')"
               @click="openEdit(scope.row)"
               >编辑</el-button
             >
@@ -160,11 +173,11 @@
               type="primary"
               link
               icon="magic-stick"
-              v-if="!userStore.identityMode"
+              v-if="!userStore.identityMode && canUserAction(scope.row, 'resetPassword')"
               @click="resetPasswordFunc(scope.row)"
               >重置密码</el-button
             >
-            <el-button v-if="userStore.identityMode" type="primary" link @click="bindUserIdentity(scope.row)">绑定身份</el-button>
+            <el-button v-if="userStore.identityMode && canUserAction(scope.row, 'bindIdentity') && !scope.row.identityBound" type="primary" link @click="bindUserIdentity(scope.row)">绑定身份</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -269,7 +282,7 @@
         <el-form-item label="邮箱" prop="email">
           <el-input v-model="userInfo.email" />
         </el-form-item>
-        <el-form-item label="用户角色" prop="authorityId">
+        <el-form-item v-if="dialogFlag === 'add' || canUserAction(userInfo, 'assignRoles')" label="用户角色" prop="authorityId">
           <el-cascader
             v-model="userInfo.authorityIds"
             style="width: 100%"
@@ -331,6 +344,10 @@
 
   const appStore = useAppStore()
   const userStore = useUserStore()
+  const canCreateUser = ref(false)
+  const noAssignableRoles = ref(false)
+  const userActions = ref({})
+  const canUserAction = (row, action) => userActions.value[row.ID]?.[action] === true
   const consoleAdmissionRequired = ref(false)
   const canManageConsoleAdmission = ref(false)
   const admissionSavingId = ref(null)
@@ -449,6 +466,9 @@
   // 查询
   const getTableData = async () => {
     const request = ++latestListRequest
+    canCreateUser.value = false
+    noAssignableRoles.value = false
+    userActions.value = {}
     const table = await getUserList({
       page: page.value,
       pageSize: pageSize.value,
@@ -457,6 +477,8 @@
       ...searchInfo.value
     })
     if (request === latestListRequest && table.code === 0) {
+      canCreateUser.value = table.data.canCreateUser === true
+      userActions.value = table.data.userActions || {}
       tableData.value = table.data.list
       canManageWechatBindings.value = Boolean(table.data.canManageWechatBindings)
       void refreshBindings()
@@ -465,6 +487,15 @@
       total.value = table.data.total
       page.value = table.data.page
       pageSize.value = table.data.pageSize
+      if (table.data.delegatedRoles != null) {
+        noAssignableRoles.value = Object.keys(table.data.delegatedRoles).length === 0
+        authOptions.value = Object.entries(table.data.delegatedRoles).map(([id, authorityName]) => ({
+          authorityId: Number(id), authorityName
+        }))
+      } else if (!authOptions.value.length) {
+        const res = await getAuthorityList()
+        if (request === latestListRequest && res.code === 0) setOptions(res.data)
+      }
     }
   }
 
@@ -481,13 +512,7 @@
     setAuthorityOptions(authData, authOptions.value)
   }
 
-  const initPage = async () => {
-    getTableData()
-    const res = await getAuthorityList()
-    setOptions(res.data)
-  }
-
-  initPage()
+  void getTableData()
 
   // 重置密码对话框相关
   const resetPwdDialog = ref(false)
@@ -647,8 +672,13 @@
       if (!await userForm.value.validate().catch(() => false)) return
 
       const creating = dialogFlag.value === 'add'
+      if (creating ? !canCreateUser.value : !canUserAction(userInfo.value, 'edit')) return
       const { firstName, lastName, consoleAdmission, ...req } = userInfo.value
       delete req.identityBound
+      if (!creating && !canUserAction(userInfo.value, 'assignRoles')) {
+        delete req.authorityIds
+        delete req.authorityId
+      }
       if (creating && userStore.identityMode) {
         req.userName = req.userName.trim().toLowerCase()
         req.firstName = firstName
@@ -719,12 +749,28 @@
     addUserDialog.value = true
   }
 
+  watch(() => userStore.userInfo.authorityId, () => {
+    latestListRequest++
+    canCreateUser.value = false
+    noAssignableRoles.value = false
+    userActions.value = {}
+    canManageWechatBindings.value = false
+    canManageConsoleAdmission.value = false
+    tableData.value = []
+    addUserDialog.value = false
+    resetPwdDialog.value = false
+    authOptions.value = []
+    void getTableData()
+  })
+
   const switchEnable = async (row) => {
     userInfo.value = JSON.parse(JSON.stringify(row))
     await nextTick()
     const req = {
       ...userInfo.value
     }
+    delete req.authorityIds
+    delete req.authorityId
     const res = await setUserInfo(req)
     if (res.code === 0) {
       ElMessage({

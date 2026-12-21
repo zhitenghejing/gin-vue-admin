@@ -155,6 +155,7 @@ export const useRouterStore = defineStore('router', () => {
     let topActive = sessionStorage.getItem('topActive')
     // 初始化菜单内容，防止重复添加
     topMenu.value = [];
+    for (const key of Object.keys(menuMap)) delete menuMap[key]
     asyncRouters.value[0]?.children.forEach((item) => {
       if (item.hidden) return
       menuMap[item.name] = item
@@ -167,8 +168,11 @@ export const useRouterStore = defineStore('router', () => {
   })
 
   const routeMap = {}
+  let menuRequest = 0
   // 从后台获取动态路由
   const SetAsyncRouter = async () => {
+    const request = ++menuRequest
+    asyncRouters.value = []
     asyncRouterFlag.value++
     const baseRouter = [
       {
@@ -182,6 +186,7 @@ export const useRouterStore = defineStore('router', () => {
       }
     ]
     const asyncRouterRes = await asyncMenu()
+    if (request !== menuRequest) return false
     const asyncRouter = withoutUpstreamPromos(asyncRouterRes.data.menus || [])
     // Keep About after all authorized business menus, including plugin entries.
     const aboutIndex = asyncRouter.findIndex(item => item.name === 'about')
