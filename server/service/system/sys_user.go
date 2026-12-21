@@ -217,12 +217,32 @@ func (userService *UserService) SetUserAuthority(id uint, authorityId uint) (err
 //@return: err error
 
 func (userService *UserService) SetUserAuthorities(adminAuthorityID, id uint, authorityIds []uint) (err error) {
+	if len(authorityIds) == 0 {
+		return errors.New("请选择用户角色")
+	}
 	return global.GVA_DB.Transaction(func(tx *gorm.DB) error {
 		var user system.SysUser
 		TxErr := tx.Where("id = ?", id).First(&user).Error
 		if TxErr != nil {
 			global.GVA_LOG.Debug(TxErr.Error())
 			return errors.New("查询用户数据失败")
+		}
+		scope, err := userService.DelegatedUserRoles(tx, adminAuthorityID)
+		if err != nil {
+			return err
+		}
+		if scope != nil {
+			if err := tx.Model(&user).Association("Authorities").Find(&user.Authorities); err != nil {
+				return err
+			}
+			if !UserRolesInScope(scope, user) {
+				return errors.New("无权管理该用户的中控角色")
+			}
+			for _, role := range authorityIds {
+				if _, ok := scope[role]; !ok {
+					return errors.New("无权分配该中控角色")
+				}
+			}
 		}
 		TxErr = tx.Delete(&[]system.SysUserAuthority{}, "sys_user_id = ?", id).Error
 		if TxErr != nil {
@@ -363,7 +383,7 @@ func (userService *UserService) GetUserInfo(uuid uuid.UUID) (user system.SysUser
 
 func (userService *UserService) FindUserById(id int) (user *system.SysUser, err error) {
 	var u system.SysUser
-	err = global.GVA_DB.Where("id = ?", id).First(&u).Error
+	err = global.GVA_DB.Preload("Authorities").Where("id = ?", id).First(&u).Error
 	return &u, err
 }
 
@@ -390,4 +410,66 @@ func (userService *UserService) FindUserByUuid(uuid string) (user *system.SysUse
 func (userService *UserService) ResetPassword(ID uint, password string) (err error) {
 	err = global.GVA_DB.Model(&system.SysUser{}).Where("id = ?", ID).Update("password", utils.BcryptHash(password)).Error
 	return err
+}
+
+// CheckManagedUserRoles applies the configured role scope to every role of a target.
+func (userService *UserService) CheckManagedUserRoles(actorRole uint, user system.SysUser) error {
+	if user.AuthorityId == 0 {
+		return errors.New("目标用户角色无效")
+	}
+	roles := append([]system.SysAuthority{}, user.Authorities...)
+	roles = append(roles, system.SysAuthority{AuthorityId: user.AuthorityId})
+	for _, role := range roles {
+		if err := AuthorityServiceApp.CheckAuthorityIDAuth(actorRole, role.AuthorityId); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// DelegatedUserRoles limits company accounts to subordinate roles even when
+// strict mode is disabled for the rest of the console. A nil map means that
+// the standard authority policy applies. An empty map grants no role.
+func (userService *UserService) DelegatedUserRoles(db *gorm.DB, actorRole uint) (map[uint]string, error) {
+	cfg := global.GVA_CONFIG.Identity
+	if !cfg.Enabled || !cfg.RequireCompanyAdmission || actorRole == system.SuperAdminAuthorityID {
+		return nil, nil
+	}
+	var roles []system.SysAuthority
+	if err := db.Select("authority_id", "authority_name", "parent_id").Where("deleted_at IS NULL").Find(&roles).Error; err != nil {
+		return nil, err
+	}
+	children := make(map[uint][]system.SysAuthority)
+	found := false
+	for _, role := range roles {
+		if role.AuthorityId == actorRole {
+			found = true
+		} else if role.ParentId != nil && role.AuthorityId != system.SuperAdminAuthorityID {
+			children[*role.ParentId] = append(children[*role.ParentId], role)
+		}
+	}
+	if actorRole == 0 || !found {
+		return nil, errors.New("当前角色不可用")
+	}
+	allowed := make(map[uint]string)
+	queue := children[actorRole]
+	for len(queue) > 0 {
+		role := queue[0]
+		queue = queue[1:]
+		allowed[role.AuthorityId] = role.AuthorityName
+		queue = append(queue, children[role.AuthorityId]...)
+	}
+	return allowed, nil
+}
+
+func UserRolesInScope(scope map[uint]string, user system.SysUser) bool {
+	if _, ok := scope[user.AuthorityId]; !ok {
+		return false
+	}
+	for _, role := range user.Authorities {
+		if _, ok := scope[role.AuthorityId]; !ok {
+			return false
+		}
+	}
+	return true
 }

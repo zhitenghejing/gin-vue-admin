@@ -102,10 +102,16 @@ func (a API) actor(c *gin.Context, admin bool) (Actor, error) {
 		return Actor{}, ErrDenied
 	}
 	actor, err := a.service.Actor(c.Request.Context(), claims.BaseClaims.ID, claims.SessionID)
-	if err != nil || !admin {
-		return actor, err
+	if err != nil {
+		return Actor{}, err
 	}
-	if actor.authorityID != claims.AuthorityId || !a.admins.allows(actor.ID, actor.authorityID) {
+	if actor.authorityID != claims.AuthorityId {
+		return Actor{}, ErrDenied
+	}
+	if !admin {
+		return actor, nil
+	}
+	if !a.admins.allows(actor.ID, actor.authorityID) {
 		return Actor{}, ErrDenied
 	}
 	return actor, nil
@@ -114,12 +120,13 @@ func (a API) actor(c *gin.Context, admin bool) (Actor, error) {
 // overview godoc
 // @Tags SiteControl
 // @Summary 查看客户、站点、员工和授权
+// @Description 操作员返回完整 Overview；明确授权 overview 及三项业务动作之一的角色返回 delegated=true 的受限视图，仅包含本人创建的客户及已授权动作所需数据。
 // @Security ApiKeyAuth
 // @Success 200 {object} response.Response{data=Overview}
 // @Router /site-control/overview [get]
 func (a API) overview(c *gin.Context) {
 	if _, err := a.actor(c, true); err != nil {
-		writeResult(c, nil, err)
+		a.delegatedOverview(c)
 		return
 	}
 	ctx := c.Request.Context()
@@ -324,7 +331,7 @@ func (a API) mySites(c *gin.Context) {
 // @Success 200 {object} response.Response{data=Tenant}
 // @Router /site-control/tenant [post]
 func (a API) tenant(c *gin.Context) {
-	actor, err := a.actor(c, true)
+	actor, err := a.businessActor(c, "tenant")
 	var input Tenant
 	if err == nil {
 		err = readJSON(c, &input)
@@ -332,6 +339,12 @@ func (a API) tenant(c *gin.Context) {
 	if err != nil {
 		writeResult(c, nil, err)
 		return
+	}
+	if !a.admins.allows(actor.ID, actor.authorityID) && input.ID != "" {
+		if err := a.service.ownedTenant(c.Request.Context(), actor.ID, input.ID); err != nil {
+			writeResult(c, nil, err)
+			return
+		}
 	}
 	value, err := a.service.SaveTenant(c.Request.Context(), actor.ID, input)
 	writeResult(c, value, err)
@@ -460,7 +473,7 @@ func (a API) invite(c *gin.Context) {
 // @Success 200 {object} response.Response{data=EmployeeOpening}
 // @Router /site-control/employee [post]
 func (a API) openEmployee(c *gin.Context) {
-	actor, err := a.actor(c, true)
+	actor, err := a.businessActor(c, "employee")
 	var input EmployeeOpeningInput
 	if err == nil {
 		err = readJSON(c, &input)
@@ -468,6 +481,12 @@ func (a API) openEmployee(c *gin.Context) {
 	if err != nil {
 		writeResult(c, nil, err)
 		return
+	}
+	if !a.admins.allows(actor.ID, actor.authorityID) {
+		if err := a.service.ownedTenant(c.Request.Context(), actor.ID, input.TenantID); err != nil {
+			writeResult(c, nil, err)
+			return
+		}
 	}
 	runtime, err := (&system.IdentityService{}).Runtime()
 	if err != nil {
@@ -520,7 +539,7 @@ func (a API) resetEmployeePassword(c *gin.Context) {
 // @Success 200 {object} response.Response
 // @Router /site-control/assignment [post]
 func (a API) assignment(c *gin.Context) {
-	actor, err := a.actor(c, true)
+	actor, err := a.businessActor(c, "assignment")
 	var input CustomerAssignmentsInput
 	if err == nil {
 		err = readJSON(c, &input)
@@ -528,6 +547,12 @@ func (a API) assignment(c *gin.Context) {
 	if err != nil {
 		writeResult(c, nil, err)
 		return
+	}
+	if !a.admins.allows(actor.ID, actor.authorityID) {
+		if err := a.service.ownedTenant(c.Request.Context(), actor.ID, input.TenantID); err != nil {
+			writeResult(c, nil, err)
+			return
+		}
 	}
 	if input.ExpectedSiteVersion == nil {
 		writeResult(c, nil, ErrConflict)

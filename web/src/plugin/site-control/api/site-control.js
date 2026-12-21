@@ -3,7 +3,9 @@ import service from '@/utils/request'
 const base = '/site-control'
 
 /** Load the current engineer's assigned customers and their optional sites. */
-export const getMySites = () => service({ url: base + '/my-sites', method: 'get' })
+export const getMySites = (quiet = false) => service({
+  url: base + '/my-sites', method: 'get', donNotShowLoading: quiet, quietError: quiet, timeout: 12000
+})
 
 /** Load the site records the current operations administrator can manage. */
 export const getSiteControl = (quiet = false) => service({ url: base + '/overview', method: 'get', donNotShowLoading: quiet })

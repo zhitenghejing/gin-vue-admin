@@ -112,6 +112,7 @@ func (s Service) SaveTenant(ctx context.Context, actor uint, input Tenant) (Tena
 	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if input.ID == "" {
 			input.ID = uuid.NewString()
+			input.CreatedBy = actor
 			if err := tx.Create(&input).Error; err != nil {
 				return err
 			}

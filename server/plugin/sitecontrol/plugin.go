@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -65,21 +64,12 @@ func operatorMenu(name string) bool {
 
 // FilterSessionMenus narrows the role menu for a company session. Two users
 // sharing one role may have different access under an explicit operator list.
+// Selected business and alert menus remain visible only with exact action policies.
 func FilterSessionMenus(menus []identity.SysMenu, userID, roleID uint) []identity.SysMenu {
 	if configuredOperators().allows(userID, roleID) {
 		return menus
 	}
-	return withoutOperatorMenus(menus)
-}
-
-func withoutOperatorMenus(menus []identity.SysMenu) []identity.SysMenu {
-	menus = slices.DeleteFunc(menus, func(m identity.SysMenu) bool { return operatorMenu(m.Name) })
-	for i := range menus {
-		if len(menus[i].Children) > 0 {
-			menus[i].Children = withoutOperatorMenus(menus[i].Children)
-		}
-	}
-	return menus
+	return filterDelegatedMenus(menus, roleID)
 }
 
 func (Plugin) Register(engine *gin.Engine) {

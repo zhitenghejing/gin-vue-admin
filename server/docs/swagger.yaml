@@ -1540,6 +1540,34 @@ definitions:
     - code
     - name
     type: object
+  response.ConsoleUserPage:
+    properties:
+      canCreateUser:
+        type: boolean
+      canManageConsoleAdmission:
+        type: boolean
+      canManageWechatBindings:
+        type: boolean
+      consoleAdmissionRequired:
+        type: boolean
+      delegatedRoles:
+        additionalProperties:
+          type: string
+        type: object
+      list: {}
+      page:
+        type: integer
+      pageSize:
+        type: integer
+      total:
+        type: integer
+      userActions:
+        additionalProperties:
+          additionalProperties:
+            type: boolean
+          type: object
+        type: object
+    type: object
   response.Email:
     properties:
       body:
@@ -2068,6 +2096,8 @@ definitions:
         type: string
       healthy:
         type: boolean
+      pendingReason:
+        type: string
       siteId:
         type: string
       siteName:
@@ -2487,6 +2517,8 @@ definitions:
         type: integer
       pageSize:
         type: integer
+      readOnly:
+        type: boolean
       total:
         type: integer
     type: object
@@ -6376,6 +6408,7 @@ paths:
       - SiteControlMachine
   /site-control/alerts:
     get:
+      description: 操作员查看全部；明确授权的公司会话仅查看当前有效派工客户的报警（只读），分页总数使用相同范围。
       parameters:
       - description: 客户、站点、设备、规则或报警内容
         in: query
@@ -7029,6 +7062,7 @@ paths:
       - SiteControl
   /site-control/overview:
     get:
+      description: 操作员返回完整 Overview；明确授权 overview 及三项业务动作之一的角色返回 delegated=true 的受限视图，仅包含本人创建的客户及已授权动作所需数据。
       responses:
         "200":
           description: OK
@@ -10341,7 +10375,7 @@ paths:
             - $ref: '#/definitions/response.Response'
             - properties:
                 data:
-                  $ref: '#/definitions/response.PageResult'
+                  $ref: '#/definitions/response.ConsoleUserPage'
                 msg:
                   type: string
               type: object

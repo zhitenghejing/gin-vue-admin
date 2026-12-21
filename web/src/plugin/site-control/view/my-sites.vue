@@ -2,7 +2,7 @@
   <section class="site-control-page">
     <header class="site-control-page-header">
       <h1>我的客户</h1>
-      <el-button :loading="loading" @click="load">刷新</el-button>
+      <el-button :loading="loading" @click="load()">刷新</el-button>
     </header>
     <div class="site-control-panel">
       <el-table v-loading="loading" :data="sites" row-key="tenantId" empty-text="当前没有已派工的客户">
@@ -35,7 +35,7 @@
               @click="enter(row)"
             >进入夜莺</el-button>
             <el-button v-else-if="row.state === 'no-site'" link disabled>进入夜莺</el-button>
-            <span v-else class="site-control-note">{{ status(stateOf(row)).action }}</span>
+            <span v-else class="site-control-note">{{ grantHint(row, stateOf(row), status(stateOf(row)).action) }}</span>
           </template>
         </el-table-column>
       </el-table>
@@ -45,6 +45,7 @@
 
 <script setup>
 import './site-control.scss'
+import { grantHint, shouldRefreshGrants } from './grant-status.js'
 import { onMounted, onUnmounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { formatDate } from '@/utils/format'
@@ -60,7 +61,7 @@ const states = {
   expired: { label: '已到期', tone: 'info', action: '联系授权管理员' },
   scheduled: { label: '尚未生效', tone: 'warning', action: '等待生效' },
   syncing: { label: '等待站点同步', tone: 'warning', action: '授权待同步' },
-  'mapping-error': { label: '夜莺账号关联失败', tone: 'danger', action: '联系站点管理员' },
+  'mapping-error': { label: '夜莺账号关联失败', tone: 'danger', action: '请联系站点管理员核对账号映射与预设角色' },
   offline: { label: '站点不可用', tone: 'danger', action: '站点暂不可用' }
 }
 const status = (state) => Object.prototype.hasOwnProperty.call(states, state) ? states[state] : states.unauthorized
@@ -71,23 +72,33 @@ const opening = ref('')
 const now = ref(Date.now())
 const stale = ref(false)
 let timer
+let refreshTimer
+let disposed = false
+let fetching = false
 function stateOf(row) {
   if (stale.value) return 'unknown'
   const end = Date.parse(row.endsAt)
   return end > 0 && end <= now.value ? 'expired' : row.state
 }
 
-async function load() {
-  if (loading.value) return
-  loading.value = true
+async function load(attempts = 0) {
+  if (fetching || disposed) return
+  window.clearTimeout(refreshTimer)
+  fetching = true
+  loading.value = attempts === 0
   try {
-    const res = await getMySites()
+    const res = await getMySites(attempts > 0)
     stale.value = res.code !== 0
     if (!stale.value) sites.value = Array.isArray(res.data) ? res.data : (res.data?.list ?? [])
   } catch {
     stale.value = true
   } finally {
+    fetching = false
     loading.value = false
+    if (!disposed && !document.hidden && !stale.value &&
+        shouldRefreshGrants(sites.value, Date.now(), attempts)) {
+      refreshTimer = window.setTimeout(() => load(attempts + 1), 5000)
+    }
   }
 }
 
@@ -118,7 +129,8 @@ async function enter(row) {
 
 function onVisibility() {
   now.value = Date.now()
-  if (!document.hidden) load()
+  if (document.hidden) window.clearTimeout(refreshTimer)
+  else load()
 }
 
 onMounted(() => {
@@ -127,6 +139,8 @@ onMounted(() => {
   document.addEventListener('visibilitychange', onVisibility)
 })
 onUnmounted(() => {
+  disposed = true
+  window.clearTimeout(refreshTimer)
   window.clearInterval(timer)
   document.removeEventListener('visibilitychange', onVisibility)
 })

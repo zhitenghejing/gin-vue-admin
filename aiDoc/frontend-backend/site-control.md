@@ -71,7 +71,9 @@
 
 ## 路由与状态
 
-- 浏览器 `GET /site-control/my-sites` 按派工返回客户、站点和 Web 授权。未配置站点时状态为 `no-site`，页面禁止进入夜莺。其他状态为 `ready`、`unauthorized`、`scheduled`、`expired`、`syncing`、`offline`。浏览器 `POST /site-control/launch` 传 `siteId`，返回固定站点入口及短时一次性凭证。派工、本地权限、站点健康和授予访问的状态各自判断。
+- 浏览器 `GET /site-control/my-sites` 按派工返回客户、站点和 Web 授权。未配置站点时状态为 `no-site`，页面禁止进入夜莺。其他状态为 `ready`、`unauthorized`、`scheduled`、`expired`、`syncing`、`mapping-error`、`offline`。浏览器 `POST /site-control/launch` 传 `siteId`，返回固定站点入口及短时一次性凭证。派工、本地权限、站点健康和授予访问的状态各自判断。
+- 对当前工程师已生效但尚不能启动的 Web 授权，可选字段 `pendingReason` 区分站点心跳异常（`site-offline`）、网关异常（`gateway-offline`）、等待新版回执（`version-pending`）、账号关联失败（`mapping-error`）、本地权限模式未就绪（`local-scope-pending`）、未确认该授权（`grant-pending`）和业务组不可用（`group-unavailable`）。不返回其他人员、组标识或凭据。缺少字段时按原状态展示。
+- “我的客户”在前台等待版本或授权回执时每 5 秒刷新列表，连续自动刷新至多 12 次。到期、请求失败或离开页面即停止，手动刷新可重新查询。该间隔不代表生效时限，只有用户点击才会发起访问，服务端始终重新校验。
 - 后台 `GET /site-control/overview` 返回配置、开户记录和当前可派工的公司账号，`GET /site-control/person-status` 核对激活和名册，`GET /site-control/grant-history` 和 `GET /site-control/audit` 分页返回授权版本及访问记录。`POST /site-control/employee` 开户，`POST /site-control/employee/reset-password` 重置临时密码。`POST /site-control/{tenant,site,person,assignment,grant,revoke}` 执行其他管理动作。保存派工携带客户 ID、修改后的工程师 ID 列表以及打开表单时的名单，遇到并发修改需要刷新。同时提交 `expectedSiteVersion`（尚无站点传 0），移除工程师前核对授权影响。
 - 编辑站点携带 `expectedVersion`。变更约定、证书、远程地址或批准范围前确认受影响的授权并提交 `confirmRevocation`。范围复核另传 `confirmScope`。停用员工携带 `confirmDeactivation` 和 `expectedSiteVersion`。仅修改小程序时使用 `POST /site-control/site` 的 `mobileOnly`，同时修改公众号时用 `POST /site-control/official/site`，提交版本、小程序开关和公众号设置，在一个事务内处理渠道变更、模板和撤权。
 - 新增或编辑授权携带 `expectedSiteVersion`、`expectedGroups` 和 `webScope`。批量 `POST /site-control/grant/customer` 还须传预览中新加的人员 ID 列表 `expectedPeople`。任一不一致则整批回滚。编辑、续期、重新授权或撤销均需 `grantId` 和 `expectedVersion`。仅对已撤销记录显式提交 `restore=true`。

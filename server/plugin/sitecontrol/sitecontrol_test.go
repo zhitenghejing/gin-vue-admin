@@ -290,6 +290,10 @@ func TestSiteLocalWebGrantRequiresGatewayAndGrantAcknowledgements(t *testing.T) 
 	require.NoError(t, s.Check(ctx, site.ID, decision))
 	require.NoError(t, s.ReportGatewayHealth(ctx, site.ID, site.GatewayFingerprint, true, false))
 	require.ErrorIs(t, s.Check(ctx, site.ID, decision), ErrUnavailable)
+	sites, err = s.MySites(ctx, actor)
+	require.NoError(t, err)
+	require.Len(t, sites, 1)
+	require.Equal(t, "local-scope-pending", sites[0].PendingReason)
 	require.NoError(t, s.ReportGatewayHealth(ctx, site.ID, site.GatewayFingerprint, true, true))
 	require.NoError(t, s.Check(ctx, site.ID, decision))
 	require.NoError(t, s.Revoke(ctx, 1, grant.ID))
@@ -422,4 +426,66 @@ func TestMachineCredentialsAreNotInterchangeable(t *testing.T) {
 	require.Equal(t, site.ID, got.ID)
 	_, err = s.AuthenticateSite(req, true)
 	require.ErrorIs(t, err, ErrDenied)
+}
+
+func TestEngineerWebGrantReadinessAndRevocation(t *testing.T) {
+	s := openService(t)
+	ctx := context.Background()
+	site := newSite(t, s, strings.Repeat("a", 64), strings.Repeat("b", 64))
+	person, actor := newEngineer(t, s)
+	require.NoError(t, s.SaveCustomerAssignments(ctx, 1, CustomerAssignmentsInput{
+		TenantID: site.TenantID, AdminUserIDs: []uint{actor.ID}, ExpectedAdminUserIDs: []uint{},
+	}))
+	ackReady(t, s, site.ID, []int64{7})
+	check := func(state, reason string, want error) LaunchResult {
+		t.Helper()
+		rows, err := s.MySites(ctx, actor)
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		require.Equal(t, state, rows[0].State)
+		require.Equal(t, reason, rows[0].PendingReason)
+		launch, err := s.StartLaunch(ctx, actor, site.ID)
+		require.ErrorIs(t, err, want)
+		if want != nil {
+			require.Empty(t, launch.URL)
+		}
+		return launch
+	}
+	check("unauthorized", "", ErrDenied)
+	now := time.Now()
+	grant, err := s.SaveGrant(ctx, 1, GrantInput{PersonID: person.ID, SiteID: site.ID, Channel: Web,
+		StartsAt: now.Add(-time.Minute), EndsAt: now.Add(time.Hour)})
+	require.NoError(t, err)
+	check("syncing", "version-pending", ErrUnavailable)
+	ack := Ack{Version: grant.SiteVersion, Healthy: true, GroupIDs: []int64{7}}
+	require.NoError(t, s.Acknowledge(ctx, site.ID, ack))
+	check("syncing", "grant-pending", ErrUnavailable)
+	ack.FailedPersonIDs = []string{person.ID}
+	require.NoError(t, s.Acknowledge(ctx, site.ID, ack))
+	check("mapping-error", "mapping-error", ErrUnavailable)
+	ack.FailedPersonIDs = nil
+	ack.ReadyGrantIDs = []string{grant.ID}
+	ack.GroupIDs = []int64{8}
+	require.NoError(t, s.Acknowledge(ctx, site.ID, ack))
+	check("syncing", "group-unavailable", ErrUnavailable)
+	ack.GroupIDs = []int64{7}
+	ack.Healthy = false
+	require.NoError(t, s.Acknowledge(ctx, site.ID, ack))
+	check("offline", "site-offline", ErrUnavailable)
+	ack.Healthy = true
+	require.NoError(t, s.Acknowledge(ctx, site.ID, ack))
+	require.NoError(t, s.ReportGatewayHealth(ctx, site.ID, site.GatewayFingerprint, false, false))
+	check("offline", "gateway-offline", ErrUnavailable)
+	require.NoError(t, s.ReportGatewayHealth(ctx, site.ID, site.GatewayFingerprint, true, false))
+	launch := check("ready", "", nil)
+	target, err := url.Parse(launch.URL)
+	require.NoError(t, err)
+	decision, err := s.Consume(ctx, site.ID, ConsumeInput{SiteID: site.ID, Launch: target.Query().Get("launch"),
+		Issuer: actor.Issuer, Subject: actor.Subject})
+	require.NoError(t, err)
+	require.NoError(t, s.Check(ctx, site.ID, decision))
+	require.NoError(t, s.Revoke(ctx, 1, grant.ID))
+	require.ErrorIs(t, s.Acknowledge(ctx, site.ID, ack), ErrConflict)
+	check("unauthorized", "", ErrDenied)
+	require.ErrorIs(t, s.Check(ctx, site.ID, decision), ErrDenied)
 }

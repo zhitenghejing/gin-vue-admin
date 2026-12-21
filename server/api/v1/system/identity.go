@@ -287,7 +287,7 @@ func (*IdentityApi) IdentityBackchannel(c *gin.Context) {
 	response.Ok(c)
 }
 
-// BindIdentity requires the existing user-management permission in the router.
+// BindIdentity requires the binding action and target role scope as well as router authorization.
 // @Tags Identity
 // @Summary 将已有后台用户显式绑定到 Keycloak 身份
 // @Security ApiKeyAuth
@@ -300,6 +300,9 @@ func (*IdentityApi) BindIdentity(c *gin.Context) {
 	var input request.IdentityBinding
 	if c.ShouldBindJSON(&input) != nil {
 		response.FailWithMessage("绑定参数无效", c)
+		return
+	}
+	if !requireUserAction(c, "bindIdentity", input.UserID) {
 		return
 	}
 	r, err := identityService.Runtime()
