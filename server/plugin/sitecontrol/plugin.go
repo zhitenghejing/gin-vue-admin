@@ -21,7 +21,11 @@ import (
 
 type Plugin struct{}
 
-const alertMenuName = "site-control-alerts"
+const (
+	alertMenuName   = "site-control-alerts"
+	alertRootName   = "site-control-notifications"
+	alertPolicyName = "site-control-alert-policies"
+)
 
 func init() {
 	plugin.Register(Plugin{})
@@ -57,7 +61,7 @@ func (p operatorPolicy) allows(userID, roleID uint) bool {
 
 func operatorMenu(name string) bool {
 	switch name {
-	case "site-control-manage", "site-control-audit", "site-control-wechat", alertMenuName:
+	case "site-control-manage", "site-control-audit", "site-control-wechat", alertMenuName, alertRootName, alertPolicyName:
 		return true
 	}
 	return false
@@ -114,6 +118,9 @@ func (Plugin) Register(engine *gin.Engine) {
 	if err != nil {
 		zap.L().Error("on-call gateway disabled, check GVA_ONCALL_CONFIG")
 	}
+	if err := service.migratePreviewPolicies(); err != nil {
+		zap.L().Error("could not migrate some customer phone policies, recheck credentials", zap.Error(err))
+	}
 	service.startOnCall()
 	api := API{service: service, admins: admins, vpn: vpn, cleanupWake: service.startCleanup()}
 	if os.Getenv("GVA_SITE_CONTROL_TLS_BIND") != "" {
@@ -160,7 +167,13 @@ func (Plugin) Register(engine *gin.Engine) {
 	admin.GET("/alerts", api.listAlerts)
 	admin.GET("/alerts/oncall", api.getOnCall)
 	admin.POST("/alerts/oncall", api.saveOnCall)
+	admin.POST("/alerts/oncall/adjust", api.adjustOnCall)
+	admin.POST("/alerts/oncall/preview", api.rehearseOnCall)
+	admin.POST("/alerts/oncall/delete", api.deleteOnCall)
+	admin.POST("/alerts/oncall/test", api.testOnCall)
+	admin.GET("/alerts/oncall/test", api.getTestDials)
 	engine.POST(base+"/alerts/oncall/callback", api.onCallCallback)
+	engine.GET(global.GVA_CONFIG.System.RouterPrefix+callbackPath, api.call123Callback)
 	admin.POST("/alerts/read", api.readAlerts)
 	admin.POST("/alerts/handling", api.saveAlertHandling)
 	admin.POST("/alerts/token", api.rotateAlertToken)
@@ -228,6 +241,11 @@ var adminEndpoints = []endpoint{
 	{http.MethodGet, "/site-control/alerts", "查看报警消息"},
 	{http.MethodGet, "/site-control/alerts/oncall", "查看报警电话排班"},
 	{http.MethodPost, "/site-control/alerts/oncall", "设置报警电话排班"},
+	{http.MethodPost, "/site-control/alerts/oncall/adjust", "启停报警策略或保存客户日历"},
+	{http.MethodPost, "/site-control/alerts/oncall/preview", "试算报警电话策略"},
+	{http.MethodPost, "/site-control/alerts/oncall/delete", "删除报警策略"},
+	{http.MethodPost, "/site-control/alerts/oncall/test", "发起真实测试拨号"},
+	{http.MethodGet, "/site-control/alerts/oncall/test", "查看测试拨号记录"},
 	{http.MethodPost, "/site-control/alerts/read", "标记报警已读"},
 	{http.MethodPost, "/site-control/alerts/handling", "保存报警处理记录"},
 	{http.MethodPost, "/site-control/alerts/token", "生成夜莺报警上报密钥"},
@@ -291,8 +309,12 @@ func registerAccess(db *gorm.DB, admins operatorPolicy, viewers map[uint]bool) (
 			Meta: identity.Meta{Title: "客户与站点"}},
 		{MenuLevel: 1, Path: "audit", Name: "site-control-audit", Sort: 3, Component: "plugin/site-control/view/audit.vue",
 			Meta: identity.Meta{Title: "访问审计"}},
-		{MenuLevel: 0, Path: "alerts", Name: alertMenuName, Sort: 21, Component: "plugin/site-control/view/alerts.vue",
-			Meta: identity.Meta{Title: "报警消息", Icon: "bell"}},
+		{MenuLevel: 0, Path: "notifications", Name: alertRootName, Sort: 21, Component: "view/routerHolder.vue",
+			Meta: identity.Meta{Title: "报警通知", Icon: "bell"}},
+		{MenuLevel: 1, Path: "history", Name: alertMenuName, Sort: 1, Component: "plugin/site-control/view/alerts.vue",
+			Meta: identity.Meta{Title: "报警历史", Icon: "list"}},
+		{MenuLevel: 1, Path: "policies", Name: alertPolicyName, Sort: 2, Component: "plugin/site-control/view/alert-policies.vue",
+			Meta: identity.Meta{Title: "报警策略", Icon: "setting"}},
 	}
 	managementEndpoints := append([]endpoint{}, adminEndpoints...)
 	ownedMenus = append(ownedMenus, identity.SysBaseMenu{MenuLevel: 1, Path: "wechat", Name: "site-control-wechat", Sort: 4,
@@ -313,17 +335,23 @@ func registerAccess(db *gorm.DB, admins operatorPolicy, viewers map[uint]bool) (
 		endpoint{http.MethodPost, "/site-control/official/site", "配置站点公众号"},
 	)
 	err := db.Transaction(func(tx *gorm.DB) error {
+		var notificationID uint
 		for i := range ownedMenus {
 			menu := &ownedMenus[i]
-			if menu.MenuLevel > 0 {
+			if menu.Name == alertMenuName || menu.Name == alertPolicyName {
+				menu.ParentId = notificationID
+			} else if menu.MenuLevel > 0 {
 				menu.ParentId = ownedMenus[0].ID
 			}
 			query := tx.Where("name = ?", menu.Name)
-			if menu.Name == alertMenuName {
-				query = query.Assign(map[string]any{"parent_id": menu.ParentId, "menu_level": menu.MenuLevel, "sort": menu.Sort})
+			if menu.Name == alertMenuName || menu.Name == alertRootName || menu.Name == alertPolicyName {
+				query = query.Assign(map[string]any{"parent_id": menu.ParentId, "menu_level": menu.MenuLevel, "sort": menu.Sort, "title": menu.Title, "icon": menu.Icon, "path": menu.Path, "component": menu.Component})
 			}
 			if err := query.FirstOrCreate(menu).Error; err != nil {
 				return err
+			}
+			if menu.Name == alertRootName {
+				notificationID = menu.ID
 			}
 			if i < len(companyMenus) {
 				companyMenus[i] = menu.ID

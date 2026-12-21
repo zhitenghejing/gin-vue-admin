@@ -43,7 +43,7 @@ func (r *identityRuntime) oauthConfig(provider *oidc.Provider) oauth2.Config {
 	return oauth2.Config{ClientID: r.cfg.ClientID, ClientSecret: r.cfg.ClientSecret, RedirectURL: r.cfg.RedirectURL, Endpoint: provider.Endpoint(), Scopes: []string{oidc.ScopeOpenID, "profile", "email"}}
 }
 
-func (r *identityRuntime) BeginLogin(ctx context.Context) (location, state, browser string, err error) {
+func (r *identityRuntime) BeginLogin(ctx context.Context, reauthenticate bool) (location, state, browser string, err error) {
 	provider, err := r.oidcProvider(ctx)
 	if err != nil {
 		return "", "", "", err
@@ -55,14 +55,18 @@ func (r *identityRuntime) BeginLogin(ctx context.Context) (location, state, brow
 		return "", "", "", err
 	}
 	cfg := r.oauthConfig(provider)
+	options := []oauth2.AuthCodeOption{oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)}
+	if reauthenticate {
+		options = append(options, oauth2.SetAuthURLParam("prompt", "login"))
+	}
 	if acr := r.cfg.ConsoleMFAACR; acr != "" {
 		claims, err := json.Marshal(map[string]any{"id_token": map[string]any{"acr": map[string]any{"essential": true, "values": []string{acr}}}})
 		if err != nil {
 			return "", "", "", ErrIdentityUnavailable
 		}
-		return cfg.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier), oauth2.SetAuthURLParam("claims", string(claims))), state, browser, nil
+		options = append(options, oauth2.SetAuthURLParam("claims", string(claims)))
 	}
-	return cfg.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)), state, browser, nil
+	return cfg.AuthCodeURL(state, options...), state, browser, nil
 }
 
 func (r *identityRuntime) CompleteLogin(ctx context.Context, state, browser, code string) (result.IdentityLogin, error) {

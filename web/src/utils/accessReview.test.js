@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { batchPlan, grantAccess, grantPeriod, impactSummary, siteImpact } from '../plugin/site-control/view/access-review.js'
+import { useLocalWebScope, batchPlan, grantAccess, grantPeriod, impactSummary, siteImpact } from '../plugin/site-control/view/access-review.js'
 import { grantChannelProblem } from '../plugin/site-control/view/site-onboarding.js'
 
 const site = { id: 'a', autoConnect: true, consent: '旧约定', approvedGroupIds: [1, 2], healthy: true, gatewayHealthy: true, mobileEnabled: true }
@@ -41,4 +41,23 @@ test('复核前禁用中控范围，保留本地分配 Web 的例外', () => {
   assert.match(grantChannelProblem(replaced, 'mobile', [1], true).message, /重新确认/)
   assert.match(grantChannelProblem({ ...site, healthy: false }, 'web', [], true, true).message, /离线/)
   assert.equal(grantChannelProblem(replaced, 'web', [], true, true), null)
+})
+
+test('客户员工单人和批量授权使用中控范围，工程师仍可本地分配', () => {
+  const form = { target: 'person', channel: 'web' }
+  const employee = { kind: 'employee' }
+  const engineer = { kind: 'engineer' }
+  assert.equal(useLocalWebScope(form, employee, true), false)
+  assert.equal(useLocalWebScope({ ...form, target: 'customer' }, engineer, true), false)
+  assert.equal(useLocalWebScope(form, engineer, true), true)
+  assert.equal(useLocalWebScope({ ...form, id: 'old' }, engineer, true), false)
+  assert.equal(useLocalWebScope({ ...form, id: 'old', convertToLocal: true }, engineer, true), true)
+  assert.equal(useLocalWebScope({ ...form, webScope: 'site-local' }, employee, true), false)
+  assert.equal(useLocalWebScope({ ...form, channel: 'mobile' }, engineer, true), false)
+  const current = { ...site, version: 4, readyVersion: 4, localWebScopeReady: true }
+  assert.match(grantChannelProblem({ ...current, scopeReviewRequired: true }, 'web', [1], true).message, /重新确认/)
+  assert.match(grantAccess(grants[0], current, false, employee), /业务组/)
+  const row = { channel: 'web', accessState: 'syncing' }
+  assert.match(grantAccess(row, current, false, employee), /权限未就绪/)
+  assert.equal(grantAccess(row, { ...current, readyVersion: 3 }, false, employee), '待同步')
 })

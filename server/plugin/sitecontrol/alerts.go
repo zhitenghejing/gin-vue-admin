@@ -30,11 +30,16 @@ type alertMessage struct {
 	legacyVPNID  string
 	LinkedSiteID string `json:"-" gorm:"size:36;index:linked_alert_event"`
 
-	CallStatus  string          `json:"callStatus" gorm:"size:24"`
-	CallVersion uint            `json:"-"`
-	CallShift   int             `json:"-"`
-	CallDue     *time.Time      `json:"callDue" gorm:"index"`
-	Calls       []onCallAttempt `json:"calls" gorm:"serializer:json;type:text"`
+	CallStatus       string          `json:"callStatus" gorm:"size:24"`
+	CallMode         string          `json:"callMode,omitempty" gorm:"size:24"`
+	CallPeriod       string          `json:"callPeriod,omitempty" gorm:"size:64"`
+	CallReceivedAt   *time.Time      `json:"callReceivedAt,omitempty"`
+	CallDelayMinutes int             `json:"callDelayMinutes,omitempty"`
+	CallDelaySeconds int             `json:"callDelaySeconds,omitempty"`
+	CallVersion      uint            `json:"-"`
+	CallShift        int             `json:"-"`
+	CallDue          *time.Time      `json:"callDue" gorm:"index"`
+	Calls            []onCallAttempt `json:"calls" gorm:"serializer:json;type:text"`
 
 	ID           string     `json:"id" gorm:"size:36;primaryKey"`
 	SiteID       string     `json:"siteId" gorm:"size:36;not null;uniqueIndex:site_alert_event"`

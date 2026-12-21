@@ -1576,8 +1576,14 @@ definitions:
     properties:
       expiresAt:
         type: integer
+      idleRemainingMs:
+        type: integer
       refreshToken:
         type: string
+      sessionId:
+        type: string
+      sessionRemainingMs:
+        type: integer
       token:
         type: string
       user: {}
@@ -2402,6 +2408,35 @@ definitions:
       summaryField:
         type: string
     type: object
+  sitecontrol.afterHoursPolicy:
+    properties:
+      contacts:
+        items:
+          $ref: '#/definitions/sitecontrol.onCallContact'
+        type: array
+      days:
+        items:
+          type: integer
+        type: array
+      delayMinutes:
+        type: integer
+      delayPeriods:
+        items:
+          $ref: '#/definitions/sitecontrol.delayPeriod'
+        type: array
+      delaySeconds:
+        type: integer
+      end:
+        type: string
+      exceptions:
+        additionalProperties:
+          type: string
+        type: object
+      ignoreNational:
+        type: boolean
+      start:
+        type: string
+    type: object
   sitecontrol.alertHandling:
     properties:
       followUp:
@@ -2420,7 +2455,17 @@ definitions:
     type: object
   sitecontrol.alertMessage:
     properties:
+      callDelayMinutes:
+        type: integer
+      callDelaySeconds:
+        type: integer
       callDue:
+        type: string
+      callMode:
+        type: string
+      callPeriod:
+        type: string
+      callReceivedAt:
         type: string
       callStatus:
         type: string
@@ -2548,6 +2593,17 @@ definitions:
       id:
         type: string
     type: object
+  sitecontrol.customerGateway:
+    properties:
+      callid:
+        type: string
+      endpoint:
+        type: string
+      entid:
+        type: string
+      ttscontent:
+        type: string
+    type: object
   sitecontrol.customerGrantResult:
     properties:
       saved:
@@ -2564,6 +2620,17 @@ definitions:
       status:
         type: string
       tenantId:
+        type: string
+    type: object
+  sitecontrol.delayPeriod:
+    properties:
+      delayMinutes:
+        type: integer
+      delaySeconds:
+        type: integer
+      end:
+        type: string
+      start:
         type: string
     type: object
   sitecontrol.healthInput:
@@ -2618,10 +2685,33 @@ definitions:
       trigger_value:
         type: string
     type: object
+  sitecontrol.onCallAdjustment:
+    properties:
+      enabled:
+        type: boolean
+      exceptions:
+        additionalProperties:
+          type: string
+        type: object
+      tenantId:
+        type: string
+      version:
+        type: integer
+    type: object
   sitecontrol.onCallAttempt:
     properties:
+      answer:
+        type: string
+      assigned:
+        type: boolean
       callId:
         type: string
+      csid:
+        type: string
+      deadline:
+        type: string
+      level:
+        type: integer
       maskedPhone:
         type: string
       name:
@@ -2630,22 +2720,68 @@ definitions:
         type: string
       startedAt:
         type: string
+      submit:
+        type: string
+      submittedAt:
+        type: string
       updatedAt:
         type: string
     type: object
+  sitecontrol.onCallCalendar:
+    properties:
+      holidays:
+        additionalProperties:
+          type: string
+        type: object
+      source:
+        type: string
+      workdays:
+        additionalProperties:
+          type: boolean
+        type: object
+    type: object
   sitecontrol.onCallContact:
     properties:
+      employeeId:
+        type: string
+      engineerId:
+        type: integer
+      level:
+        type: integer
       name:
         type: string
       phone:
         type: string
     type: object
+  sitecontrol.onCallEngineer:
+    properties:
+      adminUserId:
+        type: integer
+      employeeId:
+        type: string
+      name:
+        type: string
+      phone:
+        type: string
+      tenantId:
+        type: string
+      username:
+        type: string
+    type: object
   sitecontrol.onCallPolicy:
     properties:
+      afterHours:
+        $ref: '#/definitions/sitecontrol.afterHoursPolicy'
       enabled:
         type: boolean
+      gateway:
+        $ref: '#/definitions/sitecontrol.customerGateway'
+      gatewayPassword:
+        type: string
       includeWarnings:
         type: boolean
+      mode:
+        type: string
       shifts:
         items:
           $ref: '#/definitions/sitecontrol.onCallShift'
@@ -2657,14 +2793,49 @@ definitions:
       version:
         type: integer
     type: object
+  sitecontrol.onCallRehearsal:
+    properties:
+      at:
+        type: string
+      confirmAt:
+        type: integer
+      policy:
+        $ref: '#/definitions/sitecontrol.afterHoursPolicy'
+      scenario:
+        type: string
+      severity:
+        type: integer
+    type: object
   sitecontrol.onCallSettings:
     properties:
+      calendars:
+        additionalProperties:
+          $ref: '#/definitions/sitecontrol.onCallCalendar'
+        type: object
+      callbackPath:
+        type: string
+      endpoints:
+        items:
+          type: string
+        type: array
+      engineers:
+        items:
+          $ref: '#/definitions/sitecontrol.onCallEngineer'
+        type: array
       gatewayReady:
         type: boolean
+      lastCallback:
+        additionalProperties:
+          type: string
+        type: object
       policies:
         items:
           $ref: '#/definitions/sitecontrol.onCallPolicy'
         type: array
+      preview:
+        type: boolean
+      provider:
+        type: string
       tenants:
         items:
           $ref: '#/definitions/sitecontrol.Tenant'
@@ -2685,6 +2856,13 @@ definitions:
         type: string
       start:
         type: string
+    type: object
+  sitecontrol.policyRef:
+    properties:
+      tenantId:
+        type: string
+      version:
+        type: integer
     type: object
   sitecontrol.removalRequest:
     properties:
@@ -2733,6 +2911,42 @@ definitions:
         type: integer
       vpnSubnet:
         type: string
+    type: object
+  sitecontrol.testDial:
+    properties:
+      csid:
+        type: string
+      finishedAt:
+        type: string
+      id:
+        type: string
+      maskedPhone:
+        type: string
+      result:
+        type: string
+      startedAt:
+        type: string
+      submit:
+        type: string
+      tenantId:
+        type: string
+    type: object
+  sitecontrol.testDialInput:
+    properties:
+      confirmRealCall:
+        type: boolean
+      gateway:
+        $ref: '#/definitions/sitecontrol.customerGateway'
+      gatewayPassword:
+        type: string
+      phone:
+        type: string
+      requestId:
+        type: string
+      tenantId:
+        type: string
+      version:
+        type: integer
     type: object
   sitecontrol.vpnCode:
     properties:
@@ -3842,6 +4056,11 @@ paths:
       - Identity
   /admin/auth/login:
     get:
+      parameters:
+      - description: 空闲退出后传 1，重新验证本人身份
+        in: query
+        name: reauth
+        type: string
       responses:
         "302":
           description: 重定向到 Keycloak；设置浏览器事务 Cookie
@@ -3915,6 +4134,14 @@ paths:
         name: Origin
         required: true
         type: string
+      - description: 已登录标签页所属会话
+        in: header
+        name: X-Session-ID
+        type: string
+      - description: 最近一次用户操作距今的毫秒数，仅上报操作时携带，须同时提供会话 ID
+        in: header
+        name: X-Activity-Age-Ms
+        type: integer
       responses:
         "200":
           description: OK
@@ -3925,8 +4152,16 @@ paths:
                 data:
                   $ref: '#/definitions/response.IdentityLogin'
               type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
         "401":
           description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Response'
+        "409":
+          description: Conflict
           schema:
             $ref: '#/definitions/response.Response'
         "503":
@@ -6507,7 +6742,7 @@ paths:
     post:
       description: 仅限已登录的中控管理员，需具备对应接口的访问权限。
       parameters:
-      - description: 按北京时间每周循环的值班表
+      - description: 客户独立电话接口和非工作时间策略，按北京时间首次接收时刻匹配恢复等待时间，最多 3 个自定义时段加默认时段
         in: body
         name: body
         required: true
@@ -6520,9 +6755,64 @@ paths:
             $ref: '#/definitions/response.Response'
       security:
       - ApiKeyAuth: []
-      summary: 更新客户电话值班表并停止旧排班待拨任务
+      summary: 添加或更新客户报警策略并停止旧策略待拨任务
       tags:
       - SiteControl
+  /site-control/alerts/oncall/adjust:
+    post:
+      parameters:
+      - description: 客户、版本及 enabled 或 exceptions，二选一
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.onCallAdjustment'
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/sitecontrol.policyRef'
+              type: object
+      security:
+      - ApiKeyAuth: []
+      summary: 即时启停客户报警策略或批量保存客户调班调休清单
+      tags:
+      - SiteControl
+  /site-control/alerts/oncall/call123/callback:
+    get:
+      parameters:
+      - description: 本轮请求编号
+        in: query
+        name: csid
+        required: true
+        type: string
+      - description: Yes、No、answer_fail 或 answer fail
+        in: query
+        name: answer
+        required: true
+        type: string
+      responses:
+        "200":
+          description: ok
+          schema:
+            type: string
+        "400":
+          description: Bad Request
+        "404":
+          description: Not Found
+        "409":
+          description: Conflict
+        "410":
+          description: Gone
+        "503":
+          description: Service Unavailable
+      summary: 接收 Call123 单轮回执，编号生成后五分钟内有效
+      tags:
+      - SiteControlMachine
   /site-control/alerts/oncall/callback:
     post:
       consumes:
@@ -6551,6 +6841,97 @@ paths:
       summary: 外呼网关上报通话事件，按键 1 确认
       tags:
       - SiteControlMachine
+  /site-control/alerts/oncall/delete:
+    post:
+      parameters:
+      - description: 客户及策略版本
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.policyRef'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - ApiKeyAuth: []
+      summary: 删除客户报警策略并停止后续拨号
+      tags:
+      - SiteControl
+  /site-control/alerts/oncall/preview:
+    post:
+      parameters:
+      - description: 北京时间、报警级别、策略及模拟回执场景
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.onCallRehearsal'
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/sitecontrol.alertMessage'
+              type: object
+      security:
+      - ApiKeyAuth: []
+      summary: 演练非工作时间报警策略，不保存、不发起电话
+      tags:
+      - SiteControl
+  /site-control/alerts/oncall/test:
+    get:
+      parameters:
+      - description: 客户 ID
+        in: query
+        name: tenantId
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/sitecontrol.testDial'
+                  type: array
+              type: object
+      security:
+      - ApiKeyAuth: []
+      summary: 查看客户最近十条测试拨号结果
+      tags:
+      - SiteControl
+    post:
+      parameters:
+      - description: 必须确认拨打电话，requestId 去重
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.testDialInput'
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/sitecontrol.testDial'
+              type: object
+      security:
+      - ApiKeyAuth: []
+      summary: 真实拨打一个测试号码，不升级
+      tags:
+      - SiteControl
   /site-control/alerts/read:
     post:
       parameters:

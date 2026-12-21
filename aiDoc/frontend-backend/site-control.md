@@ -28,9 +28,9 @@
 1. 为运行环境设置致慧的 Keycloak Client、回调及管理服务账号。站点中控使用 `identity.require-company-admission: true`、与客户端浏览器流程匹配的 `identity.console-mfa-acr` 及 `GVA_SITE_CONTROL_ENABLED=true`。正式安装入口默认配置密码流程，可按部署设置启用二次认证。见[公司中控安装](../../deploy/company-install/README.md)。
 2. 公司安装器自动准入首个超级管理员。手工部署可在迁移身份表后，用 `go run ./cmd/identity -config <private.yaml> -user-id <id> -console-admit` 准入已绑定的公司管理员。默认按当前会话的超级管理员角色 `888` 授予管理权限，设置 `GVA_SITE_CONTROL_ADMIN_USER_IDS` 后以显式名单为准。两种模式均要求账号启用、已准入、当前角色有效。具备用户管理权限的中控管理员可在「新增用户」开通准入，也可在「用户管理」开通或撤销准入。管理命令的 `-console-deny` 也可撤销准入。
 3. 配置额外的机器 mTLS 入口。环境变量为 `GVA_SITE_CONTROL_TLS_BIND`、`GVA_SITE_CONTROL_TLS_CERT_FILE`、`GVA_SITE_CONTROL_TLS_KEY_FILE` 和 `GVA_SITE_CONTROL_TLS_CLIENT_CA_FILE`。客户端 TLS 证书按站点登记 SHA-256 指纹。机器入口只允许指定同步或远程网关接口。管理员使用普通 致慧 Web 入口。
-4. 自动接入按上节操作。使用「手动配置」时，在「客户与站点 → 客户站点」登记固定远程 HTTPS 地址、院方约定、站点同步及网关证书指纹。保存时为夜莺和 VPN Web 网关注册各自的 Keycloak Client。新建的夜莺客户端默认选用 `nightingale-ops`，网关沿用原有登录策略。通过站点行下载 OIDC 配置包，将 `site-oidc.toml` 中的字段合入夜莺现有 `[Center.SiteAccess]`，安装配置指向的私有 `site-oidc.secret`，并将 `gateway-oidc.json` 的字段合入该站点网关配置。证书、签名密钥和 VPN 地址沿用站点的接入配置。若注册暂不可用，可从站点行重试。需要旧版 Web、小程序或告警通知时，可在夜莺同步后选院方允许的业务组。留空时取新开授权当时的全部同步组。旧版续期保留原批准范围，选择更新范围后才加入新组。
-5. 在「工程师派工」选客户并一次选择多名已准入的公司人员。派工可在建站前或建站后进行。站点就绪后另开通有有效期的 Web 授权。本人选项会禁用，须由其他管理员开通或续期。从客户派工名单移除人员时会结束该关系并撤销其在该客户的各渠道授权。
-6. 站点和远程网关都确认支持本地分配模式后，新开 Web 授权默认由夜莺管理数据范围。旧授权续期时保留原模式，管理员可以显式选择改为夜莺本地分配。切换产生新的授权版本，工程师重新进入；旧授权记录可在历史中查看。变更中控登记的业务组只影响仍依赖中控范围的授权。
+4. 自动接入按上节操作。使用「手动配置」时，在「客户与站点 → 客户站点」登记固定远程 HTTPS 地址、院方约定、站点同步及网关证书指纹。保存时为夜莺和 VPN Web 网关注册各自的 Keycloak Client。新建的夜莺客户端默认选用 `nightingale-ops`，网关沿用原有登录策略。通过站点行下载 OIDC 配置包，将 `site-oidc.toml` 中的字段合入夜莺现有 `[Center.SiteAccess]`，安装配置指向的私有 `site-oidc.secret`，并将 `gateway-oidc.json` 的字段合入该站点网关配置。证书、签名密钥和 VPN 地址沿用站点的接入配置。若注册暂不可用，可从站点行重试。需要客户员工 Web、旧版工程师 Web、小程序或告警通知时，可在夜莺同步后选院方允许的业务组。留空时取新开授权当时的全部同步组。旧版续期保留原批准范围，选择更新范围后才加入新组。
+5. 在「工程师派工」选择客户和已启用的账号。派工只校验账号启用状态，允许没有统一身份、中控准入或角色的账号按用户 ID 登记，不会开通登录或数据权限。派工可在建站前或建站后进行。站点就绪后另开通有有效期的 Web 授权。本人选项会禁用，须由其他管理员开通或续期。从客户派工名单移除人员时会结束该关系并撤销其在该客户的各渠道授权。
+6. 站点和远程网关都确认支持本地分配模式后，新开工程师 Web 授权默认由夜莺管理数据范围。旧授权续期时保留原模式，管理员可以显式选择改为夜莺本地分配。切换产生新的授权版本，工程师重新进入；旧授权记录可在历史中查看。变更中控登记的业务组只影响仍依赖中控范围的授权。
 7. 核对夜莺同步并确认所需权限。工程师从「我的客户」进入站点。网关和夜莺的回调分别为 `/access/callback`、`/site/v17/callback`，均注册在同一站点 HTTPS 入口，分别使用独立 Client。网关和夜莺分别认证同一 Keycloak 人员。
 8. 在「站点访问授权」可选指定人员或客户全员。批量只新增当前符合条件、从未有过该站点和渠道授权的员工。已有记录全部跳过，过期用「续期」，撤销后须从原记录明确选择「重新授权」。撤销保留历史。客户通过「客户站点」里的「客户访问入口」完成 Keycloak 登录，再经 VPN Web 网关打开获授权的夜莺。夜莺继续按当地角色和业务组权限复核。
 
@@ -77,6 +77,7 @@
 - 新增或编辑授权携带 `expectedSiteVersion`、`expectedGroups` 和 `webScope`。批量 `POST /site-control/grant/customer` 还须传预览中新加的人员 ID 列表 `expectedPeople`。任一不一致则整批回滚。编辑、续期、重新授权或撤销均需 `grantId` 和 `expectedVersion`。仅对已撤销记录显式提交 `restore=true`。
 - 列表分开展示授权时段、同步回执和网关状态。`remoteSsoExported` 只表示已生成双客户端配置，登录需要在目标夜莺验证。门户进入和退出保留同源校验，来源缺失或跨域的提交会被拒绝。
 - 机器 `GET /api/site-control/agent/snapshot` 获取该证书对应站点的完整版本，`POST /api/site-control/agent/ack` 确认本地已应用的版本、实际业务组、各渠道就绪权限和关联失败的人员。远程入口通过 `/api/site-control/gateway/consume`、`/api/site-control/gateway/check` 核验凭证、原始 致慧 会话及当前权限。退出发起跳转的 致慧 会话后，其远程维护会话也失效。
+- 客户员工 Web 授权（含全员批量新增）须提交非空的已批准业务组预览，`webScope` 为空。仅工程师支持 `site-local`。存量误配的员工授权须单独编辑，复核站点范围后，提交 `updateScope: true`、当前站点及授权版本和 `expectedGroups`，确认后生成新版本。名册已收但授权未就绪时，请检查员工首次统一登录、站点团队与业务组权限。
 - 工程师快照的 `username` 和 `name` 分别取致慧公司用户名和昵称，未设昵称时用用户名。`webScope: "site-local"` 表示由夜莺本地分配权限，业务组清单为空。缺少 `webScope` 的授权按旧版处理。站点 ACK 和网关健康报告各自使用 `localWebScope` 声明支持，二者失效时中控暂停此模式访问，已发放的本地分配模式继续要求夜莺确认当前授权版本。
 - 远程访问为每站点配置一个 `server/cmd/site-access-gateway` 实例，并经受控 OpenVPN 网络指向夜莺 mTLS 入口。上线只公开受控网关 origin，夜莺站点 mTLS 端口在批准的网段。关闭 Web 授权只撤对应站点的远程访问。
 
@@ -180,7 +181,7 @@ dev3 使用已有的 OpenVPN 固定地址 `10.253.217.11`。公司侧 TCP 转发
 
 ## 报警消息
 
-一级菜单「报警消息」记录夜莺的 1 级（严重）和 2 级（警告）故障及恢复。管理员可模糊搜索客户、设备名称、设备标识、设备类型、规则和报警内容，按级别、恢复、阅读状态及触发时间筛选。已读状态供管理员共享。处理记录保存操作人、故障原因、处理说明和后续建议，故障恢复状态随夜莺事件更新。
+「报警通知 → 报警历史」记录夜莺的 1 级（灾难）和 2 级（严重）故障及恢复。管理员可模糊搜索客户、设备名称、设备标识、设备类型、规则和报警内容，按级别、恢复、阅读状态及触发时间筛选。已读状态供管理员共享。处理记录保存操作人、故障原因、处理说明和后续建议，故障恢复状态随夜莺事件更新。
 
 在「夜莺接入」选择发送站点并生成上报令牌。可选择已登记的业务站点（含无 VPN 的站点），或已关联客户的独立 VPN。管理员向 `POST /api/site-control/alerts/token` 提交 `{ "siteId": "站点 UUID" }`，返回的 `data.token` 仅显示一次。同一自动接入站点的业务 ID 和 VPN ID 共用一把密钥。解绑期间签发的业务站点令牌在重绑后沿用，重新签发时旧令牌失效，两端需同步更新。删除业务站点、客户或关联的 VPN 配置后，相应凭据失效，历史报警保留。
 
@@ -194,7 +195,7 @@ dev3 使用已有的 OpenVPN 固定地址 `10.253.217.11`。公司侧 TCP 转发
 
 | 字段 | 类型与要求 |
 | --- | --- |
-| `severity` | 整数。1 为严重，2 为警告。合法的更高级别事件会被忽略 |
+| `severity` | 整数。1 为灾难，2 为严重。合法的更高级别事件会被忽略 |
 | `rule_name` | 必填的非空字符串，记录报警规则名称 |
 | `first_trigger_time` / `trigger_time` | 正整数 Unix 秒。优先读取首次触发时间，未提供时读取 `trigger_time` |
 | `incident_id` | 推荐提供 36 字符 UUID。同一次故障的重复通知和恢复通知使用相同 UUID |
@@ -211,12 +212,40 @@ dev3 使用已有的 OpenVPN 固定地址 `10.253.217.11`。公司侧 TCP 转发
 
 ## 报警电话
 
-管理员在「报警消息 → 报警电话」管理客户排班。使用 `GET /api/site-control/alerts/oncall` 查询 `gatewayReady`、`tenants` 和 `policies`。后者含明文值班号码，仅供中控管理员配置。使用 `POST /api/site-control/alerts/oncall` 单独保存一位客户的配置。首次 version 为 0，后续传回当前版本，版本冲突时点击「重新加载排班」，确认放弃未保存的修改后读取当前客户的最新排班。示例如下。
+### 菜单和客户接口
+
+`/layout/notifications/history` 和 `/layout/notifications/policies` 分别显示报警历史、报警策略。旧地址跳转到历史页，两个页面均限中控管理员。查询和保存路径不变。列表只展示已有策略，空列表不展开编辑器。「添加策略」只列出未添加的客户。确认添加即保存一条停用的非工作时间策略，初始为一级空白多选框。若已部署加密初始配置，创建时复制接口参数并按客户重新加密口令。原有空白策略预填初始值，保存后写入。删除后该客户从策略列表移除，可重新添加。
+
+每个客户单独配置 Call123。接口账号对应 `gateway.entid`，接口口令对应 `gatewayPassword`，主叫号码对应 `gateway.callid`。语音内容对应 `gateway.ttscontent`，默认填入 `warn`，允许修改。策略和测试拨号表单支持编辑报警接口 `gateway.endpoint`。可填写公网 HTTPS 入口或沿用指定供应商 HTTP 地址。回调地址在账号参数行下方展示，标题独占一行，下一行依次为链接图标、与标题同字号的纯文本地址和复制按钮。所有客户共用当前中控的 HTTPS 域名、端口和 `/api/site-control/alerts/oncall/call123/callback`。不带 key，也不保存客户自定义地址。旧配置中的 callbackUrl 会被忽略。话务平台按 csid 和 answer 回传。所有参数直接展示，口令保留掩码。口令加密绑定客户、模式、账号与地址，GET 不返回口令。地址或账号变化后需重新填写口令。未配置客户独立接口时不能启用或使用中控凭据拨号。
+
+### Call123 非工作时间策略
+
+管理员在「报警通知 → 报警策略」按客户维护。GET `/api/site-control/alerts/oncall` 的 `preview` 兼容字段固定返回 false，`engineers` 仅在管理员策略接口带出用户资料手机号。按 tenantId 分组，已派工且启用的工程师用 engineerId，本客户已启用的员工用 employeeId。启用策略时及每轮呼叫前复查账号状态和归属，拨号时跳过失效人员，记录 contact_inactive，同级全失效则转下一非空级。号码允许单独修改，姓名以用户资料为准，未填号码时按资料补齐，之后按保存的号码呼叫。无账号时支持输入姓名后按回车添加手动联系人。POST 同路径携带 tenantId、version、enabled、afterHours，网关模式由服务端决定。保存将替换该客户原策略并停止未完成任务。所有部署启用客户策略后均实际调用客户接口，不依赖全局模拟开关。升级时将旧模拟策略按客户重新加密口令、保留启停状态并停止旧模拟任务，记录 alert.oncall.migrate 审计。迁移失败的策略在页面提示重新核对口令。旧每周排班单独处理。
+
+`afterHours` 包含工作日 `days`（周一为 1）、当天工作区间 `start` 和 `end`（HH:mm，左闭右开）、`exceptions`（YYYY-MM-DD 映射到 holiday 或 work，优先级高于周规则）、默认恢复等待 `delayMinutes` 和 `delaySeconds`、自定义时段 `delayPeriods`、按级别分组的 `contacts`（level、name、phone，账号可带 engineerId 或 employeeId）。默认继承中控 `calendars` 和周一至周五工作制，客户 exceptions 优先于全国放假补班，全国安排优先于周规则。设置 `ignoreNational` 可关闭继承。当前中控日历按国务院办公厅 [2026 年安排](https://www.beijing.gov.cn/cs/gncs/zcwj/202603/t20260327_4568275.html)及 [2027 年安排](https://chinajob.mohrss.gov.cn/h5/c/2026-11-09/635850.shtml)维护，未收录年份按周规则和手动调整计算，年历提示缺失。新增年份在 `oncall_calendar.go` 更新后自动适用于所有同步客户。首次接收时按北京时间判断，仅非工作时段一级报警进入 delayed。重复上报不延时。恢复、人工处理或策略更新会停止后续拨号，已发送的轮次可以补记结果。
+
+“恢复等待时间”在工作日历与责任工程师之间。默认全天 00:00–23:59 等待 5 分 0 秒，保留旧策略的分钟数。可在 `delayPeriods` 数组新增至多 3 个时段，每项为 `{start, end, delayMinutes, delaySeconds}`，初始等待同为 5 分 0 秒。按北京时间首次接收所在分钟匹配，起止 HH:mm 均含该整分钟，起止相同表示一分钟，结束早于开始表示跨午夜。自定义时段不能重叠。默认时段覆盖其余所有分钟，由界面自动计算，删除后归还。分、秒步进均为 1，秒为 0–59，合计 1 秒至 120 分钟。保存与试算使用同一规则，工作时间和非一级报警仍不拨号。历史记录的 `callDelayMinutes` 和 `callDelaySeconds` 为首次匹配的分、秒分量，缺省分量按 0 处理。队列每秒检查到期任务，恢复或处置后不再拨号。
+
+管理员使用 `POST /api/site-control/alerts/oncall/adjust` 提交 tenantId、version 和 enabled 或 exceptions，两项变更互斥。响应包含 tenantId 和新 version。启停立即生效，禁用取消待拨及后续升级。开启时若表单已修改，使用原有保存接口校验并同时保存草稿。客户日历左列调休、右列调班，各列按日期降序展示，超过四行独立滚动，支持跨月多选，保存时只提交完整日期清单，空对象清除全部调整。仅调整日历不改其他字段，已接收的报警沿用接收时的判定。客户调班（紫色）及客户调休（黄色）优先于法定日历和每周规则，删除调整后自动恢复原规则。
+
+责任工程师每级占一行。点击联系电话可逐个编辑，修改后可恢复账号号码。报警历史对有 `calls` 的真实呼叫显示「已打电话」，旧模拟数据仅显示「模拟记录 · 未实际拨号」。点击标记或详情可查看各级每次呼叫的脱敏号码、发起时间、回执时间、结果及呼叫编号。
+
+报警消息中 `callMode`、`callPeriod`、`callReceivedAt`、`callDelayMinutes` 留存判定信息。work_hours 和 not_critical 仅留档。默认展示一级，按需添加至四级。停用时可留空，启用时至少需要一位有效联系人。空级别跳过，未传 level 的历史数据按原位置编号。同一级账号和电话号码不重复，跨级可重复。同级并拨，一人一轮一个 15 位数字字符串 csid。提交 HTTP 结果仅留档。第一个有效 Yes 将联系人设为空缺的默认处理人，不设置 handledAt，也不更改故障恢复状态。answer_fail 和 answer fail 表示近期已接听，停止升级并展示待跟进，仍允许同级其他人的有效 Yes 补填处理人。No 代表本轮未确认。五分钟内未回调的轮次落库 time_out，视作未接听。同级全部未接或跳过才转下一非空级，末级无人接听为 exhausted。恢复、人工处理及停拨不会重启任务。拨打历史记录每位联系人的 level。详见[网关配置](../../deploy/company-install/README.md#报警电话网关)。
+
+POST `/api/site-control/alerts/oncall/preview` 仅限中控管理员，按草稿 `policy`、北京时间 `at`（YYYY-MM-DD HH:mm）、`severity`、场景 `scenario`（first、second、third、fourth、person、early、mid、exhausted、time_out、answer_fail、unknown，person 用 confirmAt 指定排序后第几位确认，从 1 开始）推演，返回模拟报警。无需真实号码，不入库、不外呼。
+
+管理员在「测试拨号」二次确认后向 `POST /api/site-control/alerts/oncall/test` 提交 tenantId、version（未保存时为 0）、requestId（UUID）、phone 和 confirmRealCall=true。必须传客户接口 gateway，接口地址和接口账号与已保存配置一致时允许沿用口令，否则必须提供 gatewayPassword。测试立即向一个号码发起一轮真实呼叫，包括 dev4，服务商最多拨打五次，不创建报警、不升级。同一客户仅允许一个进行中的测试，相同请求 ID 去重。用同路径 GET 和 tenantId 查最近十条脱敏回执。测试和正式电话共用回执协议，calling 表示等待回调。历史 ok、fail、unknown 仅供展示。
+
+管理员通过 `POST /api/site-control/alerts/oncall/delete` 传 tenantId 和当前 version，删除策略及该客户的独立接口，取消后续拨号。已经提交给服务商的呼叫可能继续，报警、历史回执及审计保留。
+
+### 通用 HTTPS 回调网关
+
+仅兼容既有的每周排班。GET `/api/site-control/alerts/oncall` 返回当前版本，更新存量排班时带上该版本。新建策略必须使用 afterHours。以下为旧排班结构示例。
 
 ```json
 {
   "tenantId": "77854dcb-5f05-471f-b2d2-babf26c09702",
-  "version": 0, "enabled": true, "includeWarnings": false, "timeoutSeconds": 90,
+  "version": 1, "enabled": true, "includeWarnings": false, "timeoutSeconds": 90,
   "shifts": [{
     "days": [1,2,3,4,5,6,7], "start": "00:00", "end": "00:00",
     "contacts": [{"name":"主班","phone":"13800000001"},{"name":"备班","phone":"13800000002"}]

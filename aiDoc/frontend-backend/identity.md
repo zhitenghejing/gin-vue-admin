@@ -7,7 +7,7 @@
 | 接口 | 凭据 | 结果 |
 |---|---|---|
 | GET /admin/auth/options | 无 | enabled、loginUrl、accountUrl；不包含密钥 |
-| GET /admin/auth/login | 无 | 创建浏览器绑定的 state/nonce/PKCE 事务，跳转 Keycloak |
+| GET /admin/auth/login | 无 | 创建浏览器绑定的 state/nonce/PKCE 事务，跳转 Keycloak。空闲退出后传 `reauth=1` 要求重新认证 |
 | GET /admin/auth/switch-account | 当前浏览器的 Keycloak 会话 | 用户在失败页主动选择切换时前往 Keycloak 退出端点，由 Keycloak 确认退出，完成后返回预先登记的 致慧 登录入口 |
 | GET /admin/auth/callback | code、state、事务 Cookie | 消费事务，首次登录按配置创建用户/映射/默认角色，设置刷新 Cookie，返回固定前端地址 |
 | POST /admin/auth/refresh | HttpOnly 刷新 Cookie + 精确 Origin | data.token、expiresAt（毫秒）、user；不返回 refreshToken |
@@ -17,6 +17,14 @@
 | POST /user/bindIdentity | x-token + 对应 Casbin 权限 | JSON userId、subject；显式绑定已有用户 |
 
 表内路径为后端路由；外部 `/api` 前缀由同源代理处理。前端通过统一 request 封装请求；初始化时读取 options，启用后清除旧 localStorage/Cookie 凭据，Access Token 仅驻留内存。页面刷新使用 HttpOnly Cookie 恢复，401 时最多刷新并重试一次。并发刷新合并，409 短暂退避，失败后清理本地状态。
+
+### 中控网页空闲退出
+
+- 访问令牌有效期最多 5 分钟。平台会话从登录起最长 8 小时，连续空闲 30 分钟失效。平台会话与当前刷新凭据共用到期时间，普通接口和被动刷新均不推迟这个时间。
+- 刷新响应另含 `sessionId`、`idleRemainingMs` 和 `sessionRemainingMs`，分别标识当前平台会话、实际剩余有效期和距绝对上限的毫秒数。页面初始化按服务端剩余时间恢复计时，同一会话的标签页共享最近操作时间。
+- 页面监听可信点击、按键、输入、滚轮、按住指针拖动和触摸手势。切回标签、脚本滚动、自动轮询均不算操作。仅有操作时才合并上报，连续操作约每分钟一次，隐藏页面时提交待上报的最后操作。只记录时间，不采集输入内容。
+- 初始化完成后刷新携带 `X-Session-ID`，仅操作上报额外携带 `X-Activity-Age-Ms`（距操作的毫秒数，范围 0 至 1799999）。服务端先验证 Cookie、来源、会话及期限，再按接收时间减去操作年龄计算续期。参数无效返回 400，会话不匹配返回 409，过期凭据返回 401。旧页面无法通过轮询延长会话。
+- 到期后自动离开业务页面，唤醒时先检查期限。重新登录使用 OIDC `prompt=login`，避免后台轮询留下的统一登录状态直接进入中控。
 
 保留旧角色/菜单接口与响应。角色切换更新服务端会话的当前角色并返回新令牌；旧角色令牌失效。新的后台会话不读取 x-token Cookie，身份从验证后的 Gin 上下文获取。
 

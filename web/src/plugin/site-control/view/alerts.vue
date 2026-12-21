@@ -1,14 +1,11 @@
 <template>
   <section class="gva-table-box alert-page">
     <header class="alert-heading">
-      <h2><el-icon><Bell /></el-icon> 报警消息</h2>
+      <h2><el-icon><Bell /></el-icon> 报警历史</h2>
       <div class="alert-actions">
-        <el-button :icon="Phone" @click="onCallDrawer.open()">报警电话</el-button>
         <el-button :icon="Connection" @click="openSetup">夜莺接入</el-button>
       </div>
     </header>
-
-    <OnCallDrawer ref="onCallDrawer" @saved="load" />
 
     <el-form class="alert-filters" aria-label="报警筛选" @submit.prevent="search">
       <el-input
@@ -17,8 +14,7 @@
         placeholder="搜索客户、站点、设备或报警内容" @clear="search"
       />
       <el-select v-model="filter.severity" clearable placeholder="报警级别" aria-label="报警级别" @change="search">
-        <el-option label="1 级 · 严重" :value="1" />
-        <el-option label="2 级 · 警告" :value="2" />
+        <el-option v-for="level in alertSeverities" :key="level.value" :label="level.label" :value="level.value" />
       </el-select>
       <el-select v-model="filter.status" clearable placeholder="故障状态" aria-label="故障状态" @change="search">
         <el-option label="未恢复" value="firing" />
@@ -44,7 +40,7 @@
     </div>
 
     <el-table
-      v-loading="loading" :data="records" row-key="id" empty-text="暂无匹配的报警消息"
+      v-loading="loading" :data="records" row-key="id" empty-text="暂无匹配的报警历史"
       @selection-change="selected = $event"
     >
       <el-table-column type="selection" width="44" :selectable="(row) => !row.readAt" />
@@ -60,14 +56,14 @@
           <div v-if="row.deviceIdent && row.deviceIdent !== row.deviceName" class="alert-secondary">{{ row.deviceIdent }}</div>
         </template>
       </el-table-column>
-      <el-table-column label="报警级别" width="92">
+      <el-table-column label="报警级别" width="104">
         <template #default="{ row }">
           <el-tag :type="row.severity === 1 ? 'danger' : 'warning'" size="small">{{ severityText(row) }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="故障状态" width="88">
+      <el-table-column label="故障状态" width="104">
         <template #default="{ row }">
-          <el-tag :type="row.recoveredAt ? 'success' : 'info'" effect="plain" size="small">{{ statusText(row) }}</el-tag>
+          <span class="fault-state" :class="{ recovered: row.recoveredAt }">{{ statusText(row) }}</span>
         </template>
       </el-table-column>
       <el-table-column label="报警时间" width="152">
@@ -79,13 +75,17 @@
       <el-table-column label="报警内容" min-width="165" show-overflow-tooltip>
         <template #default="{ row }"><span :class="{ 'alert-unread': !row.readAt }">{{ row.summary }}</span></template>
       </el-table-column>
-      <el-table-column label="报警电话" width="112">
+      <el-table-column label="报警电话" width="138" fixed="right">
         <template #default="{ row }">
-          <el-tag v-if="row.callStatus" :type="callType(row.callStatus)" size="small">{{ CALL_LABELS[row.callStatus] }}</el-tag>
-          <span v-else>—</span>
+          <button v-if="row.calls?.length" type="button" class="call-link" @click="openAlert(row)">
+            <span><el-icon><Phone /></el-icon>{{ row.callMode === 'call123-preview' ? '模拟记录' : row.calls.some(c => c.callId) ? '已打电话' : '未拨出' }}</span>
+            <small>{{ row.callMode === 'call123-preview' ? '未实际拨号' : callSummary(row) }}</small>
+          </button>
+          <span v-else-if="row.callStatus" class="call-state" :class="'is-' + callType(row.callStatus)">{{ CALL_LABELS[row.callStatus] }}</span>
+          <span v-else class="alert-secondary">—</span>
         </template>
       </el-table-column>
-      <el-table-column prop="handlerName" label="处理人" min-width="78" show-overflow-tooltip>
+      <el-table-column prop="handlerName" label="处理人" min-width="110" show-overflow-tooltip>
         <template #default="{ row }">{{ row.handlerName || '—' }}</template>
       </el-table-column>
       <el-table-column label="操作" width="64" fixed="right">
@@ -104,10 +104,21 @@
       <template v-if="detail">
         <div class="alert-detail-title">
           <el-tag :type="detail.severity === 1 ? 'danger' : 'warning'">{{ severityText(detail) }}</el-tag>
-          <el-tag :type="detail.recoveredAt ? 'success' : 'info'" effect="plain">{{ statusText(detail) }}</el-tag>
+          <span class="fault-state" :class="{ recovered: detail.recoveredAt }">{{ statusText(detail) }}</span>
           <el-tag v-if="!detail.readAt" type="info" effect="plain">未读</el-tag>
         </div>
         <h3 class="alert-summary">{{ detail.summary }}</h3>
+        <section v-if="detail.calls?.length || detail.callStatus" class="call-detail">
+          <div class="call-heading">
+            <h3><el-icon><Phone /></el-icon>{{ detail.callMode === 'call123-preview' ? '模拟记录' : detail.calls?.length ? '拨打记录' : '报警电话' }}
+              <small v-if="detail.calls?.length">{{ detail.calls.length }} 条</small>
+            </h3>
+            <el-tag v-if="detail.callMode === 'call123-preview'" size="small" type="warning">未实际拨号</el-tag>
+            <el-tag v-if="detail.callStatus" :type="callType(detail.callStatus)" size="small">{{ CALL_LABELS[detail.callStatus] }}</el-tag>
+            <el-button link :icon="Refresh" :loading="loading" aria-label="刷新拨号记录" @click="load">刷新</el-button>
+          </div>
+          <OnCallHistory :alarm="detail" />
+        </section>
         <el-descriptions :column="2" border>
           <el-descriptions-item label="客户">{{ detail.customerName }}</el-descriptions-item>
           <el-descriptions-item label="设备">{{ detail.deviceName || '—' }}</el-descriptions-item>
@@ -120,28 +131,10 @@
           <el-descriptions-item label="恢复时间">{{ eventTime(detail.recoveredAt) }}</el-descriptions-item>
           <el-descriptions-item label="持续时间">{{ duration(detail) }}</el-descriptions-item>
           <el-descriptions-item label="触发值">{{ detail.triggerValue || '—' }}</el-descriptions-item>
+          <el-descriptions-item label="处理人" :span="2">{{ detail.handlerName || '—' }}</el-descriptions-item>
           <el-descriptions-item label="规则" :span="2">{{ detail.ruleName }}</el-descriptions-item>
         </el-descriptions>
         <p v-if="detail.details && detail.details !== detail.summary" class="alert-detail-text">{{ detail.details }}</p>
-
-        <div v-if="detail.callStatus" class="alert-handling">
-          <div class="alert-actions">
-            <strong>报警电话 · {{ CALL_LABELS[detail.callStatus] }}</strong>
-            <el-button link :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
-          </div>
-          <p v-if="detail.callStatus === 'waiting'" class="alert-secondary">按 1 确认截止时间 {{ formatDate(detail.callDue) }}</p>
-          <el-table v-if="detail.calls?.length" :data="detail.calls" size="small">
-            <el-table-column label="值班人" min-width="115">
-              <template #default="{ row }">{{ row.name }} {{ row.maskedPhone }}</template>
-            </el-table-column>
-            <el-table-column label="状态更新时间" min-width="145">
-              <template #default="{ row }">{{ formatDate(row.updatedAt) }}</template>
-            </el-table-column>
-            <el-table-column label="通话结果" width="100">
-              <template #default="{ row }">{{ CALL_LABELS[row.result] }}</template>
-            </el-table-column>
-          </el-table>
-        </div>
 
         <div class="alert-handling">
           <h3>处理记录</h3>
@@ -204,7 +197,8 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { Bell, CircleCheck, Connection, Phone, Refresh, Search } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import OnCallDrawer from './on-call-drawer.vue'
+import { alertSeverities } from './alert-severity.js'
+import OnCallHistory from './on-call-history.vue'
 import { formatDate } from '@/utils/format'
 import {
   getAlertMessages, getCustomerVPN, getSiteControl, issueAlertToken, markAlertMessagesRead, saveAlertHandling
@@ -212,17 +206,16 @@ import {
 
 defineOptions({ name: 'SiteControlAlerts' })
 
-const onCallDrawer = ref()
 const CALL_LABELS = {
-  pending: '等待拨号', waiting: '等待确认', confirmed: '已按键确认', exhausted: '全员未确认',
+  answer_fail: '近期已接听', pending: '等待拨号', waiting: '等待确认', confirmed: '已按键确认', exhausted: '全员未确认',
   stopped: '已停止', off_duty: '无人值班', unavailable: '网关未配置', expired: '任务过期',
-  calling: '已发起', answered: '已接通', busy: '忙线', no_answer: '未接听',
-  hangup: '挂断未确认', failed: '外呼失败', timeout: '确认超时'
+  delayed: '等待恢复', work_hours: '工作时间', not_critical: '仅记录', unknown: '结果未知', contact_inactive: '联系人失效'
 }
 const callType = (status) => {
+  if (status === 'answer_fail') return 'warning'
   if (status === 'confirmed') return 'success'
-  if (['exhausted', 'unavailable', 'expired'].includes(status)) return 'danger'
-  return ['pending', 'waiting'].includes(status) ? 'warning' : 'info'
+  if (['exhausted', 'unavailable', 'expired', 'unknown', 'contact_inactive'].includes(status)) return 'danger'
+  return ['pending', 'waiting', 'delayed'].includes(status) ? 'warning' : 'info'
 }
 
 const emptyFilter = () => ({ q: '', severity: undefined, status: '', read: '' })
@@ -311,7 +304,7 @@ async function load() {
 
 function openAlert(row) {
   detail.value = row
-  Object.assign(handling, { rootCause: row.rootCause, handling: row.handling, followUp: row.followUp })
+  Object.assign(handling, { rootCause: row.rootCause ?? '', handling: row.handling ?? '', followUp: row.followUp ?? '' })
   detailOpen.value = true
 }
 
@@ -410,7 +403,13 @@ async function copy(value, input) {
   }
 }
 
-const severityText = (row) => row.severity === 1 ? '1 级 · 严重' : '2 级 · 警告'
+const severityText = (row) => alertSeverities.find((level) => level.value === row.severity)?.label ?? '未知级别'
+const callSummary = (row) => {
+  if (row.callStatus === 'answer_fail' && !row.recoveredAt && !row.handledAt) return '近期接听 · 待跟进'
+  if (row.callStatus === 'waiting' && row.callMode === 'call123') return '等待回调'
+  if (row.callStatus === 'exhausted') return '全员未确认'
+  return row.calls.length + ' 条记录'
+}
 const statusText = (row) => row.recoveredAt ? '已恢复' : '未恢复'
 const eventTime = (time) => time ? formatDate(time * 1000) : '—'
 
@@ -425,6 +424,34 @@ onMounted(load)
 </script>
 
 <style scoped>
+.fault-state {
+  display: inline-block; min-width: 3em; padding: 0 8px; border-radius: 6px; text-align: center;
+  background: var(--el-fill-color); color: var(--el-text-color-regular); font-size: 12px; font-weight: 400; line-height: 23px;
+}
+.fault-state.recovered { color: #fff; background: #008c54; }
+.call-link {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  border: 0;
+  padding: 2px 0;
+  background: transparent;
+  color: var(--el-color-primary);
+  font: inherit;
+  cursor: pointer;
+}
+.call-link span, .call-heading, .call-heading h3 { display: flex; align-items: center; gap: 6px; }
+.call-link:hover span { text-decoration: underline; }
+.call-link small, .call-heading small, .call-state { font-size: 12px; color: var(--el-text-color-secondary); font-weight: 400; }
+.call-state.is-danger { color: var(--el-color-danger); }
+.call-state.is-warning { color: var(--el-color-warning); }
+.call-heading { flex-wrap: wrap; margin: 0 0 12px; }
+.call-heading h3 { font-weight: 600; font-size: 15px; margin-right: auto; }
+.call-heading h3 .el-icon { color: var(--el-color-primary); }
+.call-heading .el-button { margin-left: 6px; }
+.call-detail { border-top: 1px solid var(--el-border-color-lighter); padding: 16px 0 20px; }
+
 .alert-heading,
 .alert-actions,
 .alert-filters,
