@@ -113,8 +113,18 @@ func TestDelegatedBusinessAndAlertBoundaries(t *testing.T) {
 	require.Len(t, FilterSessionMenus(menus, manager.ID, 7001), 1)
 	require.Equal(t, alertMenuName, FilterSessionMenus(menus, engineer.ID, 7003)[0].Name)
 	require.Empty(t, FilterSessionMenus(menus, other.ID, 7002))
+	nested := []identity.SysMenu{{SysBaseMenu: identity.SysBaseMenu{Name: alertRootName}, Children: []identity.SysMenu{
+		menus[1], {SysBaseMenu: identity.SysBaseMenu{Name: alertPolicyName}},
+	}}}
+	visible := FilterSessionMenus(nested, engineer.ID, 7003)
+	require.Len(t, visible, 1)
+	require.Equal(t, alertRootName, visible[0].Name)
+	require.Len(t, visible[0].Children, 1)
+	require.Equal(t, alertMenuName, visible[0].Children[0].Name)
+	require.Empty(t, FilterSessionMenus(nested, other.ID, 7002))
 	for i, id := range []string{tenant.ID, tenant.ID, foreign.ID} {
-		require.NoError(t, s.DB.Create(&alertMessage{ID: uuid.NewString(), TenantID: id, SiteID: uuid.NewString(), EventKey: strconv.Itoa(i), CustomerName: "same", RuleName: "test", Severity: 1, TriggeredAt: int64(i + 1)}).Error)
+		require.NoError(t, s.DB.Create(&alertMessage{ID: uuid.NewString(), TenantID: id, SiteID: uuid.NewString(), EventKey: strconv.Itoa(i), CustomerName: "same", RuleName: "test", Severity: 1, TriggeredAt: int64(i + 1),
+			Calls: []onCallAttempt{{CSID: "123456789012345", Result: "calling"}}}).Error)
 	}
 	page := func(actor Actor) alertPage {
 		result := call(actor, "GET", "/site-control/alerts?page=1&pageSize=1&q=same", nil)
@@ -128,6 +138,7 @@ func TestDelegatedBusinessAndAlertBoundaries(t *testing.T) {
 	require.Len(t, got.List, 1)
 	require.Equal(t, tenant.ID, got.List[0].TenantID)
 	require.True(t, got.ReadOnly)
+	require.Empty(t, got.List[0].Calls[0].CSID)
 	denied(call(other, "GET", "/site-control/alerts?page=1&pageSize=1", nil))
 	for _, path := range []string{"alerts/read", "alerts/handling", "alerts/token", "grant", "site"} {
 		policy(7003, path, "POST")
@@ -142,6 +153,7 @@ func TestDelegatedBusinessAndAlertBoundaries(t *testing.T) {
 	got = page(other)
 	require.EqualValues(t, 3, got.Total)
 	require.False(t, got.ReadOnly)
+	require.Equal(t, "123456789012345", got.List[0].Calls[0].CSID)
 
 	// Unassigned viewer with no engineer profile must receive an empty page.
 	policy(7002, "alerts", "GET")

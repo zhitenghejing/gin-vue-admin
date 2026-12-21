@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 // @Tags SiteControl
@@ -25,10 +26,10 @@ func (a API) getOnCall(c *gin.Context) {
 }
 
 // @Tags SiteControl
-// @Summary 更新客户电话值班表并停止旧排班待拨任务
+// @Summary 添加或更新客户报警策略并停止旧策略待拨任务
 // @Description 仅限已登录的中控管理员，需具备对应接口的访问权限。
 // @Security ApiKeyAuth
-// @Param body body onCallPolicy true "按北京时间每周循环的值班表"
+// @Param body body onCallPolicy true "客户独立电话接口和非工作时间策略，按北京时间首次接收时刻匹配恢复等待时间，最多 3 个自定义时段加默认时段"
 // @Success 200 {object} response.Response
 // @Router /site-control/alerts/oncall [post]
 func (a API) saveOnCall(c *gin.Context) {
@@ -42,7 +43,30 @@ func (a API) saveOnCall(c *gin.Context) {
 		writeResult(c, nil, err)
 		return
 	}
+	if p.AfterHours == nil && p.Version == 0 {
+		writeResult(c, nil, ErrInvalid)
+		return
+	}
 	writeResult(c, nil, a.service.saveOnCall(c.Request.Context(), actor.ID, p))
+}
+
+// @Tags SiteControl
+// @Summary 即时启停客户报警策略或批量保存客户调班调休清单
+// @Security ApiKeyAuth
+// @Param body body onCallAdjustment true "客户、版本及 enabled 或 exceptions，二选一"
+// @Success 200 {object} response.Response{data=policyRef}
+// @Router /site-control/alerts/oncall/adjust [post]
+func (a API) adjustOnCall(c *gin.Context) {
+	actor, err := a.actor(c, true)
+	var input onCallAdjustment
+	var ref policyRef
+	if err == nil {
+		err = readJSON(c, &input)
+	}
+	if err == nil {
+		ref, err = a.service.adjustOnCall(c.Request.Context(), actor.ID, input)
+	}
+	writeResult(c, ref, err)
 }
 
 // @Tags SiteControlMachine
@@ -58,7 +82,7 @@ func (a API) saveOnCall(c *gin.Context) {
 func (a API) onCallCallback(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	gateway := a.service.onCall
-	if gateway == nil || subtle.ConstantTimeCompare([]byte(c.GetHeader("Authorization")), []byte("Bearer "+gateway.CallbackToken)) != 1 {
+	if gateway == nil || gateway.Provider != "" || subtle.ConstantTimeCompare([]byte(c.GetHeader("Authorization")), []byte("Bearer "+gateway.CallbackToken)) != 1 {
 		c.Status(http.StatusUnauthorized)
 		return
 	}
@@ -75,5 +99,111 @@ func (a API) onCallCallback(c *gin.Context) {
 		c.Status(http.StatusServiceUnavailable)
 	default:
 		c.Status(http.StatusNoContent)
+	}
+}
+
+// @Tags SiteControl
+// @Summary 演练非工作时间报警策略，不保存、不发起电话
+// @Security ApiKeyAuth
+// @Param body body onCallRehearsal true "北京时间、报警级别、策略及模拟回执场景"
+// @Success 200 {object} response.Response{data=alertMessage}
+// @Router /site-control/alerts/oncall/preview [post]
+func (a API) rehearseOnCall(c *gin.Context) {
+	if _, err := a.actor(c, true); err != nil {
+		writeResult(c, nil, err)
+		return
+	}
+	var input onCallRehearsal
+	if err := readJSON(c, &input); err != nil {
+		writeResult(c, nil, err)
+		return
+	}
+	out, err := input.run()
+	writeResult(c, out, err)
+}
+
+// @Tags SiteControl
+// @Summary 删除客户报警策略并停止后续拨号
+// @Security ApiKeyAuth
+// @Param body body policyRef true "客户及策略版本"
+// @Success 200 {object} response.Response
+// @Router /site-control/alerts/oncall/delete [post]
+func (a API) deleteOnCall(c *gin.Context) {
+	actor, err := a.actor(c, true)
+	var input policyRef
+	if err == nil {
+		err = readJSON(c, &input)
+	}
+	if err == nil {
+		err = a.service.deletePolicy(c.Request.Context(), actor.ID, input)
+	}
+	writeResult(c, nil, err)
+}
+
+// @Tags SiteControl
+// @Summary 真实拨打一个测试号码，不升级
+// @Security ApiKeyAuth
+// @Param body body testDialInput true "必须确认拨打电话，requestId 去重"
+// @Success 200 {object} response.Response{data=testDial}
+// @Router /site-control/alerts/oncall/test [post]
+func (a API) testOnCall(c *gin.Context) {
+	actor, err := a.actor(c, true)
+	var input testDialInput
+	if err == nil {
+		err = readJSON(c, &input)
+	}
+	if err != nil {
+		writeResult(c, nil, err)
+		return
+	}
+	out, err := a.service.dialTest(c.Request.Context(), actor.ID, input)
+	writeResult(c, out, err)
+}
+
+// @Tags SiteControl
+// @Summary 查看客户最近十条测试拨号结果
+// @Security ApiKeyAuth
+// @Param tenantId query string true "客户 ID"
+// @Success 200 {object} response.Response{data=[]testDial}
+// @Router /site-control/alerts/oncall/test [get]
+func (a API) getTestDials(c *gin.Context) {
+	if _, err := a.actor(c, true); err != nil {
+		writeResult(c, nil, err)
+		return
+	}
+	out, err := a.service.testDials(c.Request.Context(), c.Query("tenantId"))
+	writeResult(c, out, err)
+}
+
+// @Tags SiteControlMachine
+// @Summary 接收 Call123 单轮回执，编号生成后五分钟内有效
+// @Param csid query string true "本轮请求编号"
+// @Param answer query string true "Yes、No、answer_fail 或 answer fail"
+// @Success 200 {string} string "ok"
+// @Failure 400
+// @Failure 404
+// @Failure 409
+// @Failure 410
+// @Failure 503
+// @Router /site-control/alerts/oncall/call123/callback [get]
+func (a API) call123Callback(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	id, answer, err := parseReceipt(c.Request.URL.RawQuery)
+	if err == nil {
+		err = a.service.finishReceipt(c.Request.Context(), id, answer, time.Time{})
+	}
+	switch {
+	case errors.Is(err, ErrInvalid):
+		c.Status(http.StatusBadRequest)
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		c.Status(http.StatusNotFound)
+	case errors.Is(err, ErrConflict):
+		c.Status(http.StatusConflict)
+	case errors.Is(err, errReceiptExpired):
+		c.Status(http.StatusGone)
+	case err != nil:
+		c.Status(http.StatusServiceUnavailable)
+	default:
+		c.String(http.StatusOK, "ok")
 	}
 }

@@ -26,12 +26,12 @@ export function siteProblem(site) {
   return ''
 }
 
-export function grantChannelProblem(site, channel, groups, configured, localWeb = site?.localWebScopeReady) {
+export function grantChannelProblem(site, channel, groups, configured, localWeb = false) {
   if (site && channel === 'web') {
     if (!site.healthy) return { message: '站点同步离线，请恢复夜莺连接后刷新。' }
     if (localWeb) return null
     if (site.scopeReviewRequired) return { message: '请先在客户站点编辑中重新确认业务组。' }
-    if (!groups.length) return { message: '旧版 Web 暂无可授权的业务组。' }
+    if (!groups.length) return { message: 'Web 授权需要业务组，请核对夜莺同步和站点批准范围。' }
     return null
   }
   if (!site || !['mobile', 'notify'].includes(channel)) return null

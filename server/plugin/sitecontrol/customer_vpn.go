@@ -135,7 +135,7 @@ func (s Service) deleteCustomer(ctx context.Context, cfg *vpnConfig, hub *vpnHub
 		if err := tx.Where("person_id IN (?)", people).Delete(&customerSiteSession{}).Error; err != nil {
 			return err
 		}
-		for _, record := range []any{&onCallPolicy{}, &Grant{}, &CustomerAssignment{}, &Invitation{}, &EmployeeOpening{}, &Person{}, &Site{}} {
+		for _, record := range []any{&onCallPolicy{}, &testDial{}, &Grant{}, &CustomerAssignment{}, &Invitation{}, &EmployeeOpening{}, &Person{}, &Site{}} {
 			if err := tx.Where("tenant_id = ?", tenantID).Delete(record).Error; err != nil {
 				return err
 			}

@@ -71,23 +71,28 @@ func TestDispatchFindsEligibleExistingAccountsWithoutPriorRosterEntry(t *testing
 
 	candidates, err := s.Engineers(ctx)
 	require.NoError(t, err)
-	require.Len(t, candidates, 1)
-	require.Equal(t, eligible.ID, candidates[0].AdminUserID)
+	var ids []uint
+	for _, c := range candidates {
+		ids = append(ids, c.AdminUserID)
+	}
+	require.ElementsMatch(t, []uint{eligible.ID, unbound.ID, notAdmitted.ID, noRole.ID}, ids)
 	var rosterCount int64
 	require.NoError(t, s.DB.Model(&Person{}).Count(&rosterCount).Error)
 	require.Zero(t, rosterCount)
 
 	tenant, err := s.SaveTenant(ctx, testDispatcherID, Tenant{Name: "Customer without a site"})
 	require.NoError(t, err)
-	for _, ineligible := range []Actor{unbound, disabled, notAdmitted, noRole} {
-		err = s.SaveCustomerAssignments(ctx, testDispatcherID, CustomerAssignmentsInput{
-			TenantID: tenant.ID, AdminUserIDs: []uint{ineligible.ID}, ExpectedAdminUserIDs: []uint{},
-		})
-		require.ErrorIs(t, err, ErrDenied)
-	}
-	require.NoError(t, s.SaveCustomerAssignments(ctx, testDispatcherID, CustomerAssignmentsInput{
-		TenantID: tenant.ID, AdminUserIDs: []uint{eligible.ID}, ExpectedAdminUserIDs: []uint{},
-	}))
+	require.ErrorIs(t, s.SaveCustomerAssignments(ctx, testDispatcherID, CustomerAssignmentsInput{TenantID: tenant.ID, AdminUserIDs: []uint{disabled.ID}, ExpectedAdminUserIDs: []uint{}}), ErrDenied)
+	require.NoError(t, s.SaveCustomerAssignments(ctx, testDispatcherID, CustomerAssignmentsInput{TenantID: tenant.ID, AdminUserIDs: ids, ExpectedAdminUserIDs: []uint{}}))
+	var unlinked CustomerAssignment
+	require.NoError(t, s.DB.First(&unlinked, "tenant_id = ? AND admin_user_id = ?", tenant.ID, unbound.ID).Error)
+	require.Empty(t, unlinked.PersonID)
+	require.True(t, unlinked.Active)
+	var count int64
+	require.NoError(t, s.DB.Model(&Grant{}).Count(&count).Error)
+	require.Zero(t, count)
+	require.NoError(t, s.DB.Model(&identity.ConsoleAdmission{}).Count(&count).Error)
+	require.EqualValues(t, 3, count)
 	person := dispatchPerson(t, s, eligible)
 	require.Equal(t, eligible.Subject, person.Subject)
 	require.Equal(t, Engineer, person.Kind)

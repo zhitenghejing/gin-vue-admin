@@ -8,6 +8,7 @@ import { ref, computed } from 'vue'
 import { useRouterStore } from './router'
 import { useCookies } from '@vueuse/integrations/useCookies'
 import { useStorage } from '@vueuse/core'
+import { watchConsoleActivity } from '@/utils/consoleActivity'
 
 import { useAppStore } from '@/pinia'
 
@@ -27,6 +28,8 @@ export const useUserStore = defineStore('user', () => {
   const identityAccountURL = ref('')
   let identityInitialization
   let refreshFlight
+  let activity
+  let expired = false
   const xToken = useCookies()
   const currentToken = computed(() => identityMode.value ? token.value : legacyToken.value || xToken.get('x-token') || '')
 
@@ -55,13 +58,27 @@ export const useUserStore = defineStore('user', () => {
       ...value
     }
   }
-  const RefreshIdentity = () => {
+  function expireIdentity() {
+    expired = true
+    void ClearStorage()
+    // Replace the document so a form's unsaved-changes guard cannot keep a
+    // protected view visible, or immediately send the browser back through SSO.
+    window.history.replaceState(null, '', '#/auth/callback?failed=1&reason=idle')
+    window.location.reload()
+  }
+  const RefreshIdentity = async (activityAt) => {
+    // A simultaneous 401 may already be rotating the cookie without activity.
+    if (activityAt && refreshFlight) await refreshFlight
+    if (expired || (activity && !activity.sync())) throw new Error('登录已超时')
     if (!refreshFlight) {
+      const current = activity
       const refresh = async () => {
         let res
         for (let attempt = 0; attempt < 3; attempt++) {
+          if (expired || activity !== current || (current && !current.sync())) throw new Error('会话已结束')
           try {
-            res = await refreshIdentity()
+            const age = activityAt ? Math.max(0, Date.now() - activityAt) : undefined
+            res = await refreshIdentity(current?.sessionId, age)
             break
           } catch (error) {
             if (error.response?.status !== 409 || attempt === 2) throw error
@@ -69,6 +86,11 @@ export const useUserStore = defineStore('user', () => {
           }
         }
         if (res.code !== 0) throw new Error('统一登录刷新失败')
+        if (expired || activity !== current || (current && !current.sync())) throw new Error('会话已结束')
+        if (!current && res.data.sessionId) {
+          activity = watchConsoleActivity(res.data, RefreshIdentity, expireIdentity)
+          if (expired) throw new Error('登录已超时')
+        }
         setToken(res.data.token)
         setUserInfo(res.data.user, { sessionRefresh: true })
         return res
@@ -90,7 +112,9 @@ export const useUserStore = defineStore('user', () => {
         if (identityMode.value) {
           legacyToken.value = ''
           xToken.remove('x-token')
-          try { await RefreshIdentity() } catch { token.value = '' }
+          if (window.location.hash !== '#/auth/callback?failed=1&reason=idle') {
+            try { await RefreshIdentity() } catch { token.value = '' }
+          }
         }
       })().catch((error) => { identityInitialization = null; throw error })
     }
@@ -193,6 +217,8 @@ export const useUserStore = defineStore('user', () => {
   }
   /* 清理数据 */
   const ClearStorage = async () => {
+    activity?.stop()
+    activity = undefined
     token.value = ''
     legacyToken.value = ''
     // 使用remove方法正确删除cookie

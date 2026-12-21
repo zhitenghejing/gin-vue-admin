@@ -92,6 +92,14 @@ func (s Service) alerts(ctx context.Context, filter alertQuery) (alertPage, erro
 	}
 	err := query.Order("triggered_at DESC, id DESC").Offset((filter.Page - 1) * filter.PageSize).
 		Limit(filter.PageSize).Find(&out.List).Error
+	if out.ReadOnly {
+		// A live Call123 receipt ID can be used to acknowledge a call.
+		for _, row := range out.List {
+			for i := range row.Calls {
+				row.Calls[i].CSID = ""
+			}
+		}
+	}
 	return out, err
 }
 

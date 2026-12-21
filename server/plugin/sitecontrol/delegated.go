@@ -37,6 +37,13 @@ func delegatedManager(db *gorm.DB, role uint) bool {
 func filterDelegatedMenus(menus []identity.SysMenu, role uint) []identity.SysMenu {
 	out := make([]identity.SysMenu, 0, len(menus))
 	for _, menu := range menus {
+		if menu.Name == alertRootName {
+			menu.Children = filterDelegatedMenus(menu.Children, role)
+			if len(menu.Children) > 0 {
+				out = append(out, menu)
+			}
+			continue
+		}
 		if operatorMenu(menu.Name) {
 			if menu.Name == "site-control-manage" && delegatedManager(global.GVA_DB, role) || menu.Name == alertMenuName && explicitAction(global.GVA_DB, role, "alerts", "GET") {
 				out = append(out, menu)

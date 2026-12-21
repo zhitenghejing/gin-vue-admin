@@ -39,8 +39,15 @@ type Service struct {
 func (s Service) Migrate() error {
 	if err := s.DB.AutoMigrate(&wechatLoginClient{}, &wechatSetting{}, &Tenant{}, &Site{}, &MachineIdentity{}, &Person{}, &CustomerAssignment{}, &Grant{},
 		&GrantRevision{}, &Launch{}, &LaunchReceipt{}, &Audit{}, &Invitation{}, &EmployeeOpening{}, &vpnEnrollment{}, &vpnManagedSite{},
-		&onCallPolicy{}, &alertMessage{}, &alertSourceToken{}, &vpnServerSelection{}, &siteOIDC{}, &nativeOIDCClient{}, &issuedSitePair{}, &siteInstallation{}, &customerLoginFlow{}, &customerSiteSession{}, &identityResource{}); err != nil {
+		&onCallPolicy{}, &callReceipt{}, &testDial{}, &alertMessage{}, &alertSourceToken{}, &vpnServerSelection{}, &siteOIDC{}, &nativeOIDCClient{}, &issuedSitePair{}, &siteInstallation{}, &customerLoginFlow{}, &customerSiteSession{}, &identityResource{}); err != nil {
 		return err
+	}
+	// Retire the single shared Call123 URL secret on upgrades. New installations
+	// never create this table. Other providers keep their own credentials.
+	if s.DB.Migrator().HasTable("site_control_call123_routes") {
+		if err := s.DB.Exec("DELETE FROM site_control_call123_routes WHERE id = ?", 1).Error; err != nil {
+			return err
+		}
 	}
 	return migrateCustomerAssignments(s.DB)
 }
@@ -691,7 +698,19 @@ func saveGrantVersion(tx *gorm.DB, actor uint, input GrantInput, person Person, 
 		return Grant{}, fmt.Errorf("%w，已撤销记录须明确重新授权", ErrConflict)
 	}
 	webScope := grant.WebScope
-	if input.WebScope == SiteLocalWebScope || creating && input.Channel == Web && localWebScopeReady(site, now) {
+	if person.Kind == Employee && input.Channel == Web {
+		// Nightingale accepts site-local only for engineers. Never expand a
+		// previously unusable employee grant without an explicit group review.
+		if input.WebScope != "" {
+			return Grant{}, fmt.Errorf("%w，客户员工 Web 授权须使用中控批准的业务组，请刷新后重试", ErrInvalid)
+		}
+		if webScope == SiteLocalWebScope {
+			if !input.UpdateScope || input.ExpectedSiteVersion == 0 || len(input.ExpectedGroups) == 0 {
+				return Grant{}, fmt.Errorf("%w，请确认客户员工的业务组范围", ErrConflict)
+			}
+			webScope = ""
+		}
+	} else if input.WebScope == SiteLocalWebScope || creating && input.Channel == Web && localWebScopeReady(site, now) {
 		webScope = SiteLocalWebScope
 	}
 	scope := []int64{}

@@ -66,6 +66,13 @@ export const deleteVPNHubSite = (siteId) => post('vpn/hub/sites/delete', { siteI
 
 export const getOnCall = () => service({ url: base + '/alerts/oncall', method: 'get' })
 export const saveOnCall = (data) => post('alerts/oncall', data)
+export const adjustOnCall = (data) => post('alerts/oncall/adjust', data)
+export const deleteOnCall = (data) => post('alerts/oncall/delete', data)
+export const dialOnCallTest = (data) => post('alerts/oncall/test', data)
+export const getTestDials = (tenantId) => service({
+  url: base + '/alerts/oncall/test', method: 'get', params: { tenantId }, donNotShowLoading: true
+})
+export const rehearseOnCall = (data) => post('alerts/oncall/preview', data)
 export const getAlertMessages = (params) => service({ url: base + '/alerts', method: 'get', params, donNotShowLoading: true })
 export const markAlertMessagesRead = (ids) => post('alerts/read', { ids })
 export const saveAlertHandling = (data) => post('alerts/handling', data)

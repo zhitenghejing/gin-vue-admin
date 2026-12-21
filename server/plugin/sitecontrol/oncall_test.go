@@ -18,6 +18,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// Single-destination fixtures also assert that no unexpected peer was reserved.
+func (s Service) claimCall(ctx context.Context, id string, now time.Time) (callRequest, error) {
+	calls, err := s.claimCalls(ctx, id, now)
+	if err != nil || len(calls) == 0 {
+		return callRequest{}, err
+	}
+	if len(calls) != 1 {
+		return callRequest{}, ErrConflict
+	}
+	return calls[0], nil
+}
+
 func testPolicy(id string) onCallPolicy {
 	return onCallPolicy{TenantID: id, Enabled: true, TimeoutSeconds: 60, Shifts: []onCallShift{{
 		Days: []int{1, 2, 3, 4, 5, 6, 7}, Start: "00:00", End: "00:00",
@@ -314,4 +326,45 @@ func TestOnCallIngestResolvesTenantAndIgnoresInjectedPhone(t *testing.T) {
 	call, err := s.claimCall(ctx, ids[0], time.Now().UTC())
 	require.NoError(t, err)
 	require.Equal(t, policy.Shifts[0].Contacts[0].Phone, call.Phone)
+}
+
+func TestAdjustOnCallOperatorAndVersion(t *testing.T) {
+	s, row := afterService(t)
+	admin := dispatchAccount(t, s, "operator", dispatchAccountOptions{})
+	other := dispatchAccount(t, s, "viewer", dispatchAccountOptions{})
+	api := API{service: s, admins: operatorPolicy{users: map[uint]bool{admin.ID: true}}}
+	ref := policyRef{TenantID: row.TenantID, Version: row.CallVersion}
+	for _, actor := range []Actor{other, admin, admin} {
+		change := map[string]any{"tenantId": ref.TenantID, "version": ref.Version}
+		if ref.Version == row.CallVersion {
+			change["enabled"] = false
+		} else {
+			change["exceptions"] = map[string]string{"2027-02-05": "work", "2027-01-31": "holiday"}
+		}
+		body, err := json.Marshal(change)
+		require.NoError(t, err)
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodPost, "/alerts/oncall/adjust", bytes.NewReader(body))
+		c.Set("claims", &request.CustomClaims{BaseClaims: request.BaseClaims{ID: actor.ID, AuthorityId: 888}, SessionID: actor.SessionID})
+		api.adjustOnCall(c)
+		require.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+		var result struct {
+			Code int       `json:"code"`
+			Data policyRef `json:"data"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &result))
+		if actor.ID == other.ID {
+			require.NotZero(t, result.Code)
+			continue
+		}
+		require.Zero(t, result.Code, rec.Body.String())
+		require.Equal(t, ref.TenantID, result.Data.TenantID)
+		require.Equal(t, ref.Version+1, result.Data.Version)
+		ref = result.Data
+	}
+	p, err := findPolicy(s.DB, ref.TenantID)
+	require.NoError(t, err)
+	require.False(t, p.Enabled)
+	require.Len(t, p.AfterHours.Exceptions, 2)
 }

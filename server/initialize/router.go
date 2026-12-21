@@ -40,6 +40,7 @@ func Routers() *gin.Engine {
 	if gin.Mode() == gin.DebugMode {
 		prefix := global.GVA_CONFIG.System.RouterPrefix
 		Router.Use(gin.LoggerWithConfig(gin.LoggerConfig{SkipPaths: []string{
+			prefix + "/site-control/alerts/oncall/call123/callback",
 			prefix + "/admin/auth/callback", prefix + "/site-wechat/bind/callback", prefix + "/site-official/callback",
 		}}))
 	}

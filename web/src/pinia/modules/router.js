@@ -188,6 +188,9 @@ export const useRouterStore = defineStore('router', () => {
     const asyncRouterRes = await asyncMenu()
     if (request !== menuRequest) return false
     const asyncRouter = withoutUpstreamPromos(asyncRouterRes.data.menus || [])
+    // Keep About after all authorized business menus, including plugin entries.
+    const aboutIndex = asyncRouter.findIndex(item => item.name === 'about')
+    if (aboutIndex !== -1) asyncRouter.push(...asyncRouter.splice(aboutIndex, 1))
     asyncRouter &&
       asyncRouter.push({
         path: 'reload',

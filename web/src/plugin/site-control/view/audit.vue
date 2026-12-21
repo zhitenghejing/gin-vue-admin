@@ -52,7 +52,14 @@ import { getSiteAudit, getSiteControl } from '../api/site-control.js'
 defineOptions({ name: 'SiteControlAudit' })
 
 const AUDIT_ACTION_LABELS = {
-  'alert.oncall.save': '更新报警电话排班',
+  'alert.oncall.migrate': '报警策略迁移至真实接口',
+  'alert.oncall.enable': '开启报警策略',
+  'alert.oncall.disable': '禁用报警策略',
+  'alert.oncall.calendar': '更新客户调班调休',
+  'alert.oncall.save': '更新报警策略',
+  'alert.oncall.delete': '删除报警策略',
+  'alert.oncall.test': '测试拨号',
+  'alert.oncall.conflict': '电话回执冲突',
   'site.certificates.issue': '签发站点证书',
   'site.channels': '更新站点微信渠道',
   'keycloak.removed': 'Keycloak 清理完成',

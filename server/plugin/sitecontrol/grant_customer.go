@@ -29,7 +29,7 @@ type customerGrantResult struct {
 
 func (s Service) SaveCustomerGrants(ctx context.Context, actor uint, input CustomerGrantInput) (customerGrantResult, error) {
 	now := time.Now()
-	if !idOK(input.TenantID) || !idOK(input.SiteID) || input.StartsAt.IsZero() ||
+	if input.WebScope != "" || !idOK(input.TenantID) || !idOK(input.SiteID) || input.StartsAt.IsZero() ||
 		!input.StartsAt.Before(input.EndsAt) || !now.Before(input.EndsAt) ||
 		input.Channel != Web && input.Channel != Mobile && input.Channel != Notify {
 		return customerGrantResult{}, ErrInvalid
