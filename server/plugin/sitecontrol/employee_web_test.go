@@ -1,6 +1,7 @@
 package sitecontrol
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -21,7 +22,7 @@ func employeeWebFixture(t *testing.T) (Service, Site, GrantInput) {
 	require.NoError(t, err)
 	require.NoError(t, s.Acknowledge(ctx, site.ID, Ack{Healthy: true, LocalWebScope: true, Version: site.Version, GroupIDs: []int64{7, 9}}))
 	require.NoError(t, s.ReportGatewayHealth(ctx, site.ID, site.GatewayFingerprint, true, true))
-	return s, site, GrantInput{ExpectedSiteVersion: site.Version, ExpectedGroups: []int64{7}, PersonID: employee.ID, SiteID: site.ID, Channel: Web, StartsAt: time.Now().Add(-time.Minute), EndsAt: time.Now().Add(time.Hour)}
+	return s, site, GrantInput{SelectedGroupIDs: []int64{7}, ExpectedSiteVersion: site.Version, ExpectedGroups: []int64{7}, PersonID: employee.ID, SiteID: site.ID, Channel: Web, StartsAt: time.Now().Add(-time.Minute), EndsAt: time.Now().Add(time.Hour)}
 }
 
 func TestEmployeeWebUsesApprovedGroupsEvenWhenLocalReady(t *testing.T) {
@@ -82,6 +83,8 @@ func TestEmployeeWebLegacyNeedsExplicitReconfirmation(t *testing.T) {
 	items, err := s.ChannelSites(ctx, in.PersonID, Web)
 	require.NoError(t, err)
 	require.Empty(t, items)
+	ackReady(t, s, site.ID, []int64{7, 8, 9})
+	in.ExpectedGroups = []int64{7, 8}
 	in.GrantID, in.ExpectedVersion, in.ExpectedSiteVersion = g.ID, g.Version, snap.Version
 	_, err = s.SaveGrant(ctx, 1, in)
 	require.ErrorIs(t, err, ErrConflict)
@@ -100,7 +103,7 @@ func TestEmployeeWebLegacyNeedsExplicitReconfirmation(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, items, 1)
 	require.Equal(t, "syncing", items[0].State)
-	ackReady(t, s, site.ID, []int64{7, 9}, g.ID)
+	ackReady(t, s, site.ID, []int64{7, 8, 9}, g.ID)
 	items, err = s.ChannelSites(ctx, in.PersonID, Web)
 	require.NoError(t, err)
 	require.Equal(t, "ready", items[0].State)
@@ -142,9 +145,10 @@ func TestEmployeeWebRenewalKeepsOriginalGroups(t *testing.T) {
 	ackReady(t, s, site.ID, []int64{7, 8, 9}, g.ID)
 	in.ExpectedSiteVersion, in.GrantID, in.ExpectedVersion = g.SiteVersion, g.ID, g.Version
 	in.ExpectedGroups = []int64{7, 8}
+	in.SelectedGroupIDs = []int64{7, 8}
 	_, err = s.SaveGrant(ctx, 1, in)
 	require.ErrorIs(t, err, ErrConflict)
-	in.ExpectedGroups = []int64{7}
+	in.SelectedGroupIDs = []int64{7}
 	renewed, err := s.SaveGrant(ctx, 1, in)
 	require.NoError(t, err)
 	require.Equal(t, []int64{7}, renewed.GroupIDs)
@@ -154,8 +158,69 @@ func TestEmployeeWebRenewalKeepsOriginalGroups(t *testing.T) {
 	require.ErrorIs(t, err, ErrInvalid)
 	in.WebScope = ""
 	in.UpdateScope = true
-	in.ExpectedGroups = []int64{7, 8}
+	in.SelectedGroupIDs = []int64{7, 8}
 	updated, err := s.SaveGrant(ctx, 1, in)
 	require.NoError(t, err)
 	require.Equal(t, []int64{7, 8}, updated.GroupIDs)
+}
+
+func TestEmployeeWebSelectionIsSeparateFromFullPreview(t *testing.T) {
+	s, site, in := employeeWebFixture(t)
+	ctx := t.Context()
+	ackReady(t, s, site.ID, []int64{7, 8, 9})
+	in.ExpectedGroups = []int64{7, 8}
+	_, batchErr := s.SaveCustomerGrants(ctx, 1, CustomerGrantInput{
+		TenantID: site.TenantID, SiteID: site.ID, Channel: Web, ExpectedPeople: []string{in.PersonID},
+		ExpectedGroups: in.ExpectedGroups, SelectedGroupIDs: []int64{7}, ExpectedSiteVersion: site.Version,
+		StartsAt: in.StartsAt, EndsAt: in.EndsAt,
+	})
+	require.ErrorIs(t, batchErr, ErrInvalid)
+	in.SelectedGroupIDs = nil
+	_, err := s.SaveGrant(ctx, 1, in)
+	require.ErrorIs(t, err, ErrInvalid, "a full preview cannot substitute for a selection")
+	other := newSite(t, s, strings.Repeat("c", 64), strings.Repeat("d", 64))
+	ackReady(t, s, other.ID, []int64{7, 8, 9})
+	cross := in
+	cross.SiteID, cross.ExpectedSiteVersion = other.ID, other.Version
+	cross.SelectedGroupIDs = []int64{7}
+	_, err = s.SaveGrant(ctx, 1, cross)
+	require.ErrorIs(t, err, ErrDenied)
+	for _, selection := range [][]int64{{}, {7, 7}, {9}, {8, 9}, {0}, {-1}} {
+		in.SelectedGroupIDs = selection
+		_, err = s.SaveGrant(ctx, 1, in)
+		require.Error(t, err)
+	}
+	in.SelectedGroupIDs = []int64{7}
+	ackReady(t, s, site.ID, []int64{7, 9})
+	_, err = s.SaveGrant(ctx, 1, in)
+	require.ErrorIs(t, err, ErrConflict, "even a change outside the selection invalidates the preview")
+	ackReady(t, s, site.ID, []int64{7, 8, 9})
+	in.ExpectedSiteVersion++
+	_, err = s.SaveGrant(ctx, 1, in)
+	require.ErrorIs(t, err, ErrConflict)
+	in.ExpectedSiteVersion--
+	g, err := s.SaveGrant(ctx, 1, in)
+	require.NoError(t, err)
+	require.Equal(t, []int64{7}, g.GroupIDs)
+	in.GrantID, in.ExpectedVersion, in.ExpectedSiteVersion = g.ID, g.Version, g.SiteVersion
+	in.UpdateScope = true
+	in.SelectedGroupIDs = []int64{8, 7}
+	full, err := s.SaveGrant(ctx, 1, in)
+	require.NoError(t, err)
+	require.Equal(t, []int64{7, 8}, full.GroupIDs)
+	in.ExpectedVersion, in.ExpectedSiteVersion = full.Version, full.SiteVersion
+	in.SelectedGroupIDs = []int64{8}
+	narrow, err := s.SaveGrant(ctx, 1, in)
+	require.NoError(t, err)
+	require.Equal(t, []int64{8}, narrow.GroupIDs)
+	require.NoError(t, s.Revoke(ctx, 1, g.ID))
+	in.ExpectedSiteVersion, in.ExpectedVersion = narrow.SiteVersion+1, narrow.Version+1
+	in.UpdateScope, in.Restore = false, true
+	in.SelectedGroupIDs = []int64{7, 8}
+	_, err = s.SaveGrant(ctx, 1, in)
+	require.ErrorIs(t, err, ErrConflict)
+	in.SelectedGroupIDs = []int64{8}
+	restored, err := s.SaveGrant(ctx, 1, in)
+	require.NoError(t, err)
+	require.Equal(t, []int64{8}, restored.GroupIDs)
 }

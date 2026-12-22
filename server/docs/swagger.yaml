@@ -2008,6 +2008,10 @@ definitions:
         type: string
       restore:
         type: boolean
+      selectedGroupIds:
+        items:
+          type: integer
+        type: array
       siteId:
         type: string
       startsAt:

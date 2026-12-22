@@ -116,7 +116,7 @@ func TestCustomerGrantLaunchAndRevocationThroughGateway(t *testing.T) {
 	require.ErrorIs(t, s.Check(ctx, other.ID, decision), ErrDenied)
 
 	// Editing and deleting invalidate the earlier gateway receipt.
-	_, err = s.SaveGrant(ctx, 1, GrantInput{GrantID: grant.ID, ExpectedVersion: grant.Version, ExpectedSiteVersion: grant.SiteVersion, ExpectedGroups: []int64{9}, PersonID: person.ID,
+	_, err = s.SaveGrant(ctx, 1, GrantInput{GrantID: grant.ID, ExpectedVersion: grant.Version, ExpectedSiteVersion: grant.SiteVersion, ExpectedGroups: []int64{9}, SelectedGroupIDs: []int64{9}, PersonID: person.ID,
 		SiteID: site.ID, Channel: Web, StartsAt: batch.StartsAt, EndsAt: now.Add(2 * time.Hour)})
 	require.NoError(t, err)
 	require.ErrorIs(t, s.Check(ctx, site.ID, decision), ErrDenied)

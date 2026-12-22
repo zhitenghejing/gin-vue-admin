@@ -76,7 +76,7 @@
 - “我的客户”在前台等待版本或授权回执时每 5 秒刷新列表，连续自动刷新至多 12 次。到期、请求失败或离开页面即停止，手动刷新可重新查询。该间隔不代表生效时限，只有用户点击才会发起访问，服务端始终重新校验。
 - 后台 `GET /site-control/overview` 返回配置、开户记录和当前可派工的公司账号，`GET /site-control/person-status` 核对激活和名册，`GET /site-control/grant-history` 和 `GET /site-control/audit` 分页返回授权版本及访问记录。`POST /site-control/employee` 开户，`POST /site-control/employee/reset-password` 重置临时密码。`POST /site-control/{tenant,site,person,assignment,grant,revoke}` 执行其他管理动作。保存派工携带客户 ID、修改后的工程师 ID 列表以及打开表单时的名单，遇到并发修改需要刷新。同时提交 `expectedSiteVersion`（尚无站点传 0），移除工程师前核对授权影响。
 - 编辑站点携带 `expectedVersion`。变更约定、证书、远程地址或批准范围前确认受影响的授权并提交 `confirmRevocation`。范围复核另传 `confirmScope`。停用员工携带 `confirmDeactivation` 和 `expectedSiteVersion`。仅修改小程序时使用 `POST /site-control/site` 的 `mobileOnly`，同时修改公众号时用 `POST /site-control/official/site`，提交版本、小程序开关和公众号设置，在一个事务内处理渠道变更、模板和撤权。
-- 员工 Web 单人和全员均禁止 `site-local`。在客户站点明确选择院方批准的业务组并完成复核。新签的 `expectedGroups` 应与批准组和已同步组的非空交集一致，按升序提交。续期和恢复默认再与原授权取交集。不能借站点留空或工程师本地分配能力扩大权限。
+- 员工 Web 单人和批量均禁止 `site-local`。站点范围须已复核。`expectedGroups` 必须是当前院方批准组与已同步组的完整非空交集，按升序提交。单人另传非空、无重复的子集 `selectedGroupIds`。新签、历史重签或明确改组须逐人选择，后两者传 `updateScope=true`。普通续期与恢复须提交原组且仍全部有效。批量仅确认完整清单，不接收个人选组，不覆盖已有记录。
 - 历史不兼容项在概览标为 `accessState=employee-scope` 且 `synced=false`，不再投递或启动。管理员核对变更后通过原单人接口传空 `webScope`、`updateScope=true`、明确范围及两个版本。写入新修订并等待站点重新确认。批量不得替换历史记录。合法旧分组授权保留其固定范围，修改站点批准范围仍须按原规则确认受影响授权的撤销。员工未生效、过期或已停用可显示 `inactive`。
 - 新增或编辑授权携带 `expectedSiteVersion`、`expectedGroups` 和 `webScope`。批量 `POST /site-control/grant/customer` 还须传预览中新加的人员 ID 列表 `expectedPeople`。任一不一致则整批回滚。编辑、续期、重新授权或撤销均需 `grantId` 和 `expectedVersion`。仅对已撤销记录显式提交 `restore=true`。
 - 列表分开展示授权时段、同步回执和网关状态。`remoteSsoExported` 只表示已生成双客户端配置，登录需要在目标夜莺验证。门户进入和退出保留同源校验，来源缺失或跨域的提交会被拒绝。

@@ -251,6 +251,10 @@ func TestSiteLocalWebGrantRequiresGatewayAndGrantAcknowledgements(t *testing.T) 
 	_, err = s.SaveGrant(ctx, 1, input)
 	require.ErrorIs(t, err, ErrUnavailable)
 	require.NoError(t, s.ReportGatewayHealth(ctx, site.ID, site.GatewayFingerprint, true, true))
+	input.SelectedGroupIDs = []int64{7}
+	_, err = s.SaveGrant(ctx, 1, input)
+	require.ErrorIs(t, err, ErrInvalid)
+	input.SelectedGroupIDs = nil
 	// The first grant defaults to site-local once both peers are ready.
 	input.WebScope = ""
 	grant, err := s.SaveGrant(ctx, 1, input)

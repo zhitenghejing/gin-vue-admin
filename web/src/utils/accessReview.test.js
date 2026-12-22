@@ -49,7 +49,7 @@ test('本地模式仅限工程师，员工历史记录须明确重新确认', as
   const form = { channel: 'web', target: 'person' }
   assert.equal(webGrantPlan(form, ready, 'engineer').local, true)
   for (const target of ['person', 'customer']) {
-    const employee = { ...form, target }
+    const employee = { ...form, target, selectedGroupIds: [1] }
     const plan = webGrantPlan(employee, ready, 'employee')
     assert.equal(plan.local, false)
     assert.deepEqual(plan.groups, [1])
@@ -58,6 +58,22 @@ test('本地模式仅限工程师，员工历史记录须明确重新确认', as
   }
   const prior = { ...form, id: 'history', webScope: 'site-local' }
   assert.deepEqual(webGrantPlan(prior, ready, 'employee').groups, [])
-  assert.deepEqual(webGrantPlan({ ...prior, updateScope: true }, ready, 'employee').groups, [1])
+  assert.deepEqual(webGrantPlan({ ...prior, updateScope: true, selectedGroupIds: [1] }, ready, 'employee').groups, [1])
   assert.match(grantAccess({ ...prior, accessState: 'employee-scope', synced: true }, ready, false), /确认/)
+})
+
+test('逐人选择与完整清单分离，续签、批量和改组不混用范围', async () => {
+  const { webGrantPlan } = await import('../plugin/site-control/view/access-review.js')
+  const ready = { ...site, groupIds: [1, 2, 3], localWebScopeReady: true }
+  const person = { channel: 'web', target: 'person', personId: 'employee' }
+  const plan = fields => webGrantPlan({ ...person, ...fields }, ready, 'employee')
+  assert.deepEqual(plan({}).groups, [])
+  assert.deepEqual(plan({ selectedGroupIds: [2] }).groups, [2])
+  assert.deepEqual(plan({ selectedGroupIds: [2] }).available, [1, 2])
+  assert.deepEqual(plan({ selectedGroupIds: [2, 3] }).groups, [])
+  assert.deepEqual(plan({ selectedGroupIds: [2, 2] }).groups, [])
+  assert.deepEqual(plan({ target: 'customer', selectedGroupIds: [2] }).groups, [1, 2])
+  assert.deepEqual(plan({ id: 'old', groupIds: [1], restore: true }).groups, [1])
+  assert.deepEqual(plan({ id: 'old', groupIds: [1, 2], updateScope: true, selectedGroupIds: [1] }).groups, [1])
+  assert.deepEqual(plan({ id: 'old', webScope: 'site-local', updateScope: true }).groups, [])
 })

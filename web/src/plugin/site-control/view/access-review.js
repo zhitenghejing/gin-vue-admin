@@ -68,10 +68,19 @@ export function webGrantPlan(form, site, kind) {
   const local = Boolean(form.channel === 'web' && engineer &&
     (form.webScope === 'site-local' || form.convertToLocal || (!form.id && site?.localWebScopeReady)))
   const approved = site?.approvedGroupIds ?? []
-  let groups = site?.groupIds ?? []
-  if (employee && (site?.scopeReviewRequired || !approved.length ||
-    (form.accessState === 'employee-scope' && !form.updateScope))) groups = []
-  if (approved.length) groups = groups.filter(id => approved.includes(id))
-  if (form.id && !form.updateScope) groups = groups.filter(id => form.groupIds?.includes(id))
-  return { local, employee, groups }
+  let available = site?.groupIds ?? []
+  if (approved.length) available = available.filter(id => approved.includes(id))
+  if (employee && (site?.scopeReviewRequired || !approved.length)) available = []
+  const individual = employee && form.target === 'person' && kind === 'employee'
+  const choosing = individual && (!form.id || Boolean(form.updateScope))
+  let groups = available
+  if (individual) {
+    const selection = (choosing ? form.selectedGroupIds : form.groupIds) ?? []
+    const valid = (choosing || (!form.webScope && form.accessState !== 'employee-scope')) &&
+      selection.length > 0 && new Set(selection).size === selection.length && selection.every(id => available.includes(id))
+    groups = valid ? [...selection].sort((a, b) => a - b) : []
+  } else if (form.id && !form.updateScope) {
+    groups = available.filter(id => form.groupIds?.includes(id))
+  }
+  return { local, employee, individual, choosing, available, groups }
 }

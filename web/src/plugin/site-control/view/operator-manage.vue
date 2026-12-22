@@ -379,7 +379,13 @@
           </el-form-item>
           <el-alert v-if="form.accessState === 'employee-scope'" title="原员工范围不适用。请核对院方批准的业务组，勾选更新范围并重新确认。保存后须等待站点回执。" type="warning" :closable="false" />
           <el-form-item v-if="form.id && !localWebGrant" label="业务组范围">
-            <el-checkbox v-model="form.updateScope">更新为站点当前批准的全部业务组</el-checkbox>
+            <el-checkbox v-model="form.updateScope">{{ grantPlan.individual ? '重新选择并确认此员工的业务组' : '更新为站点当前批准的全部业务组' }}</el-checkbox>
+          </el-form-item>
+          <el-form-item v-if="grantPlan.choosing" label="员工业务组" required>
+            <el-select v-model="form.selectedGroupIds" multiple filterable clearable placeholder="至少选择一个已批准且已同步的业务组">
+              <el-option v-for="id in grantPlan.available" :key="id" :value="id" :label="'业务组 #' + id" />
+            </el-select>
+            <div class="site-control-note site-control-note--field">本次只授予所选组。请核对员工在院端也有这些组的访问权限。</div>
           </el-form-item>
           <el-alert
             v-if="!selectedSite"
@@ -395,13 +401,13 @@
             :closable="false"
           />
           <el-alert
-            v-else-if="form.channel === 'web'"
+            v-else-if="form.channel === 'web' && grantGroups.length"
             :title="(grantPlan.employee ? '员工 Web 授权 · ' : '旧版 Web 授权 · ') + grantGroups.length + ' 个业务组'"
             :description="'限以下院方批准的业务组 ' + (grantGroups.join('、') || '尚未同步')"
             type="info"
             :closable="false"
           />
-          <div v-else>获准业务组：{{ grantGroups.join('、') || '尚未同步' }}</div>
+          <div v-else-if="form.channel !== 'web'">获准业务组：{{ grantGroups.join('、') || '尚未同步' }}</div>
         </template>
       </el-form>
       <template #footer>
@@ -583,11 +589,15 @@ const assignmentChanged = computed(() => {
 })
 const selectedSite = computed(() => records.value.sites.find((site) => site.id === form.value.siteId))
 const grantPlan = computed(() => webGrantPlan(form.value, selectedSite.value, selectedGrantPerson.value?.kind))
+watch(() => [form.value.target, form.value.siteId, form.value.personId, form.value.channel, form.value.updateScope], () => {
+  if (kind.value === 'grant') form.value.selectedGroupIds = []
+})
 const localWebGrant = computed(() => grantPlan.value.local)
 const grantGroups = computed(() => grantPlan.value.groups)
 const channelProblem = computed(() => {
   const site = selectedSite.value
   if (site?.healthy && grantPlan.value.employee && !site.scopeReviewRequired && !grantGroups.value.length) {
+    if (grantPlan.value.choosing && grantPlan.value.available.length) return { message: '请从当前可选范围中至少选择一个业务组。' }
     const missing = !site.approvedGroupIds?.some(id => site.groupIds?.includes(id))
     return { message: missing ? '请先在客户站点编辑中明确选择院方批准且已同步的业务组。' : '请勾选更新业务组范围，并确认新的员工授权。' }
   }
@@ -913,7 +923,7 @@ const fields = {
   person: ['confirmDeactivation', 'expectedSiteVersion', 'id', 'name', 'kind', 'tenantId', 'issuer', 'subject', 'localUsername', 'active'],
   localPerson: ['confirmDeactivation', 'expectedSiteVersion', 'personId', 'tenantId', 'localUsername', 'active'],
   assignment: ['tenantId', 'adminUserIds', 'expectedAdminUserIds', 'expectedSiteVersion'],
-  grant: ['restore', 'expectedSiteVersion', 'expectedGroups', 'personId', 'siteId', 'channel', 'startsAt', 'endsAt', 'grantId', 'expectedVersion', 'updateScope', 'webScope']
+  grant: ['restore', 'selectedGroupIds', 'expectedSiteVersion', 'expectedGroups', 'personId', 'siteId', 'channel', 'startsAt', 'endsAt', 'grantId', 'expectedVersion', 'updateScope', 'webScope']
 }
 
 async function confirmChange(message, title) {
@@ -944,7 +954,12 @@ async function submit() {
     }
     const [start, end] = values.period
     values.expectedSiteVersion = selectedSite.value.version
-    values.expectedGroups = localWebGrant.value ? [] : grantGroups.value
+    delete values.selectedGroupIds
+    values.expectedGroups = localWebGrant.value ? [] : [...grantGroups.value]
+    if (grantPlan.value.individual) {
+      values.expectedGroups = [...grantPlan.value.available]
+      values.selectedGroupIds = [...grantGroups.value]
+    }
     Object.assign(values, { startsAt: start.toISOString(), endsAt: end.toISOString() })
     if (values.id) Object.assign(values, { grantId: values.id, expectedVersion: values.version })
     if (grantPlan.value.employee) values.webScope = ''
@@ -974,7 +989,7 @@ async function submit() {
       return
     }
     if (action === 'grant' && (grantPlan.value.employee || values.restore || values.convertToLocal || values.updateScope)) {
-      const scope = localWebGrant.value ? '夜莺本地分配' : '业务组 ' + values.expectedGroups.join('、')
+      const scope = localWebGrant.value ? '夜莺本地分配' : '业务组 ' + (values.selectedGroupIds ?? values.expectedGroups).join('、')
       const prior = records.value.grants.find((g) => g.id === values.id)
       const oldScope = prior?.webScope === SITE_LOCAL_WEB_SCOPE ? '夜莺本地分配' : '业务组 ' + (prior?.groupIds ?? []).join('、')
       const detail = nameOf('people', values.personId) + ' · ' + selectedSite.value.name + ' · ' + channels[values.channel] +

@@ -592,6 +592,7 @@ func bump(db *gorm.DB, siteID string) error {
 }
 
 type GrantInput struct {
+	SelectedGroupIDs    []int64   `json:"selectedGroupIds,omitempty"`
 	Restore             bool      `json:"restore"`
 	ExpectedSiteVersion uint64    `json:"expectedSiteVersion"`
 	ExpectedGroups      []int64   `json:"expectedGroups"`
@@ -662,7 +663,7 @@ func validateEmployeeWeb(site Site, mode string, version uint64, groups []int64)
 		return fmt.Errorf("%w，请先在站点编辑中复核院方批准的业务组", ErrDenied)
 	case len(site.ApprovedGroupIDs) == 0 || len(allowedGroups(site)) == 0:
 		return fmt.Errorf("%w，请在站点编辑中明确选择院方已批准且已同步的业务组", ErrDenied)
-	case version == 0 || len(groups) == 0:
+	case version == 0 || len(groups) == 0 || !slices.Equal(groups, allowedGroups(site)):
 		return fmt.Errorf("%w，请刷新并确认员工 Web 的业务组范围", ErrConflict)
 	}
 	return nil
@@ -706,7 +707,11 @@ func saveGrantVersion(tx *gorm.DB, actor uint, input GrantInput, person Person, 
 		return Grant{}, fmt.Errorf("%w，已撤销记录须明确重新授权", ErrConflict)
 	}
 	webScope := grant.WebScope
-	if person.Kind == Employee && input.Channel == Web {
+	employeeWeb := person.Kind == Employee && input.Channel == Web
+	if !employeeWeb && input.SelectedGroupIDs != nil {
+		return Grant{}, fmt.Errorf("%w，仅员工 Web 可逐人选组", ErrInvalid)
+	}
+	if employeeWeb {
 		if err := validateEmployeeWeb(site, input.WebScope, input.ExpectedSiteVersion, input.ExpectedGroups); err != nil {
 			return Grant{}, err
 		}
@@ -730,6 +735,23 @@ func saveGrantVersion(tx *gorm.DB, actor uint, input GrantInput, person Person, 
 		if site.ScopeReviewRequired {
 			return Grant{}, fmt.Errorf("%w，重新配对后请先在站点编辑中确认业务组", ErrDenied)
 		}
+		if employeeWeb {
+			// The full preview was checked under the site lock. Only persist the explicit selection.
+			selected, err := orderedGroups(input.SelectedGroupIDs)
+			if err != nil || len(selected) == 0 || len(selected) != len(input.SelectedGroupIDs) {
+				return Grant{}, fmt.Errorf("%w，请至少选择一个业务组且不能重复", ErrInvalid)
+			}
+			for _, id := range selected {
+				if _, ok := slices.BinarySearch(input.ExpectedGroups, id); !ok {
+					return Grant{}, fmt.Errorf("%w，请仅选择本站已批准且已同步的业务组", ErrDenied)
+				}
+			}
+			if !creating && !input.UpdateScope && !slices.Equal(selected, grant.GroupIDs) {
+				return Grant{}, fmt.Errorf("%w，续期或恢复须保持原范围，改组请明确确认", ErrConflict)
+			}
+			scope = selected
+			break
+		}
 		scope = allowedGroups(site)
 		if !creating && !input.UpdateScope {
 			scope = slices.DeleteFunc(scope, func(group int64) bool { return !slices.Contains(grant.GroupIDs, group) })
@@ -740,7 +762,7 @@ func saveGrantVersion(tx *gorm.DB, actor uint, input GrantInput, person Person, 
 	default:
 		return Grant{}, ErrInvalid
 	}
-	if input.ExpectedSiteVersion != 0 && (!slices.Equal(input.ExpectedGroups, scope) || webScope != input.WebScope) {
+	if !employeeWeb && input.ExpectedSiteVersion != 0 && (!slices.Equal(input.ExpectedGroups, scope) || webScope != input.WebScope) {
 		return Grant{}, fmt.Errorf("%w，授权范围已变更", ErrConflict)
 	}
 	grant.PersonID, grant.SiteID, grant.TenantID, grant.Channel = person.ID, site.ID, site.TenantID, input.Channel
