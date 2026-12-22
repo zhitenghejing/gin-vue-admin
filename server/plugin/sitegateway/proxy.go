@@ -123,6 +123,8 @@ func nativeAPIRoute(method, route string) bool {
 		case "/api/n9e/site-info", "/api/n9e/install-date", "/api/n9e/self/profile",
 			"/api/n9e/self/perms", "/api/n9e/versions", "/api/n9e/datasource/brief",
 			"/api/n9e/busi-groups", "/api/n9e/targets", "/api/n9e/targets/stats",
+			"/api/n9e/landing/alerts", "/api/n9e/landing/alert-transitions", "/api/n9e/targets/device-metrics",
+			"/api/n9e/agents/categraf/meta", "/api/n9e/collection/features",
 			"/api/n9e/alert-cur-events/list", "/api/n9e/busi-groups/alert-rules",
 			"/api/n9e/alert-rules/callbacks", "/api/n9e/timezones", "/api/n9e/notify-channels", "/api/n9e/user-groups", "/api/n9e/notify-rules":
 			return true

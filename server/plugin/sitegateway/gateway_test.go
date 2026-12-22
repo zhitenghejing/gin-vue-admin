@@ -417,3 +417,22 @@ func TestHTTP2BodylessOperations(t *testing.T) {
 		}
 	}
 }
+
+func TestEmployeeOverviewReadOnlyRoutes(t *testing.T) {
+	for _, path := range []string{"landing/alerts", "landing/alert-transitions", "targets/device-metrics", "agents/categraf/meta", "collection/features"} {
+		route := "/api/n9e/" + path
+		if !allowedRoute("GET", route) {
+			t.Errorf("missing read %s", route)
+		}
+		for _, method := range []string{"POST", "PUT", "PATCH", "DELETE"} {
+			if allowedRoute(method, route) {
+				t.Errorf("unexpected %s %s", method, route)
+			}
+		}
+		for _, suffix := range []string{"/", "/edit", "-extra"} {
+			if allowedRoute("GET", route+suffix) {
+				t.Errorf("unexpected alias %s%s", route, suffix)
+			}
+		}
+	}
+}
