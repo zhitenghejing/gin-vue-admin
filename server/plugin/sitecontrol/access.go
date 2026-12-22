@@ -88,8 +88,25 @@ func grantSessionActor(db *gorm.DB, person Person, sessionID string) (Actor, err
 	return actor, nil
 }
 
+// Do not rewrite historical data. Pre-fix employee grants need a versioned
+// operator decision. A stored, explicit legacy group list is never expanded.
+func employeeScopeInvalid(site Site, person Person, grant Grant) bool {
+	if grant.Channel != Web || person.Kind == Engineer {
+		return false
+	}
+	if person.Kind != Employee || person.TenantID != site.TenantID || grant.WebScope != "" || len(grant.GroupIDs) == 0 || site.ScopeReviewRequired {
+		return true
+	}
+	for _, id := range grant.GroupIDs {
+		if id <= 0 || len(site.ApprovedGroupIDs) > 0 && !slices.Contains(site.ApprovedGroupIDs, id) {
+			return true
+		}
+	}
+	return false
+}
+
 func grantCurrent(db *gorm.DB, site Site, person Person, grant Grant, now time.Time) error {
-	if !site.ChannelEnabled(grant.Channel) || !grant.Active || grant.Consent != site.Consent || now.Before(grant.StartsAt) || !now.Before(grant.EndsAt) ||
+	if employeeScopeInvalid(site, person, grant) || !site.ChannelEnabled(grant.Channel) || !grant.Active || grant.Consent != site.Consent || now.Before(grant.StartsAt) || !now.Before(grant.EndsAt) ||
 		grant.SiteID != site.ID || grant.TenantID != site.TenantID || grant.PersonID != person.ID {
 		return ErrDenied
 	}

@@ -2,7 +2,7 @@
 
 ## Active
 
-- [客户站点与员工管理](active/customer-record-management.md)覆盖独立删除、保留审计、自动查询员工状态、简化开户、授权影响确认、批量新增、重新授权、就近解绑微信和 Keycloak 专属资源清理。
+- [客户站点与员工管理](active/customer-record-management.md)覆盖独立删除、保留审计、自动查询员工状态、简化开户、授权影响确认、员工 Web 范围复核、批量新增、重新授权、就近解绑微信和 Keycloak 专属资源清理。
 
 - [夜莺客户站点自动接入](active/automatic-site-onboarding.md)覆盖一次性配对、同机续签、站点授权、OIDC 默认登录主题、院内受限网络登录与远程网关。
 

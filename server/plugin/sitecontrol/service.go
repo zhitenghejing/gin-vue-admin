@@ -653,6 +653,21 @@ func (s Service) SaveGrant(ctx context.Context, actor uint, input GrantInput) (G
 	return grant, err
 }
 
+// Employee Web cannot inherit the engineer-only site-local mode or a wildcard.
+func validateEmployeeWeb(site Site, mode string, version uint64, groups []int64) error {
+	switch {
+	case mode != "":
+		return fmt.Errorf("%w，员工 Web 不支持本地分配，请按院方批准的业务组授权", ErrInvalid)
+	case site.ScopeReviewRequired:
+		return fmt.Errorf("%w，请先在站点编辑中复核院方批准的业务组", ErrDenied)
+	case len(site.ApprovedGroupIDs) == 0 || len(allowedGroups(site)) == 0:
+		return fmt.Errorf("%w，请在站点编辑中明确选择院方已批准且已同步的业务组", ErrDenied)
+	case version == 0 || len(groups) == 0:
+		return fmt.Errorf("%w，请刷新并确认员工 Web 的业务组范围", ErrConflict)
+	}
+	return nil
+}
+
 func saveGrantVersion(tx *gorm.DB, actor uint, input GrantInput, person Person, site Site) (Grant, error) {
 	var grant Grant
 	if input.ExpectedSiteVersion != 0 && site.Version != input.ExpectedSiteVersion {
@@ -691,7 +706,15 @@ func saveGrantVersion(tx *gorm.DB, actor uint, input GrantInput, person Person, 
 		return Grant{}, fmt.Errorf("%w，已撤销记录须明确重新授权", ErrConflict)
 	}
 	webScope := grant.WebScope
-	if input.WebScope == SiteLocalWebScope || creating && input.Channel == Web && localWebScopeReady(site, now) {
+	if person.Kind == Employee && input.Channel == Web {
+		if err := validateEmployeeWeb(site, input.WebScope, input.ExpectedSiteVersion, input.ExpectedGroups); err != nil {
+			return Grant{}, err
+		}
+		if !creating && !input.UpdateScope && employeeScopeInvalid(site, person, grant) {
+			return Grant{}, fmt.Errorf("%w，请管理员明确确认员工业务组并更新授权范围", ErrConflict)
+		}
+		webScope = ""
+	} else if input.WebScope == SiteLocalWebScope || creating && input.Channel == Web && localWebScopeReady(site, now) {
 		webScope = SiteLocalWebScope
 	}
 	scope := []int64{}

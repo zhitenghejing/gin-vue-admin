@@ -25,7 +25,7 @@ export function siteImpact(prior, values, grants) {
   const ids = (list) => [...(list ?? [])].sort().join(',')
   if (ids(prior.approvedGroupIds) !== ids(values.approvedGroupIds)) {
     const describe = (list) => list?.length ? list.join('、') : '全部已同步组'
-    return '原范围「' + describe(prior.approvedGroupIds) + '」，新范围「' + describe(values.approvedGroupIds) + '」。修改批准范围会撤销旧版 Web、小程序和告警通知授权，夜莺本地分配的 Web 授权保留。' +
+    return '原范围「' + describe(prior.approvedGroupIds) + '」，新范围「' + describe(values.approvedGroupIds) + '」。修改批准范围会撤销按业务组签发的 Web、小程序和告警通知授权，夜莺本地分配的 Web 授权保留。' +
       impactSummary(affected.filter((grant) => grant.webScope !== 'site-local'))
   }
   return ''
@@ -53,9 +53,25 @@ export function grantPeriod(row, now) {
 
 export function grantAccess(row, site, stale) {
   if (stale || !site) return '状态未知，请刷新'
+  if (row.accessState === 'employee-scope') return '员工业务组待确认'
+  if (row.accessState === 'inactive') return '暂不可用'
   if (!site.healthy) return '同步离线'
   if (row.mappingFailed) return '夜莺账号关联失败'
   if (row.channel === 'web' && !site.gatewayHealthy) return '网关未就绪'
   const states = { disabled: '渠道未启用', offline: '同步离线', 'mapping-error': '账号关联失败', gateway: '网关未就绪', syncing: '待同步', scope: '范围待核对', synced: '已同步' }
   return states[row.accessState] ?? (row.synced ? '已同步' : '待同步')
+}
+
+export function webGrantPlan(form, site, kind) {
+  const engineer = form.target !== 'customer' && kind === 'engineer'
+  const employee = form.channel === 'web' && !engineer
+  const local = Boolean(form.channel === 'web' && engineer &&
+    (form.webScope === 'site-local' || form.convertToLocal || (!form.id && site?.localWebScopeReady)))
+  const approved = site?.approvedGroupIds ?? []
+  let groups = site?.groupIds ?? []
+  if (employee && (site?.scopeReviewRequired || !approved.length ||
+    (form.accessState === 'employee-scope' && !form.updateScope))) groups = []
+  if (approved.length) groups = groups.filter(id => approved.includes(id))
+  if (form.id && !form.updateScope) groups = groups.filter(id => form.groupIds?.includes(id))
+  return { local, employee, groups }
 }

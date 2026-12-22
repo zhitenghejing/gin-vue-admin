@@ -30,7 +30,7 @@
 3. 配置额外的机器 mTLS 入口。环境变量为 `GVA_SITE_CONTROL_TLS_BIND`、`GVA_SITE_CONTROL_TLS_CERT_FILE`、`GVA_SITE_CONTROL_TLS_KEY_FILE` 和 `GVA_SITE_CONTROL_TLS_CLIENT_CA_FILE`。客户端 TLS 证书按站点登记 SHA-256 指纹。机器入口只允许指定同步或远程网关接口。管理员使用普通 致慧 Web 入口。
 4. 自动接入按上节操作。使用「手动配置」时，在「客户与站点 → 客户站点」登记固定远程 HTTPS 地址、院方约定、站点同步及网关证书指纹。保存时为夜莺和 VPN Web 网关注册各自的 Keycloak Client。新建的夜莺客户端默认选用 `nightingale-ops`，网关沿用原有登录策略。通过站点行下载 OIDC 配置包，将 `site-oidc.toml` 中的字段合入夜莺现有 `[Center.SiteAccess]`，安装配置指向的私有 `site-oidc.secret`，并将 `gateway-oidc.json` 的字段合入该站点网关配置。证书、签名密钥和 VPN 地址沿用站点的接入配置。若注册暂不可用，可从站点行重试。需要旧版 Web、小程序或告警通知时，可在夜莺同步后选院方允许的业务组。留空时取新开授权当时的全部同步组。旧版续期保留原批准范围，选择更新范围后才加入新组。
 5. 在「工程师派工」选客户并一次选择多名已准入的公司人员。派工可在建站前或建站后进行。站点就绪后另开通有有效期的 Web 授权。本人选项会禁用，须由其他管理员开通或续期。从客户派工名单移除人员时会结束该关系并撤销其在该客户的各渠道授权。
-6. 站点和远程网关都确认支持本地分配模式后，新开 Web 授权默认由夜莺管理数据范围。旧授权续期时保留原模式，管理员可以显式选择改为夜莺本地分配。切换产生新的授权版本，工程师重新进入；旧授权记录可在历史中查看。变更中控登记的业务组只影响仍依赖中控范围的授权。
+6. 站点和远程网关都确认支持本地分配模式后，工程师新开 Web 授权默认由夜莺管理数据范围。工程师旧授权续期时保留原模式，管理员可以显式选择改为夜莺本地分配。切换产生新的授权版本，工程师重新进入；旧授权记录可在历史中查看。变更中控登记的业务组只影响仍依赖中控范围的授权。
 7. 核对夜莺同步并确认所需权限。工程师从「我的客户」进入站点。网关和夜莺的回调分别为 `/access/callback`、`/site/v17/callback`，均注册在同一站点 HTTPS 入口，分别使用独立 Client。网关和夜莺分别认证同一 Keycloak 人员。
 8. 在「站点访问授权」可选指定人员或客户全员。批量只新增当前符合条件、从未有过该站点和渠道授权的员工。已有记录全部跳过，过期用「续期」，撤销后须从原记录明确选择「重新授权」。撤销保留历史。客户通过「客户站点」里的「客户访问入口」完成 Keycloak 登录，再经 VPN Web 网关打开获授权的夜莺。夜莺继续按当地角色和业务组权限复核。
 
@@ -76,6 +76,8 @@
 - “我的客户”在前台等待版本或授权回执时每 5 秒刷新列表，连续自动刷新至多 12 次。到期、请求失败或离开页面即停止，手动刷新可重新查询。该间隔不代表生效时限，只有用户点击才会发起访问，服务端始终重新校验。
 - 后台 `GET /site-control/overview` 返回配置、开户记录和当前可派工的公司账号，`GET /site-control/person-status` 核对激活和名册，`GET /site-control/grant-history` 和 `GET /site-control/audit` 分页返回授权版本及访问记录。`POST /site-control/employee` 开户，`POST /site-control/employee/reset-password` 重置临时密码。`POST /site-control/{tenant,site,person,assignment,grant,revoke}` 执行其他管理动作。保存派工携带客户 ID、修改后的工程师 ID 列表以及打开表单时的名单，遇到并发修改需要刷新。同时提交 `expectedSiteVersion`（尚无站点传 0），移除工程师前核对授权影响。
 - 编辑站点携带 `expectedVersion`。变更约定、证书、远程地址或批准范围前确认受影响的授权并提交 `confirmRevocation`。范围复核另传 `confirmScope`。停用员工携带 `confirmDeactivation` 和 `expectedSiteVersion`。仅修改小程序时使用 `POST /site-control/site` 的 `mobileOnly`，同时修改公众号时用 `POST /site-control/official/site`，提交版本、小程序开关和公众号设置，在一个事务内处理渠道变更、模板和撤权。
+- 员工 Web 单人和全员均禁止 `site-local`。在客户站点明确选择院方批准的业务组并完成复核。新签的 `expectedGroups` 应与批准组和已同步组的非空交集一致，按升序提交。续期和恢复默认再与原授权取交集。不能借站点留空或工程师本地分配能力扩大权限。
+- 历史不兼容项在概览标为 `accessState=employee-scope` 且 `synced=false`，不再投递或启动。管理员核对变更后通过原单人接口传空 `webScope`、`updateScope=true`、明确范围及两个版本。写入新修订并等待站点重新确认。批量不得替换历史记录。合法旧分组授权保留其固定范围，修改站点批准范围仍须按原规则确认受影响授权的撤销。员工未生效、过期或已停用可显示 `inactive`。
 - 新增或编辑授权携带 `expectedSiteVersion`、`expectedGroups` 和 `webScope`。批量 `POST /site-control/grant/customer` 还须传预览中新加的人员 ID 列表 `expectedPeople`。任一不一致则整批回滚。编辑、续期、重新授权或撤销均需 `grantId` 和 `expectedVersion`。仅对已撤销记录显式提交 `restore=true`。
 - 列表分开展示授权时段、同步回执和网关状态。`remoteSsoExported` 只表示已生成双客户端配置，登录需要在目标夜莺验证。门户进入和退出保留同源校验，来源缺失或跨域的提交会被拒绝。
 - 机器 `GET /api/site-control/agent/snapshot` 获取该证书对应站点的完整版本，`POST /api/site-control/agent/ack` 确认本地已应用的版本、实际业务组、各渠道就绪权限和关联失败的人员。远程入口通过 `/api/site-control/gateway/consume`、`/api/site-control/gateway/check` 核验凭证、原始 致慧 会话及当前权限。退出发起跳转的 致慧 会话后，其远程维护会话也失效。

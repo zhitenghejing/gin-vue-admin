@@ -3,6 +3,7 @@ package sitecontrol
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -50,6 +51,16 @@ func (s Service) SaveCustomerGrants(ctx context.Context, actor uint, input Custo
 		}
 		if input.ExpectedSiteVersion != 0 && site.Version != input.ExpectedSiteVersion {
 			return ErrConflict
+		}
+		if input.Channel == Web {
+			if err := validateEmployeeWeb(site, input.WebScope, input.ExpectedSiteVersion, input.ExpectedGroups); err != nil {
+				return err
+			}
+			if !slices.Equal(input.ExpectedGroups, allowedGroups(site)) {
+				return fmt.Errorf("%w，请核对员工 Web 授权的批准范围", ErrConflict)
+			}
+		} else if input.WebScope != "" {
+			return ErrInvalid
 		}
 		var added []string
 		for _, employee := range employees {

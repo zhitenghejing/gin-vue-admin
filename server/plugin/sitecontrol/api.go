@@ -225,13 +225,26 @@ func (a API) overview(c *gin.Context) {
 		site.LocalWebScopeReady = localWebScopeReady(*site, now)
 		sites[site.ID] = *site
 	}
+	people := make(map[string]Person, len(data.People))
+	for _, person := range data.People {
+		people[person.ID] = person
+	}
 	for i := range data.Grants {
 		grant := &data.Grants[i]
 		site := sites[grant.SiteID]
+		person := people[grant.PersonID]
+		if employeeScopeInvalid(site, person, *grant) {
+			grant.Synced = false
+			grant.AccessState = "employee-scope"
+			continue
+		}
 		grant.Synced = site.ReadyVersion >= grant.SiteVersion && slices.Contains(site.ReadyGrantIDs, grant.ID) &&
 			(grant.WebScope != SiteLocalWebScope || site.LocalWebScopeReady)
 		grant.MappingFailed = siteFresh(site, now) && grantMappingFailed(site, *grant)
 		switch {
+		case grant.Channel == Web && person.Kind == Employee && (!grant.Active || !person.Active || person.PasswordResetPending || grant.Consent != site.Consent || !now.Before(grant.EndsAt) || now.Before(grant.StartsAt)):
+			grant.Synced = false
+			grant.AccessState = "inactive"
 		case !site.ChannelEnabled(grant.Channel) || grant.Channel == Mobile && !data.WechatEnabled || grant.Channel == Notify && !data.OfficialEnabled:
 			grant.AccessState = "disabled"
 		case !site.Healthy:
@@ -246,6 +259,9 @@ func (a API) overview(c *gin.Context) {
 			grant.AccessState = "scope"
 		default:
 			grant.AccessState = "synced"
+		}
+		if grant.Channel == Web && person.Kind == Employee && grant.AccessState != "synced" {
+			grant.Synced = false
 		}
 	}
 	writeResult(c, data, nil)

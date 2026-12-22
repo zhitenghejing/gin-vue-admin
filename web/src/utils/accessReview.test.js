@@ -42,3 +42,22 @@ test('复核前禁用中控范围，保留本地分配 Web 的例外', () => {
   assert.match(grantChannelProblem({ ...site, healthy: false }, 'web', [], true, true).message, /离线/)
   assert.equal(grantChannelProblem(replaced, 'web', [], true, true), null)
 })
+
+test('本地模式仅限工程师，员工历史记录须明确重新确认', async () => {
+  const { webGrantPlan } = await import('../plugin/site-control/view/access-review.js')
+  const ready = { ...site, localWebScopeReady: true, groupIds: [1, 3] }
+  const form = { channel: 'web', target: 'person' }
+  assert.equal(webGrantPlan(form, ready, 'engineer').local, true)
+  for (const target of ['person', 'customer']) {
+    const employee = { ...form, target }
+    const plan = webGrantPlan(employee, ready, 'employee')
+    assert.equal(plan.local, false)
+    assert.deepEqual(plan.groups, [1])
+    assert.deepEqual(webGrantPlan(employee, { ...ready, approvedGroupIds: [] }, 'employee').groups, [])
+    assert.deepEqual(webGrantPlan(employee, { ...ready, scopeReviewRequired: true }, 'employee').groups, [])
+  }
+  const prior = { ...form, id: 'history', webScope: 'site-local' }
+  assert.deepEqual(webGrantPlan(prior, ready, 'employee').groups, [])
+  assert.deepEqual(webGrantPlan({ ...prior, updateScope: true }, ready, 'employee').groups, [1])
+  assert.match(grantAccess({ ...prior, accessState: 'employee-scope', synced: true }, ready, false), /确认/)
+})
