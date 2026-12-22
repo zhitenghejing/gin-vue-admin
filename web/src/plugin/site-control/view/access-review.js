@@ -18,15 +18,23 @@ export function siteImpact(prior, values, grants) {
     if (prior.remoteOrigin !== values.remoteOrigin) changes.push('远程地址')
     if (prior.agentFingerprint !== values.agentFingerprint || prior.gatewayFingerprint !== values.gatewayFingerprint) changes.push('站点证书')
   }
+  const ids = (list) => [...(list ?? [])].sort().join(',')
+  const groupsChanged = ids(prior.approvedGroupIds) !== ids(values.approvedGroupIds)
+  let scope = ''
+  if (groupsChanged) {
+    const describe = (list) => list?.length ? list.join('、') : '未指定'
+    scope = '原批准组「' + describe(prior.approvedGroupIds) + '」，新批准组「' + describe(values.approvedGroupIds) + '」。'
+    scope += values.approvedGroupIds?.length
+      ? '员工 Web 只能从已批准且已同步的组中选组。'
+      : '员工 Web 不可新签或续签。小程序和告警通知等适用渠道仍按全部已同步组核定范围，不会自动开通。'
+  }
   if (changes.length) {
     const consent = prior.consent === values.consent ? '' : '原约定「' + prior.consent + '」，新约定「' + values.consent + '」。'
-    return '修改' + changes.join('、') + '会撤销本站全部授权。' + consent + impactSummary(affected)
+    return '修改' + changes.join('、') + '会撤销本站全部授权。' + consent + scope + impactSummary(affected)
   }
-  const ids = (list) => [...(list ?? [])].sort().join(',')
-  if (ids(prior.approvedGroupIds) !== ids(values.approvedGroupIds)) {
-    const describe = (list) => list?.length ? list.join('、') : '全部已同步组'
-    return '原范围「' + describe(prior.approvedGroupIds) + '」，新范围「' + describe(values.approvedGroupIds) + '」。修改批准范围会撤销按业务组签发的 Web、小程序和告警通知授权，夜莺本地分配的 Web 授权保留。' +
-      impactSummary(affected.filter((grant) => grant.webScope !== 'site-local'))
+  if (groupsChanged) {
+    return scope + '按业务组签发的 Web、小程序和告警通知授权将撤销。工程师的夜莺本地分配授权不变。' +
+      impactSummary(affected.filter((grant) => grant.channel !== 'web' || grant.webScope !== 'site-local'))
   }
   return ''
 }

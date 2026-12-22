@@ -13,7 +13,7 @@ const grants = [
 
 test('站点变更按人去重，只在修改批准范围时保留本地 Web', () => {
   assert.match(siteImpact(site, { ...site, consent: '新约定' }, grants), /旧约定.*新约定.*1 人的 2 项/)
-  assert.match(siteImpact(site, { ...site, approvedGroupIds: [] }, grants), /全部已同步组.*1 人的 1 项授权（小程序/)
+  assert.match(siteImpact(site, { ...site, approvedGroupIds: [] }, grants), /1 人的 1 项授权（小程序/)
   assert.equal(siteImpact(site, { ...site, approvedGroupIds: [2, 1] }, grants), '')
   assert.match(impactSummary([grants[2]]), /没有/)
 })
@@ -76,4 +76,24 @@ test('逐人选择与完整清单分离，续签、批量和改组不混用范�
   assert.deepEqual(plan({ id: 'old', groupIds: [1], restore: true }).groups, [1])
   assert.deepEqual(plan({ id: 'old', groupIds: [1, 2], updateScope: true, selectedGroupIds: [1] }).groups, [1])
   assert.deepEqual(plan({ id: 'old', webScope: 'site-local', updateScope: true }).groups, [])
+})
+
+test('清空批准组按渠道说明，撤销按本站有效记录去重，合并关键变更不能承诺保留', () => {
+  const existing = [...grants,
+    { personId: '1', siteId: 'a', channel: 'notify', active: true },
+    { personId: '2', siteId: 'a', channel: 'web', active: true }
+  ]
+  const empty = { ...site, approvedGroupIds: [] }
+  const message = siteImpact(site, empty, existing)
+  assert.doesNotMatch(message, /新范围「全部已同步组」/)
+  assert.match(message, /员工 Web 不可新签或续签/)
+  assert.match(message, /小程序和告警通知.*全部已同步组/)
+  assert.match(message, /工程师.*本地.*不变/)
+  assert.match(message, /2 人的 3 项授权（Web 1 项、小程序 1 项、告警通知 1 项）/)
+  const combined = siteImpact(site, { ...empty, consent: '新约定' }, existing)
+  assert.match(combined, /员工 Web 不可新签或续签/)
+  assert.match(combined, /2 人的 4 项授权/)
+  assert.doesNotMatch(combined, /本地.*不变/)
+  assert.match(siteImpact(empty, site, []), /原批准组「未指定」.*新批准组「1、2」/)
+  assert.match(siteImpact(site, empty, []), /没有需要撤销/)
 })
