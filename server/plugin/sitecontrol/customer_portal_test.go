@@ -57,6 +57,7 @@ func TestCustomerGrantLaunchAndRevocationThroughGateway(t *testing.T) {
 	session := customerSiteSession{Digest: strings.Repeat("a", 64), PersonID: person.ID, ExpiresAt: now.Add(time.Hour)}
 	require.NoError(t, s.DB.Create(&session).Error)
 	actor := Actor{SessionID: session.Digest, Issuer: person.Issuer, Subject: person.Subject}
+	require.NoError(t, s.DB.Model(&site).Update("approved_group_ids", "[9]").Error)
 	ackReady(t, s, site.ID, []int64{9})
 	_, err = s.StartLaunch(ctx, actor, site.ID)
 	require.ErrorIs(t, err, ErrDenied)
@@ -66,9 +67,14 @@ func TestCustomerGrantLaunchAndRevocationThroughGateway(t *testing.T) {
 	_, err = s.SaveCustomerGrants(ctx, 1, batch)
 	require.ErrorIs(t, err, ErrDenied)
 	batch.SiteID = site.ID
+	snap, err := s.Snapshot(ctx, site.ID)
+	require.NoError(t, err)
+	batch.ExpectedSiteVersion, batch.ExpectedGroups, batch.ExpectedPeople = snap.Version, []int64{9}, []string{input.ID}
 	result, err := s.SaveCustomerGrants(ctx, 1, batch)
 	require.NoError(t, err)
 	require.Equal(t, customerGrantResult{Saved: 1}, result)
+	batch.ExpectedSiteVersion++
+	batch.ExpectedPeople = nil
 	result, err = s.SaveCustomerGrants(ctx, 1, batch)
 	require.NoError(t, err)
 	require.Equal(t, customerGrantResult{Skipped: 1}, result)
@@ -110,7 +116,7 @@ func TestCustomerGrantLaunchAndRevocationThroughGateway(t *testing.T) {
 	require.ErrorIs(t, s.Check(ctx, other.ID, decision), ErrDenied)
 
 	// Editing and deleting invalidate the earlier gateway receipt.
-	_, err = s.SaveGrant(ctx, 1, GrantInput{GrantID: grant.ID, ExpectedVersion: grant.Version, PersonID: person.ID,
+	_, err = s.SaveGrant(ctx, 1, GrantInput{GrantID: grant.ID, ExpectedVersion: grant.Version, ExpectedSiteVersion: grant.SiteVersion, ExpectedGroups: []int64{9}, SelectedGroupIDs: []int64{9}, PersonID: person.ID,
 		SiteID: site.ID, Channel: Web, StartsAt: batch.StartsAt, EndsAt: now.Add(2 * time.Hour)})
 	require.NoError(t, err)
 	require.ErrorIs(t, s.Check(ctx, site.ID, decision), ErrDenied)
@@ -119,7 +125,7 @@ func TestCustomerGrantLaunchAndRevocationThroughGateway(t *testing.T) {
 	require.ErrorIs(t, err, ErrDenied)
 }
 
-func TestCustomerBatchSkipsRevokedSiteLocalWebScope(t *testing.T) {
+func TestCustomerBatchSkipsRevokedEmployeeWebScope(t *testing.T) {
 	ctx := t.Context()
 	s := openService(t)
 	s.Issuer = testIssuer
@@ -129,13 +135,18 @@ func TestCustomerBatchSkipsRevokedSiteLocalWebScope(t *testing.T) {
 	now := time.Now()
 	batch := CustomerGrantInput{TenantID: site.TenantID, SiteID: site.ID, Channel: Web,
 		StartsAt: now.Add(-time.Minute), EndsAt: now.Add(time.Hour)}
+	require.NoError(t, s.DB.Model(&site).Update("approved_group_ids", "[9]").Error)
 	require.NoError(t, s.ReportGatewayHealth(ctx, site.ID, site.GatewayFingerprint, true, true))
 	var previousID string
 	for i := 0; i < 2; i++ {
 		snapshot, err := s.Snapshot(ctx, site.ID)
 		require.NoError(t, err)
-		require.NoError(t, s.Acknowledge(ctx, site.ID, Ack{Version: snapshot.Version, Healthy: true, LocalWebScope: true}))
+		require.NoError(t, s.Acknowledge(ctx, site.ID, Ack{Version: snapshot.Version, Healthy: true, LocalWebScope: true, GroupIDs: []int64{9, 10}}))
 		batch.ExpectedSiteVersion, batch.WebScope = snapshot.Version, SiteLocalWebScope
+		batch.ExpectedPeople = []string{input.ID}
+		_, err = s.SaveCustomerGrants(ctx, 1, batch)
+		require.ErrorIs(t, err, ErrInvalid)
+		batch.WebScope, batch.ExpectedGroups = "", []int64{9}
 		batch.ExpectedPeople = nil
 		if i == 0 {
 			batch.ExpectedPeople = []string{"changed-preview"}
@@ -152,8 +163,8 @@ func TestCustomerBatchSkipsRevokedSiteLocalWebScope(t *testing.T) {
 		}
 		var grant Grant
 		require.NoError(t, s.DB.First(&grant, "site_id = ? AND person_id = ? AND channel = ?", site.ID, input.ID, Web).Error)
-		require.Equal(t, SiteLocalWebScope, grant.WebScope)
-		require.Empty(t, grant.GroupIDs)
+		require.Empty(t, grant.WebScope)
+		require.Equal(t, []int64{9}, grant.GroupIDs)
 		require.Equal(t, i == 0, grant.Active)
 		if i == 0 {
 			previousID = grant.ID

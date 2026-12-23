@@ -18,15 +18,23 @@ export function siteImpact(prior, values, grants) {
     if (prior.remoteOrigin !== values.remoteOrigin) changes.push('远程地址')
     if (prior.agentFingerprint !== values.agentFingerprint || prior.gatewayFingerprint !== values.gatewayFingerprint) changes.push('站点证书')
   }
+  const ids = (list) => [...(list ?? [])].sort().join(',')
+  const groupsChanged = ids(prior.approvedGroupIds) !== ids(values.approvedGroupIds)
+  let scope = ''
+  if (groupsChanged) {
+    const describe = (list) => list?.length ? list.join('、') : '未指定'
+    scope = '原批准组「' + describe(prior.approvedGroupIds) + '」，新批准组「' + describe(values.approvedGroupIds) + '」。'
+    scope += values.approvedGroupIds?.length
+      ? '员工 Web 只能从已批准且已同步的组中选组。'
+      : '员工 Web 不可新签或续签。小程序和告警通知等适用渠道仍按全部已同步组核定范围，不会自动开通。'
+  }
   if (changes.length) {
     const consent = prior.consent === values.consent ? '' : '原约定「' + prior.consent + '」，新约定「' + values.consent + '」。'
-    return '修改' + changes.join('、') + '会撤销本站全部授权。' + consent + impactSummary(affected)
+    return '修改' + changes.join('、') + '会撤销本站全部授权。' + consent + scope + impactSummary(affected)
   }
-  const ids = (list) => [...(list ?? [])].sort().join(',')
-  if (ids(prior.approvedGroupIds) !== ids(values.approvedGroupIds)) {
-    const describe = (list) => list?.length ? list.join('、') : '全部已同步组'
-    return '原范围「' + describe(prior.approvedGroupIds) + '」，新范围「' + describe(values.approvedGroupIds) + '」。修改批准范围会撤销旧版 Web、小程序和告警通知授权，夜莺本地分配的 Web 授权保留。' +
-      impactSummary(affected.filter((grant) => grant.webScope !== 'site-local'))
+  if (groupsChanged) {
+    return scope + '按业务组签发的 Web、小程序和告警通知授权将撤销。工程师的夜莺本地分配授权不变。' +
+      impactSummary(affected.filter((grant) => grant.channel !== 'web' || grant.webScope !== 'site-local'))
   }
   return ''
 }
@@ -53,9 +61,34 @@ export function grantPeriod(row, now) {
 
 export function grantAccess(row, site, stale) {
   if (stale || !site) return '状态未知，请刷新'
+  if (row.accessState === 'employee-scope') return '员工业务组待确认'
+  if (row.accessState === 'inactive') return '暂不可用'
   if (!site.healthy) return '同步离线'
   if (row.mappingFailed) return '夜莺账号关联失败'
   if (row.channel === 'web' && !site.gatewayHealthy) return '网关未就绪'
   const states = { disabled: '渠道未启用', offline: '同步离线', 'mapping-error': '账号关联失败', gateway: '网关未就绪', syncing: '待同步', scope: '范围待核对', synced: '已同步' }
   return states[row.accessState] ?? (row.synced ? '已同步' : '待同步')
+}
+
+export function webGrantPlan(form, site, kind) {
+  const engineer = form.target !== 'customer' && kind === 'engineer'
+  const employee = form.channel === 'web' && !engineer
+  const local = Boolean(form.channel === 'web' && engineer &&
+    (form.webScope === 'site-local' || form.convertToLocal || (!form.id && site?.localWebScopeReady)))
+  const approved = site?.approvedGroupIds ?? []
+  let available = site?.groupIds ?? []
+  if (approved.length) available = available.filter(id => approved.includes(id))
+  if (employee && (site?.scopeReviewRequired || !approved.length)) available = []
+  const individual = employee && form.target === 'person' && kind === 'employee'
+  const choosing = individual && (!form.id || Boolean(form.updateScope))
+  let groups = available
+  if (individual) {
+    const selection = (choosing ? form.selectedGroupIds : form.groupIds) ?? []
+    const valid = (choosing || (!form.webScope && form.accessState !== 'employee-scope')) &&
+      selection.length > 0 && new Set(selection).size === selection.length && selection.every(id => available.includes(id))
+    groups = valid ? [...selection].sort((a, b) => a - b) : []
+  } else if (form.id && !form.updateScope) {
+    groups = available.filter(id => form.groupIds?.includes(id))
+  }
+  return { local, employee, individual, choosing, available, groups }
 }

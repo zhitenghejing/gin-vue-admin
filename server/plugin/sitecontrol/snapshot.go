@@ -96,7 +96,7 @@ func (s Service) Snapshot(ctx context.Context, siteID string) (Snapshot, error) 
 			return err
 		}
 		for _, g := range grants {
-			if person, exists := peopleByID[g.PersonID]; exists && person.Active && !person.PasswordResetPending {
+			if person, exists := peopleByID[g.PersonID]; exists && person.Active && !person.PasswordResetPending && !employeeScopeInvalid(site, person, g) {
 				result.Grants = append(result.Grants, SnapshotGrant{ID: g.ID, PersonID: g.PersonID, Channel: g.Channel,
 					Version: g.Version, StartsAt: g.StartsAt, EndsAt: g.EndsAt, GroupIDs: g.GroupIDs, WebScope: g.WebScope, Active: g.Active})
 			}

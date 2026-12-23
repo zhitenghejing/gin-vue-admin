@@ -14506,6 +14506,12 @@ const docTemplate = `{
                 "restore": {
                     "type": "boolean"
                 },
+                "selectedGroupIds": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
                 "siteId": {
                     "type": "string"
                 },

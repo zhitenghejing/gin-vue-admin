@@ -3,6 +3,7 @@ package sitecontrol
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 )
 
 type CustomerGrantInput struct {
+	SelectedGroupIDs    []int64   `json:"selectedGroupIds,omitempty" swaggerignore:"true"` // Reject individual scope on the batch route.
 	ExpectedSiteVersion uint64    `json:"expectedSiteVersion"`
 	ExpectedGroups      []int64   `json:"expectedGroups"`
 	ExpectedPeople      []string  `json:"expectedPeople"`
@@ -28,6 +30,9 @@ type customerGrantResult struct {
 }
 
 func (s Service) SaveCustomerGrants(ctx context.Context, actor uint, input CustomerGrantInput) (customerGrantResult, error) {
+	if input.SelectedGroupIDs != nil {
+		return customerGrantResult{}, fmt.Errorf("%w，批量授权须按完整清单确认，逐人选组请用单人授权", ErrInvalid)
+	}
 	now := time.Now()
 	if !idOK(input.TenantID) || !idOK(input.SiteID) || input.StartsAt.IsZero() ||
 		!input.StartsAt.Before(input.EndsAt) || !now.Before(input.EndsAt) ||
@@ -50,6 +55,13 @@ func (s Service) SaveCustomerGrants(ctx context.Context, actor uint, input Custo
 		}
 		if input.ExpectedSiteVersion != 0 && site.Version != input.ExpectedSiteVersion {
 			return ErrConflict
+		}
+		if input.Channel == Web {
+			if err := validateEmployeeWeb(site, input.WebScope, input.ExpectedSiteVersion, input.ExpectedGroups); err != nil {
+				return err
+			}
+		} else if input.WebScope != "" {
+			return ErrInvalid
 		}
 		var added []string
 		for _, employee := range employees {
@@ -74,6 +86,9 @@ func (s Service) SaveCustomerGrants(ctx context.Context, actor uint, input Custo
 				grantInput.ExpectedSiteVersion = site.Version
 				grantInput.ExpectedGroups = input.ExpectedGroups
 				grantInput.WebScope = input.WebScope
+				if input.Channel == Web {
+					grantInput.SelectedGroupIDs = input.ExpectedGroups
+				}
 			}
 			if _, err := saveGrantVersion(tx, actor, grantInput, employee, site); err != nil {
 				return err
