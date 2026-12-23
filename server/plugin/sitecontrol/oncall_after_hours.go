@@ -141,6 +141,9 @@ func (a *afterHoursPolicy) validateContacts(required bool) error {
 	numbers := map[string]bool{}
 	for i := range a.Contacts {
 		c := &a.Contacts[i]
+		if !validDialMode(c.DialMode) {
+			return fmt.Errorf("%w，请检查拨号方式", ErrInvalid)
+		}
 		if !required && c.Phone == "" && (c.Name == "" || textField(&c.Name, 40)) {
 			continue
 		}
@@ -148,7 +151,9 @@ func (a *afterHoursPolicy) validateContacts(required bool) error {
 			return fmt.Errorf("%w，请填写责任人姓名和有效号码", ErrInvalid)
 		}
 		n := strings.TrimPrefix(c.Phone, "+")
-		if len(n) == 13 {
+		if digits := mobileDigits(c.Phone); digits != "" {
+			n = digits
+		} else if len(n) == 13 {
 			n = strings.TrimPrefix(n, "86")
 		}
 		key := fmt.Sprintf("%d/%s", c.Level, n)

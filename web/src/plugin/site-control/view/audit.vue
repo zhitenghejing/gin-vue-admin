@@ -58,6 +58,8 @@ const AUDIT_ACTION_LABELS = {
   'alert.oncall.calendar': '更新客户调班调休',
   'alert.oncall.save': '更新报警策略',
   'alert.oncall.delete': '删除报警策略',
+  'alert.oncall.prefix': '纠正报警电话号段',
+  'alert.oncall.update': '更新报警电话号段库',
   'alert.oncall.test': '测试拨号',
   'alert.oncall.conflict': '电话回执冲突',
   'site.certificates.issue': '签发站点证书',

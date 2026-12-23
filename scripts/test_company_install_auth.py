@@ -75,6 +75,32 @@ class CompanyInstallAuthTest(unittest.TestCase):
             'GVA_IDENTITY_SERVICE_CLIENT_ID': 'test-directory',
         }
 
+    def test_fixed_phone_callback_does_not_open_console(self):
+        with tempfile.TemporaryDirectory() as temp:
+            state = Path(temp)
+            (state / 'edge').mkdir()
+            cert = state / 'cert'
+            cert.write_bytes(b'test')
+            self.values.update(COMPANY_HTTPS_PORT='443', GVA_HOST='gva.example.test', GVA_TLS_CERT=str(cert))
+            installer.write_nginx(self.values, state, ['192.0.2.0/24'])
+            config = (state / 'edge/nginx.conf').read_text()
+            self.assertIn('allow 192.0.2.0/24;\n    deny all;', config)
+            self.assertIn('location = /oncall123/callback/companyPhone!notice.act {\n'
+                          '      limit_except GET { deny all; }\n'
+                          '      allow all;\n      proxy_pass $gva;\n    }', config)
+            self.assertNotIn('$request_uri', config)
+
+            self.values['GVA_SITE_ALERT_PUBLIC_ORIGIN'] = 'https://api.example.test'
+            installer.write_nginx(self.values, state, ['192.0.2.0/24'])
+            config = (state / 'edge/nginx.conf').read_text()
+            console, alerts = config.split('server_name api.example.test;')
+            path = 'location = /oncall123/callback/companyPhone!notice.act'
+            self.assertIn(path + ' { return 404; }', console)
+            self.assertIn(path + ' {\n      limit_except GET', alerts)
+            self.assertIn('location = /api/site-control/alerts/ingest', alerts)
+            self.assertIn('location / { return 404; }', alerts)
+            self.assertNotIn('location / { proxy_pass', alerts)
+
     def test_fresh_install_defaults_to_password_acr(self):
         plan = installer.resolve_install_plan(self.values, None)
 

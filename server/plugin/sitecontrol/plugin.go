@@ -108,7 +108,7 @@ func (Plugin) Register(engine *gin.Engine) {
 	if err != nil {
 		zap.L().Error("on-call gateway disabled, check GVA_ONCALL_CONFIG")
 	}
-	if err := service.migratePreviewPolicies(); err != nil {
+	if err := service.migrateCallPolicies(); err != nil {
 		zap.L().Error("could not migrate some customer phone policies, recheck credentials", zap.Error(err))
 	}
 	service.startOnCall()
@@ -160,10 +160,13 @@ func (Plugin) Register(engine *gin.Engine) {
 	admin.POST("/alerts/oncall/adjust", api.adjustOnCall)
 	admin.POST("/alerts/oncall/preview", api.rehearseOnCall)
 	admin.POST("/alerts/oncall/delete", api.deleteOnCall)
+	admin.POST("/alerts/oncall/lookup", api.lookupPhone)
+	admin.POST("/alerts/oncall/prefix", api.correctPhone)
+	admin.POST("/alerts/oncall/update", api.updatePhoneData)
 	admin.POST("/alerts/oncall/test", api.testOnCall)
 	admin.GET("/alerts/oncall/test", api.getTestDials)
 	engine.POST(base+"/alerts/oncall/callback", api.onCallCallback)
-	engine.GET(global.GVA_CONFIG.System.RouterPrefix+callbackPath, api.call123Callback)
+	api.registerCall123Callback(engine)
 	admin.POST("/alerts/read", api.readAlerts)
 	admin.POST("/alerts/handling", api.saveAlertHandling)
 	admin.POST("/alerts/token", api.rotateAlertToken)
@@ -234,6 +237,9 @@ var adminEndpoints = []endpoint{
 	{http.MethodPost, "/site-control/alerts/oncall/adjust", "启停报警策略或保存客户日历"},
 	{http.MethodPost, "/site-control/alerts/oncall/preview", "试算报警电话策略"},
 	{http.MethodPost, "/site-control/alerts/oncall/delete", "删除报警策略"},
+	{http.MethodPost, "/site-control/alerts/oncall/lookup", "查询号段与拨号预览"},
+	{http.MethodPost, "/site-control/alerts/oncall/prefix", "纠正报警电话号段"},
+	{http.MethodPost, "/site-control/alerts/oncall/update", "更新报警电话号段库"},
 	{http.MethodPost, "/site-control/alerts/oncall/test", "发起真实测试拨号"},
 	{http.MethodGet, "/site-control/alerts/oncall/test", "查看测试拨号记录"},
 	{http.MethodPost, "/site-control/alerts/read", "标记报警已读"},

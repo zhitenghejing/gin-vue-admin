@@ -175,17 +175,23 @@ func (a API) getTestDials(c *gin.Context) {
 	writeResult(c, out, err)
 }
 
+func (a API) registerCall123Callback(engine *gin.Engine) {
+	engine.GET(callbackPath, a.call123Callback)
+}
+
 // @Tags SiteControlMachine
 // @Summary 接收 Call123 单轮回执，编号生成后五分钟内有效
-// @Param csid query string true "本轮请求编号"
-// @Param answer query string true "Yes、No、answer_fail 或 answer fail"
+// @Description 固定地址 GET /oncall123/callback/companyPhone!notice.act，不加 /api 前缀。只需传入 csid 和单个 answer 值。
+// @Param bang path string true "固定分隔符 !" Enums(!) default(!)
+// @Param csid query string true "北京时间 YYYYMMDDHHMMSS 加 6 位随机大写字母，兼容旧 15 位数字编号"
+// @Param answer query string true "平台回执，区分大小写" Enums(Yes, No, Answer_Fail)
 // @Success 200 {string} string "ok"
 // @Failure 400
 // @Failure 404
 // @Failure 409
 // @Failure 410
 // @Failure 503
-// @Router /site-control/alerts/oncall/call123/callback [get]
+// @Router /oncall123/callback/companyPhone{bang}notice.act [get]
 func (a API) call123Callback(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	id, answer, err := parseReceipt(c.Request.URL.RawQuery)
@@ -206,4 +212,55 @@ func (a API) call123Callback(c *gin.Context) {
 	default:
 		c.String(http.StatusOK, "ok")
 	}
+}
+
+// @Tags SiteControl
+// @Summary 查询共享号段库、归属地及实际拨号预览
+// @Security ApiKeyAuth
+// @Param body body dialLookup true "phone 留空查询版本，填前七位查询号段，完整号码预览拨号"
+// @Success 200 {object} response.Response{data=dialPlan}
+// @Router /site-control/alerts/oncall/lookup [post]
+func (a API) lookupPhone(c *gin.Context) {
+	_, err := a.actor(c, true)
+	var in dialLookup
+	if err == nil {
+		err = readJSON(c, &in)
+	}
+	var out dialPlan
+	if err == nil {
+		out, err = resolveDial(a.service.DB.WithContext(c.Request.Context()), in.Phone, in.DialMode)
+	}
+	writeResult(c, out, err)
+}
+
+// @Tags SiteControl
+// @Summary 纠正所有客户共用的七位号段，空归属地恢复库值
+// @Security ApiKeyAuth
+// @Param body body phoneCorrection true "七位号段与归属地"
+// @Success 200 {object} response.Response
+// @Router /site-control/alerts/oncall/prefix [post]
+func (a API) correctPhone(c *gin.Context) {
+	actor, err := a.actor(c, true)
+	var in phoneCorrection
+	if err == nil {
+		err = readJSON(c, &in)
+	}
+	if err == nil {
+		err = a.service.correctPhone(c.Request.Context(), actor.ID, in)
+	}
+	writeResult(c, nil, err)
+}
+
+// @Tags SiteControl
+// @Summary 从固定来源检查并安装新版本号段库
+// @Security ApiKeyAuth
+// @Success 200 {object} response.Response{data=bool}
+// @Router /site-control/alerts/oncall/update [post]
+func (a API) updatePhoneData(c *gin.Context) {
+	actor, err := a.actor(c, true)
+	changed := false
+	if err == nil {
+		changed, err = a.service.updatePhoneData(c.Request.Context(), actor.ID)
+	}
+	writeResult(c, changed, err)
 }

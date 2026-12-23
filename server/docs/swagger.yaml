@@ -2627,6 +2627,9 @@ definitions:
     type: object
   sitecontrol.customerGateway:
     properties:
+      callback:
+        description: 客户自定义完整回调 URL，留空使用当前环境默认地址
+        type: string
       callid:
         type: string
       endpoint:
@@ -2663,6 +2666,32 @@ definitions:
       end:
         type: string
       start:
+        type: string
+    type: object
+  sitecontrol.dialLookup:
+    properties:
+      dialMode:
+        type: string
+      phone:
+        type: string
+    type: object
+  sitecontrol.dialPlan:
+    properties:
+      area:
+        type: string
+      corrected:
+        type: boolean
+      destination:
+        type: string
+      mode:
+        type: string
+      prefix:
+        type: string
+      prefixed:
+        type: boolean
+      updatedAt:
+        type: string
+      version:
         type: string
     type: object
   sitecontrol.healthInput:
@@ -2742,12 +2771,20 @@ definitions:
         type: string
       deadline:
         type: string
+      dialArea:
+        type: string
+      dialMode:
+        type: string
+      dialedPhone:
+        type: string
       level:
         type: integer
       maskedPhone:
         type: string
       name:
         type: string
+      prefixed:
+        type: boolean
       result:
         type: string
       startedAt:
@@ -2774,6 +2811,8 @@ definitions:
     type: object
   sitecontrol.onCallContact:
     properties:
+      dialMode:
+        type: string
       employeeId:
         type: string
       engineerId:
@@ -2844,7 +2883,7 @@ definitions:
         additionalProperties:
           $ref: '#/definitions/sitecontrol.onCallCalendar'
         type: object
-      callbackPath:
+      callbackUrl:
         type: string
       endpoints:
         items:
@@ -2887,6 +2926,13 @@ definitions:
       end:
         type: string
       start:
+        type: string
+    type: object
+  sitecontrol.phoneCorrection:
+    properties:
+      area:
+        type: string
+      prefix:
         type: string
     type: object
   sitecontrol.policyRef:
@@ -2948,12 +2994,18 @@ definitions:
     properties:
       csid:
         type: string
+      dialArea:
+        type: string
+      dialMode:
+        type: string
       finishedAt:
         type: string
       id:
         type: string
       maskedPhone:
         type: string
+      prefixed:
+        type: boolean
       result:
         type: string
       startedAt:
@@ -2967,6 +3019,10 @@ definitions:
     properties:
       confirmRealCall:
         type: boolean
+      dialMode:
+        type: string
+      expectedDestination:
+        type: string
       gateway:
         $ref: '#/definitions/sitecontrol.customerGateway'
       gatewayPassword:
@@ -6616,6 +6672,51 @@ paths:
       summary: 更新菜单
       tags:
       - Menu
+  /oncall123/callback/companyPhone{bang}notice.act:
+    get:
+      description: 固定地址 GET /oncall123/callback/companyPhone!notice.act，不加 /api 前缀。只需传入
+        csid 和单个 answer 值。
+      parameters:
+      - default: '!'
+        description: 固定分隔符 !
+        enum:
+        - '!'
+        in: path
+        name: bang
+        required: true
+        type: string
+      - description: 北京时间 YYYYMMDDHHMMSS 加 6 位随机大写字母，兼容旧 15 位数字编号
+        in: query
+        name: csid
+        required: true
+        type: string
+      - description: 平台回执，区分大小写
+        enum:
+        - "Yes"
+        - "No"
+        - Answer_Fail
+        in: query
+        name: answer
+        required: true
+        type: string
+      responses:
+        "200":
+          description: ok
+          schema:
+            type: string
+        "400":
+          description: Bad Request
+        "404":
+          description: Not Found
+        "409":
+          description: Conflict
+        "410":
+          description: Gone
+        "503":
+          description: Service Unavailable
+      summary: 接收 Call123 单轮回执，编号生成后五分钟内有效
+      tags:
+      - SiteControlMachine
   /site-control/agent/ack:
     post:
       parameters:
@@ -6815,37 +6916,6 @@ paths:
       summary: 即时启停客户报警策略或批量保存客户调班调休清单
       tags:
       - SiteControl
-  /site-control/alerts/oncall/call123/callback:
-    get:
-      parameters:
-      - description: 本轮请求编号
-        in: query
-        name: csid
-        required: true
-        type: string
-      - description: Yes、No、answer_fail 或 answer fail
-        in: query
-        name: answer
-        required: true
-        type: string
-      responses:
-        "200":
-          description: ok
-          schema:
-            type: string
-        "400":
-          description: Bad Request
-        "404":
-          description: Not Found
-        "409":
-          description: Conflict
-        "410":
-          description: Gone
-        "503":
-          description: Service Unavailable
-      summary: 接收 Call123 单轮回执，编号生成后五分钟内有效
-      tags:
-      - SiteControlMachine
   /site-control/alerts/oncall/callback:
     post:
       consumes:
@@ -6891,6 +6961,49 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: 删除客户报警策略并停止后续拨号
+      tags:
+      - SiteControl
+  /site-control/alerts/oncall/lookup:
+    post:
+      parameters:
+      - description: phone 留空查询版本，填前七位查询号段，完整号码预览拨号
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.dialLookup'
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/sitecontrol.dialPlan'
+              type: object
+      security:
+      - ApiKeyAuth: []
+      summary: 查询共享号段库、归属地及实际拨号预览
+      tags:
+      - SiteControl
+  /site-control/alerts/oncall/prefix:
+    post:
+      parameters:
+      - description: 七位号段与归属地
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/sitecontrol.phoneCorrection'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - ApiKeyAuth: []
+      summary: 纠正所有客户共用的七位号段，空归属地恢复库值
       tags:
       - SiteControl
   /site-control/alerts/oncall/preview:
@@ -6963,6 +7076,23 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: 真实拨打一个测试号码，不升级
+      tags:
+      - SiteControl
+  /site-control/alerts/oncall/update:
+    post:
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  type: boolean
+              type: object
+      security:
+      - ApiKeyAuth: []
+      summary: 从固定来源检查并安装新版本号段库
       tags:
       - SiteControl
   /site-control/alerts/read:

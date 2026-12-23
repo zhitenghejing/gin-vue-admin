@@ -63,7 +63,9 @@
                 class="edit-phones" type="button" :class="{ warning: missing(level) }"
                 :aria-label="'编辑' + levels[level - 1] + '联系电话'"
               >
-                <span>{{ phoneSummary(level) }}</span><el-icon><EditPen /></el-icon>
+                <span>{{ phoneSummary(level) }}</span>
+                <PhoneArea v-if="members(level).length === 1" :contact="members(level)[0]" />
+                <el-icon><EditPen /></el-icon>
               </button>
             </template>
             <div class="phone-list">
@@ -72,10 +74,11 @@
                   <b>{{ contact.name }}</b>
                   <el-button
                     v-if="profilePhone(contact) && contact.phone !== profilePhone(contact)"
-                    type="primary" link size="small" @click="contact.phone = profilePhone(contact)"
+                    type="primary" link size="small" @click="setPhone(contact, profilePhone(contact))"
                   >恢复账号号码</el-button>
                 </div>
-                <el-input v-model.trim="contact.phone" type="tel" maxlength="16" placeholder="填写电话" :aria-label="levels[level - 1] + contact.name + '电话'" />
+                <el-input :model-value="contact.phone" type="tel" @update:model-value="setPhone(contact, $event)" maxlength="16" placeholder="填写电话" :aria-label="levels[level - 1] + contact.name + '电话'" />
+                <DialOptions v-model="contact.dialMode" :phone="contact.phone" />
               </div>
             </div>
           </el-popover>
@@ -114,6 +117,8 @@ import { computed, ref, watch } from 'vue'
 import { Calendar, Delete, EditPen, Plus, Refresh, UserFilled } from '@element-plus/icons-vue'
 import { rehearseOnCall } from '../api/site-control.js'
 import { ElMessage } from 'element-plus'
+import DialOptions from './dial-options.vue'
+import PhoneArea from './phone-area.vue'
 import RecoveryDelay from './recovery-delay.vue'
 import { delaySchedule } from './on-call-delay.js'
 import OnCallCalendar from './on-call-calendar.vue'
@@ -150,6 +155,12 @@ function extraOptions(level) {
 }
 function profilePhone(contact) {
   return choices.value.find((e) => e.key === accountKey(contact))?.phone?.replace(/\s/g, '') || ''
+}
+function setPhone(contact, value) {
+  if (contact.phone !== value.trim()) {
+    contact.phone = value.trim()
+    contact.dialMode = 'auto'
+  }
 }
 function missing(level) {
   return members(level).filter((c) => !/^\+?[0-9]{7,15}$/.test(c.phone)).length
@@ -242,7 +253,7 @@ h3 small { margin-left: 3px; font-size: 12px; }
 .schedule-row :deep(.el-switch__label *) { font-size: 13px; }
 .policy :deep(.el-date-editor--time) { width: 116px; }
 .level-table { margin-top: 12px; border: 1px solid var(--el-border-color-lighter); border-radius: 8px; overflow: hidden; }
-.level-line { display: grid; grid-template-columns: 86px minmax(0, 1fr) 160px 28px; align-items: center; gap: 14px; padding: 10px 16px; }
+.level-line { display: grid; grid-template-columns: 86px minmax(0, 1fr) 212px 28px; align-items: center; gap: 14px; padding: 10px 16px; }
 .level-head { font-size: 12px; color: var(--el-text-color-regular); background: var(--el-fill-color-light); }
 .call-level + .call-level { border-top: 1px solid var(--el-border-color-lighter); }
 .level-label { display: flex; align-items: center; gap: 8px; font-weight: 500; }
@@ -251,7 +262,7 @@ h3 small { margin-left: 3px; font-size: 12px; }
 .call-level :deep(.el-select__selected-item:not(.el-select__input-wrapper)) { max-width: 40%; }
 .call-level :deep(.el-tag) { max-width: 100%; }
 .call-level :deep(.el-tag__content) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.edit-phones { background: transparent; color: var(--el-color-primary); display: flex; align-items: center; gap: 7px; border: 0; padding: 6px 0; font: inherit; cursor: pointer; font-variant-numeric: tabular-nums; }
+.edit-phones { min-width: 0; white-space: nowrap; background: transparent; color: var(--el-color-primary); display: flex; align-items: center; gap: 7px; border: 0; padding: 6px 0; font: inherit; cursor: pointer; font-variant-numeric: tabular-nums; }
 .edit-phones:hover span { text-decoration: underline; }
 .remove-level { color: var(--el-text-color-secondary); }
 .remove-level:hover { color: var(--el-color-danger); }
@@ -259,7 +270,7 @@ h3 small { margin-left: 3px; font-size: 12px; }
 .warning { color: var(--el-color-danger); }
 .phone-list { max-height: min(54vh, 380px); overflow: auto; padding: 1px 3px; }
 .phone-name { margin: 6px 0; font-size: 13px; overflow-wrap: anywhere; }
-.phone-item + .phone-item { margin-top: 12px; }
+.phone-item + .phone-item { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--el-border-color-lighter); }
 :global(.oncall-number-editor) { max-width: calc(100vw - 24px); }
 .line { margin: 10px 0; }
 .line :deep(.el-date-editor) { width: 190px; }
@@ -268,7 +279,7 @@ h3 small { margin-left: 3px; font-size: 12px; }
 @container call-policy (max-width: 735px) {
   .schedule-row { grid-template-columns: 70px minmax(0, 1fr); }
   .schedule-row .el-switch { grid-column: 2; }
-  .level-line { grid-template-columns: 64px minmax(0, 1fr) 144px 20px; gap: 8px; padding: 10px; }
+  .level-line { grid-template-columns: 64px minmax(0, 1fr) 174px 20px; gap: 8px; padding: 10px; }
 }
 @container call-policy (max-width: 485px) {
   .schedule-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }

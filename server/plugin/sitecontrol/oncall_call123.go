@@ -1,7 +1,9 @@
 package sitecontrol
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"net"
 	"net/http"
 	"net/netip"
@@ -36,27 +38,31 @@ func (g *callGateway) initTransport() error {
 	if endpoint.Scheme != "https" && !(g.AllowHTTP && g.Endpoint == call123HTTP) {
 		return ErrInvalid
 	}
-	// The supplier uses a side-effecting GET. Never follow redirects or replay
-	// requests over reused connections. Never log the URL, response or URL errors.
+	// Never redirect or replay a dial request. Keep credentials and numbers out of logs.
 	g.client = &http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return nil
 }
 
 func (g *callGateway) sendRound(ctx context.Context, c callRequest) string {
-	if !receiptID.MatchString(c.CSID) {
-		return "unknown"
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, g.Endpoint, nil)
-	if err != nil {
+	if !receiptID.MatchString(c.CSID) || g.CallbackURL == "" {
 		return "unknown"
 	}
 	content := strings.TrimSpace(g.TTSContent)
 	if content == "" {
 		content = "warn"
 	}
-	req.URL.RawQuery = url.Values{
-		"entid": {g.EntID}, "passid": {g.PassID}, "callid": {g.CallerID}, "dst": {c.Phone}, "ttscontent": {content}, "csid": {c.CSID},
-	}.Encode()
+	body, err := json.Marshal(map[string]string{
+		"entid": g.EntID, "passid": g.PassID, "callid": g.CallerID, "dst": c.Phone,
+		"ttscontent": content, "csid": c.CSID, "callback": g.CallbackURL,
+	})
+	if err != nil {
+		return "unknown"
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.Endpoint, bytes.NewReader(body))
+	if err != nil {
+		return "unknown"
+	}
+	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Cache-Control", "no-store")
 	res, err := g.client.Do(req)
 	if err != nil {

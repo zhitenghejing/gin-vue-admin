@@ -55,6 +55,7 @@ func RunServer() {
 	}
 	address := fmt.Sprintf(":%d", global.GVA_CONFIG.System.Addr)
 	listenAddress := net.JoinHostPort(global.GVA_CONFIG.System.ListenHost, strconv.Itoa(global.GVA_CONFIG.System.Addr))
+	handler = sitecontrol.WithCall123CallbackLog(handler)
 	handler = preview.WithBuildID(handler, os.Getenv("GVA_PREVIEW_BUILD_ID"))
 	mcpBaseURL := mcpTool.ResolveMCPServiceURL()
 	frontendURL := "http://127.0.0.1:8080"

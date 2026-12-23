@@ -58,7 +58,7 @@ func TestOnCallPeersStartTogetherAndConfirmBeforeOtherReturns(t *testing.T) {
 	release := make(chan struct{})
 	second := make(chan struct{})
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		phone := r.URL.Query().Get("dst")
+		phone := readCall123POST(t, r, "https://dev4.example.test/oncall123/callback/companyPhone!notice.act")["dst"]
 		arrived <- phone
 		if phone == "00000000002" {
 			<-second
@@ -127,7 +127,7 @@ func TestOnCallAllLevelsAndMixedReplies(t *testing.T) {
 	}{
 		{[]string{"No", "No", "No", "No", "No", "No"}, "exhausted"},
 		{[]string{"No", "No", "No", "Yes"}, "confirmed"},
-		{[]string{"answer fail", "No"}, "answer_fail"},
+		{[]string{"Answer_Fail", "No"}, "answer_fail"},
 		{[]string{"No", "No", "No", "No", "No", "Yes"}, "confirmed"},
 	} {
 		row := levelAlarm(t, s, base, levelContacts())

@@ -2,7 +2,10 @@
   <div v-loading="loading" class="policy-page">
     <header class="heading">
       <h2><el-icon><Setting /></el-icon> 报警策略</h2>
-      <el-button type="primary" :icon="Plus" :disabled="!settings || saving || !available.length" @click="openAdd">添加策略</el-button>
+      <div class="tools">
+        <PhoneLibrary />
+        <el-button type="primary" :icon="Plus" :disabled="!settings || saving || !available.length" @click="openAdd">添加策略</el-button>
+      </div>
     </header>
     <template v-if="settings">
       <el-empty v-if="!configured.length" :description="available.length ? '暂无报警策略' : '请先在托管中控添加客户'" />
@@ -46,7 +49,7 @@
               </h4>
               <CallGatewayFields
                 v-model="draft.gateway" v-model:password="draft.gatewayPassword"
-                :callback-path="settings.callbackPath" :keep-secret="keepSecret"
+                :callback-url="settings.callbackUrl" :keep-secret="keepSecret"
               />
             </section>
             <AfterHoursPolicy
@@ -81,17 +84,20 @@
   </div>
 </template>
 <script setup>
-import { computed, ref, shallowRef, onMounted } from 'vue'
+import { computed, ref, shallowRef, onMounted, provide } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { Phone, Plus, Search, Setting } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import CallGatewayFields from './call-gateway-fields.vue'
+import PhoneLibrary from './phone-library.vue'
+import { libraryRevision } from './dial-plan.js'
 import TestDial from './test-dial.vue'
 import { delaySchedule } from './on-call-delay.js'
 import AfterHoursPolicy from './after-hours-policy.vue'
 import { getOnCall, saveOnCall, adjustOnCall, deleteOnCall } from '../api/site-control.js'
 
 defineOptions({ name: 'SiteControlAlertPolicies' })
+provide(libraryRevision, ref(0))
 const settings = shallowRef(null)
 const policies = computed(() => new Map(settings.value?.policies?.map((p) => [p.tenantId, p])))
 const loading = ref(false)
@@ -127,6 +133,7 @@ function loadDraft(tenantId) {
   }
   policy.gateway ||= { endpoint: settings.value.endpoints[0], entid: '', callid: '' }
   policy.gateway.ttscontent ||= 'warn'
+  policy.gateway.callback ||= settings.value.callbackUrl
   policy.afterHours ||= hours(policy.shifts?.[0]?.contacts)
   policy.afterHours.contacts = (policy.afterHours.contacts || [])
     .map((c, index) => ({ ...c, level: c.level || index + 1 }))
@@ -259,8 +266,10 @@ async function togglePolicy(enabled) {
 async function save(activate = false) {
   if (saving.value || !draft.value) return
   const p = { ...draft.value, enabled: activate || draft.value.enabled }
-  const { entid, callid, endpoint } = p.gateway
-  const configuredGateway = !!(p.enabled || prior.value?.gateway || entid || callid || p.gatewayPassword)
+  const { entid, callid, endpoint, callback } = p.gateway
+  // Keep the environment default dynamic when saving unrelated changes.
+  const customCallback = callback === settings.value.callbackUrl ? '' : callback
+  const configuredGateway = !!(p.enabled || prior.value?.gateway || entid || callid || customCallback || p.gatewayPassword)
   if (configuredGateway && (!entid || !callid || !endpoint || (!keepSecret.value && !p.gatewayPassword))) {
     return ElMessage.warning('请填写完整的客户接口参数')
   }
@@ -270,7 +279,7 @@ async function save(activate = false) {
   if (error) return ElMessage.warning(error)
   if (p.enabled && !contacts.length) return ElMessage.warning('请至少选择一位责任工程师')
   if (p.enabled && contacts.some((c) => !c.name || !/^\+?[0-9]{7,15}$/.test(c.phone))) return ElMessage.warning('请填写责任人姓名和有效号码')
-  const numbers = contacts.filter((c) => c.phone).map((c) => c.level + '/' + c.phone.replace(/^\+/, '').replace(/^86(?=\d{11}$)/, ''))
+  const numbers = contacts.filter((c) => c.phone).map((c) => c.level + '/' + c.phone.replace(/^\+/, '').replace(/^(?:86|0)(?=1[3-9]\d{9}$)/, ''))
   if (new Set(numbers).size !== numbers.length) return ElMessage.warning('同一级电话号码不可重复')
   saving.value = true
   try {
@@ -278,7 +287,7 @@ async function save(activate = false) {
       const message = '更新「' + currentName.value + '」的策略' + (p.enabled ? '，并取消当前待拨任务。' : '，保持禁用。')
       await ElMessageBox.confirm(message, '保存策略？', { confirmButtonText: '保存策略', cancelButtonText: '取消' })
     }
-    const result = await saveOnCall({ ...p, gateway: configuredGateway ? p.gateway : undefined })
+    const result = await saveOnCall({ ...p, gateway: configuredGateway ? { ...p.gateway, callback: customCallback } : undefined })
     if (result.code !== 0) return
     delete draft.value.gatewayPassword
     draft.value.enabled = p.enabled
@@ -296,6 +305,8 @@ async function save(activate = false) {
 .policy-page { color:var(--el-text-color-primary); font-size:14px; }
 .heading, .between, footer, h2 { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
 .heading, .between { justify-content:space-between; }
+.tools { display: flex; align-items: center; gap: 10px; }
+.tools :deep(.el-button) { margin: 0; }
 .heading { margin:0 0 16px; }
 h2, h3, b { font-weight:600; }
 h2 { font-size:18px; }

@@ -46,7 +46,7 @@ func loadCallGateway(path string) (*callGateway, error) {
 	g.Endpoint = strings.TrimSpace(g.Endpoint)
 	if g.Provider == call123 {
 		// The server config can allow an additional HTTPS endpoint only.
-		endpoint := &callGateway{Provider: call123, Endpoint: g.Endpoint, AllowHTTP: g.AllowHTTP}
+		endpoint := &callGateway{Provider: call123, Endpoint: call123Endpoint(g.Endpoint), AllowHTTP: g.AllowHTTP}
 		if err := endpoint.initTransport(); err != nil {
 			return nil, err
 		}
@@ -199,13 +199,22 @@ func (s Service) claimCalls(ctx context.Context, id string, now time.Time) ([]ca
 				request := row.reservePhone(contact, now, timeout)
 				request.final = end == len(contacts)
 				if p.Mode == call123 {
+					plan, err := resolveDial(tx, contact.Phone, contact.DialMode)
+					if err != nil {
+						return err
+					}
+					request.Phone = plan.Destination
 					receipt := callReceipt{TenantID: row.TenantID, AlertID: id, CallID: request.CallID, EngineerID: contact.EngineerID, EmployeeID: contact.EmployeeID, LastLevel: request.final}
+					if err := receipt.sealDestination(plan.Destination); err != nil {
+						return err
+					}
 					if err := receipt.reserve(tx, now); err != nil {
 						return err
 					}
 					request.CSID = receipt.CSID
 					attempt := &row.Calls[len(row.Calls)-1]
 					attempt.CSID, attempt.Deadline = receipt.CSID, row.CallDue
+					attempt.DialArea, attempt.DialMode, attempt.Prefixed = plan.Area, plan.Mode, plan.Prefixed
 				}
 				request.gateway = gateway
 				request.CallbackURL = gateway.CallbackURL

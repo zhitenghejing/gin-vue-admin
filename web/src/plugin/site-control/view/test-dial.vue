@@ -11,16 +11,17 @@
         </el-alert>
         <el-form label-position="top" @submit.prevent>
           <CallGatewayFields
-            v-if="gateway" v-model="gateway" v-model:password="password" :callback-path="settings.callbackPath" :keep-secret="canReuse"
+            v-if="gateway" v-model="gateway" v-model:password="password" :callback-url="settings.callbackUrl" :keep-secret="canReuse"
           />
           <el-form-item label="测试号码">
-            <el-input v-model.trim="phone" maxlength="16" placeholder="请输入本次要接听的电话号码" type="tel" />
+            <el-input v-model.trim="phone" @input="mode = 'auto'" maxlength="16" placeholder="请输入本次要接听的电话号码" type="tel" />
             <div v-if="contacts.length" class="numbers">
-              <el-button v-for="(c, i) in contacts" :key="i" type="primary" link @click="phone = c.phone">
+              <el-button v-for="(c, i) in contacts" :key="i" type="primary" link @click="selectContact(c)">
                 {{ ['一级', '二级', '三级', '四级'][c.level - 1] }} · {{ c.name }} · {{ c.phone.slice(-4) }}
               </el-button>
             </div>
           </el-form-item>
+          <DialOptions ref="options" v-model="mode" :phone="phone" />
           <p v-if="usesHTTP" class="warning">中控到服务商使用 HTTP，会明文传输口令和号码。</p>
         </el-form>
         <div class="row">
@@ -31,10 +32,15 @@
           <el-table-column label="发起时间" min-width="135">
             <template #default="{ row }">{{ formatDate(row.startedAt) }}</template>
           </el-table-column>
-          <el-table-column label="请求编号 csid" min-width="142">
+          <el-table-column label="请求编号 csid" min-width="190">
             <template #default="{ row }">{{ row.csid || '—' }}</template>
           </el-table-column>
-          <el-table-column label="号码" prop="maskedPhone" width="88" />
+          <el-table-column label="号码" width="106">
+            <template #default="{ row }">
+              {{ row.prefixed ? '0' : '' }}{{ row.maskedPhone }}
+              <div v-if="row.dialMode" class="test-meta">{{ row.dialArea || '—' }} · {{ row.prefixed ? '加 0' : '不加 0' }}</div>
+            </template>
+          </el-table-column>
           <el-table-column label="回执" min-width="125">
             <template #default="{ row }">
               <el-tag size="small" :type="results[row.result]?.type">{{ row.csid && !row.submit && row.result === 'calling' ? '提交中' : results[row.result]?.text }}</el-tag>
@@ -45,7 +51,7 @@
       </div>
       <template #footer>
         <el-button @click="visible = false">关闭</el-button>
-        <el-button type="primary" :loading="submitting" :disabled="!ready || running" @click="submit">
+        <el-button type="primary" :loading="submitting" :disabled="!ready || running || !options?.plan" @click="submit">
           {{ running ? '等待回执' : '发起测试拨号' }}
         </el-button>
       </template>
@@ -54,6 +60,7 @@
 </template>
 <script setup>
 import { computed, onBeforeUnmount, ref } from 'vue'
+import DialOptions from './dial-options.vue'
 import CallGatewayFields from './call-gateway-fields.vue'
 import { Phone } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -69,6 +76,12 @@ const props = defineProps({
 })
 const visible = ref(false)
 const phone = ref('')
+const mode = ref('auto')
+const options = ref()
+function selectContact(contact) {
+  phone.value = contact.phone
+  mode.value = contact.dialMode || 'auto'
+}
 const gateway = ref(null)
 const password = ref('')
 const submitting = ref(false)
@@ -91,6 +104,7 @@ function reset() {
   generation++
   clearTimeout(timer)
   password.value = phone.value = ''
+  mode.value = 'auto'
   gateway.value = null
   ready.value = loading.value = false
   history.value = []
@@ -122,10 +136,12 @@ async function submit() {
   if (!gateway.value?.entid || !gateway.value.callid || !gateway.value.endpoint || (!password.value && !canReuse.value)) {
     return ElMessage.warning('请补全接口参数和口令')
   }
+  const expectedDestination = options.value?.plan?.destination
+  if (!expectedDestination) return ElMessage.warning('请等待拨号预览')
   submitting.value = true
   try {
     const accepted = await ElMessageBox.confirm(
-      '「' + props.tenantName + '」将拨打 ' + phone.value + '，最多 5 次，可能产生费用。' +
+      '「' + props.tenantName + '」将拨打 ' + expectedDestination + '，最多 5 次，可能产生费用。' +
       (usesHTTP.value ? 'HTTP 将明文传输口令和号码。' : ''),
       '确认测试拨号？', { type: 'warning', confirmButtonText: '确认拨号', cancelButtonText: '取消' }
     ).catch(() => false)
@@ -134,7 +150,7 @@ async function submit() {
     try {
       const result = await dialOnCallTest({
         tenantId: props.policy.tenantId, version: props.policy.version, requestId: crypto.randomUUID(),
-        phone: phone.value, confirmRealCall: true, gateway: gateway.value, gatewayPassword: password.value
+        phone: phone.value, dialMode: mode.value, expectedDestination, confirmRealCall: true, gateway: gateway.value, gatewayPassword: password.value
       })
       if (result.code === 0) ElMessage.success('已提交测试拨号，请接听后按 1')
     } catch {

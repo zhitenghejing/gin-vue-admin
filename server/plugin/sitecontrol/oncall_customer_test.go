@@ -45,6 +45,7 @@ func TestNationalScheduleAndCustomerOverrides(t *testing.T) {
 }
 
 func TestCustomerCallSettingsAndProfiles(t *testing.T) {
+	t.Setenv("GVA_SITE_ALERT_PUBLIC_ORIGIN", "https://dev4.example.test")
 	t.Setenv("GVA_PREVIEW_BUILD_ID", "")
 	f := automaticAPI(t)
 	s := f.api.service
@@ -199,13 +200,14 @@ func TestCustomerPolicyListStartsEmptyAndNeverInheritsCall123(t *testing.T) {
 }
 
 func TestCustomerGatewayPrefillIsIndependent(t *testing.T) {
+	t.Setenv("GVA_SITE_ALERT_PUBLIC_ORIGIN", "https://dev4.example.test")
 	t.Setenv("GVA_PREVIEW_BUILD_ID", "preview")
 	f := automaticAPI(t)
 	s := f.api.service
 	ctx := t.Context()
 	runtime, err := (&system.IdentityService{}).Runtime()
 	require.NoError(t, err)
-	template, err := runtime.SealSiteGateway("oncall:customer-template:v1", map[string]string{"endpoint": call123HTTP, "entid": "test-account", "passid": "private-template", "callid": "caller", "csid": "voice", "ttscontent": "warn"})
+	template, err := runtime.SealSiteGateway("oncall:customer-template:v1", map[string]string{"endpoint": "http://usk-k5.call123.net:9103/callmanager/call!internal", "entid": "test-account", "passid": "private-template", "callid": "caller", "csid": "voice", "ttscontent": "warn", "v": "002"})
 	require.NoError(t, err)
 	path := filepath.Join(t.TempDir(), "template.sealed")
 	require.NoError(t, os.WriteFile(path, []byte(template), 0600))
@@ -221,6 +223,7 @@ func TestCustomerGatewayPrefillIsIndependent(t *testing.T) {
 	require.Len(t, editor.Policies, 1)
 	draft := editor.Policies[0]
 	require.NotNil(t, draft.Gateway)
+	require.Equal(t, call123HTTP, draft.Gateway.Endpoint)
 	require.Empty(t, draft.GatewayPassword)
 	blank, err := findPolicy(s.DB, old.ID)
 	require.NoError(t, err)
@@ -275,7 +278,7 @@ func TestCustomerGatewayPrefillIsIndependent(t *testing.T) {
 			require.Equal(t, "customer-password", g.PassID)
 		} else {
 			require.Equal(t, "private-template", g.PassID)
-			require.Empty(t, g.CallbackURL)
+			require.Equal(t, "https://dev4.example.test/oncall123/callback/companyPhone!notice.act", g.CallbackURL)
 		}
 	}
 }
@@ -303,7 +306,7 @@ func TestMigratePreviewPolicies(t *testing.T) {
 			}
 			require.NoError(t, s.DB.Save(&p).Error)
 			require.NoError(t, s.DB.Model(&row).Update("call_mode", callPreview).Error)
-			err = s.migratePreviewPolicies()
+			err = s.migrateCallPolicies()
 			if tc.broken {
 				require.ErrorIs(t, err, ErrUnavailable)
 				original, err := findPolicy(s.DB, p.TenantID)
@@ -314,7 +317,7 @@ func TestMigratePreviewPolicies(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			require.NoError(t, s.migratePreviewPolicies())
+			require.NoError(t, s.migrateCallPolicies())
 			settings, err := s.onCallSettings(t.Context())
 			require.NoError(t, err)
 			require.False(t, settings.Preview)
@@ -402,4 +405,32 @@ func TestOnCallImmediateChanges(t *testing.T) {
 	require.True(t, p.Enabled)
 	require.Empty(t, p.AfterHours.Exceptions)
 	require.Nil(t, loadCallAlert(t, s, alarm.ID).CallDue)
+}
+
+func TestMigrateCall123Endpoint(t *testing.T) {
+	s, row := afterService(t)
+	p, err := findPolicy(s.DB, row.TenantID)
+	require.NoError(t, err)
+	p.Gateway.Endpoint = "http://usk-k5.call123.net:9103/callmanager/call!internal"
+	runtime, err := (&system.IdentityService{}).Runtime()
+	require.NoError(t, err)
+	p.SealedPass, err = runtime.SealSiteGateway(p.credentialScope(), "legacy-password")
+	require.NoError(t, err)
+	require.NoError(t, s.DB.Save(&p).Error)
+	require.NoError(t, s.migrateCallPolicies())
+	next, err := findPolicy(s.DB, row.TenantID)
+	require.NoError(t, err)
+	require.Equal(t, "http://usk-k5.call123.net:9103/callmanager/v2/call/internal", next.Gateway.Endpoint)
+	require.Equal(t, p.Version, next.Version)
+	require.Equal(t, p.AfterHours, next.AfterHours)
+	require.Equal(t, p.Enabled, next.Enabled)
+	require.NotEqual(t, p.SealedPass, next.SealedPass)
+	g, err := s.gatewayFor(next)
+	require.NoError(t, err)
+	require.Equal(t, "legacy-password", g.PassID)
+	require.Equal(t, row.CallDue, loadCallAlert(t, s, row.ID).CallDue)
+	require.NoError(t, s.migrateCallPolicies())
+	again, err := findPolicy(s.DB, row.TenantID)
+	require.NoError(t, err)
+	require.Equal(t, next.SealedPass, again.SealedPass)
 }

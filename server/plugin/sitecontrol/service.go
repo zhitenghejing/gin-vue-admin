@@ -39,7 +39,7 @@ type Service struct {
 func (s Service) Migrate() error {
 	if err := s.DB.AutoMigrate(&wechatLoginClient{}, &wechatSetting{}, &Tenant{}, &Site{}, &MachineIdentity{}, &Person{}, &CustomerAssignment{}, &Grant{},
 		&GrantRevision{}, &Launch{}, &LaunchReceipt{}, &Audit{}, &Invitation{}, &EmployeeOpening{}, &vpnEnrollment{}, &vpnManagedSite{},
-		&onCallPolicy{}, &callReceipt{}, &testDial{}, &alertMessage{}, &alertSourceToken{}, &vpnServerSelection{}, &siteOIDC{}, &nativeOIDCClient{}, &issuedSitePair{}, &siteInstallation{}, &customerLoginFlow{}, &customerSiteSession{}, &identityResource{}); err != nil {
+		&phoneSnapshot{}, &phoneCorrection{}, &onCallPolicy{}, &callReceipt{}, &testDial{}, &alertMessage{}, &alertSourceToken{}, &vpnServerSelection{}, &siteOIDC{}, &nativeOIDCClient{}, &issuedSitePair{}, &siteInstallation{}, &customerLoginFlow{}, &customerSiteSession{}, &identityResource{}); err != nil {
 		return err
 	}
 	// Retire the single shared Call123 URL secret on upgrades. New installations

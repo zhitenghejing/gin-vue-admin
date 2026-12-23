@@ -13,7 +13,10 @@ import (
 // A manual test has its own durable receipt and never enters the incident
 // queue. The unmasked destination and credentials only live in the worker.
 type testDial struct {
-	CSID        string     `json:"csid,omitempty" gorm:"column:csid;size:15"`
+	DialArea    string     `json:"dialArea,omitempty" gorm:"size:48"`
+	DialMode    string     `json:"dialMode,omitempty" gorm:"size:8"`
+	Prefixed    bool       `json:"prefixed"`
+	CSID        string     `json:"csid,omitempty" gorm:"column:csid;size:20"`
 	Submit      string     `json:"submit,omitempty" gorm:"size:20"`
 	ID          string     `json:"id" gorm:"size:36;primaryKey"`
 	TenantID    string     `json:"tenantId" gorm:"size:36;index:tenant_test_started"`
@@ -54,6 +57,8 @@ func (s Service) deletePolicy(ctx context.Context, actor uint, input policyRef) 
 }
 
 type testDialInput struct {
+	DialMode            string `json:"dialMode,omitempty"`
+	ExpectedDestination string `json:"expectedDestination,omitempty"`
 	policyRef
 	RequestID       string           `json:"requestId"`
 	Phone           string           `json:"phone"`
@@ -67,7 +72,7 @@ func (s Service) testGateway(input testDialInput, p onCallPolicy) (*callGateway,
 		return nil, fmt.Errorf("%w，请填写客户电话接口", ErrInvalid)
 	}
 	if !s.validGateway(*input.Gateway) {
-		return nil, fmt.Errorf("%w，请检查客户电话接口参数", ErrInvalid)
+		return nil, fmt.Errorf("%w，请检查客户电话接口参数，回调地址须为公网 HTTPS", ErrInvalid)
 	}
 	password := input.GatewayPassword
 	if password == "" && p.Gateway == nil && p.Version != 0 && p.AfterHours != nil {
@@ -114,6 +119,14 @@ func (s Service) dialTest(ctx context.Context, actor uint, input testDialInput) 
 		if p.Version != input.Version {
 			return ErrConflict
 		}
+		plan, err := resolveDial(tx, phone, input.DialMode)
+		if err != nil {
+			return err
+		}
+		if input.ExpectedDestination != "" && input.ExpectedDestination != plan.Destination {
+			return fmt.Errorf("%w，实际拨号已变化，请重新核对号码", ErrConflict)
+		}
+		phone = plan.Destination
 		gateway, err = s.testGateway(input, p)
 		if err != nil {
 			return err
@@ -130,7 +143,7 @@ func (s Service) dialTest(ctx context.Context, actor uint, input testDialInput) 
 		if err := receipt.reserve(tx, now); err != nil {
 			return err
 		}
-		item = testDial{CSID: receipt.CSID, ID: input.RequestID, TenantID: input.TenantID, ActorID: actor, StartedAt: now, MaskedPhone: "****" + phone[len(phone)-4:], Result: "calling"}
+		item = testDial{DialArea: plan.Area, DialMode: plan.Mode, Prefixed: plan.Prefixed, CSID: receipt.CSID, ID: input.RequestID, TenantID: input.TenantID, ActorID: actor, StartedAt: now, MaskedPhone: "****" + phone[len(phone)-4:], Result: "calling"}
 		if err := tx.Create(&item).Error; err != nil {
 			return err
 		}

@@ -8,9 +8,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"testing"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
@@ -56,6 +58,7 @@ func afterService(t *testing.T) (Service, alertMessage) {
 
 func afterServiceAt(t *testing.T, gateway *callGateway) (Service, alertMessage) {
 	t.Helper()
+	t.Setenv("GVA_SITE_ALERT_PUBLIC_ORIGIN", "https://dev4.example.test")
 	f := automaticAPI(t)
 	s := f.api.service
 	s.onCall = gateway
@@ -72,6 +75,32 @@ func afterServiceAt(t *testing.T, gateway *callGateway) (Service, alertMessage) 
 	require.Equal(t, "delayed", out.CallStatus)
 	require.Equal(t, 5*time.Minute, out.CallDue.Sub(*out.CallReceivedAt))
 	return s, out
+}
+
+func readCall123POST(t *testing.T, r *http.Request, callback string) map[string]string {
+	t.Helper()
+	var body map[string]string
+	if r.Method != http.MethodPost || r.URL.RawQuery != "" || r.Header.Get("Content-Type") != "application/json" {
+		t.Error("expected a JSON POST without query parameters")
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body) != 7 {
+		t.Error("invalid Call123 JSON body")
+	}
+	for _, key := range []string{"entid", "passid", "callid", "dst", "ttscontent", "csid", "callback"} {
+		if body[key] == "" {
+			t.Errorf("missing Call123 field %s", key)
+		}
+	}
+	if valid, _ := regexp.MatchString(`^[0-9]{14}[A-Z]{6}$`, body["csid"]); !valid || body["callback"] != callback {
+		t.Error("unexpected receipt address or ID")
+	}
+	return body
+}
+
+func TestCall123RequiresValidCallbackOrigin(t *testing.T) {
+	t.Setenv("GVA_SITE_ALERT_PUBLIC_ORIGIN", "http://bad.example.org")
+	_, err := (Service{}).customerCall123(customerGateway{Endpoint: call123HTTP, EntID: "org", CallerID: "caller"}, "secret")
+	require.ErrorIs(t, err, ErrUnavailable)
 }
 
 func TestCall123FiveTriesAreOneRound(t *testing.T) {
@@ -92,13 +121,15 @@ func TestCall123FiveTriesAreOneRound(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
 			receive := make(chan string, 8)
+			ids := make(chan map[string]string, 8)
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				q := r.URL.Query()
-				if r.Method != "GET" || r.URL.Path != "/callmanager/call!internal" || q.Get("entid") != "org" || q.Get("passid") != "p+&?#" || q.Get("callid") != "caller" || !receiptID.MatchString(q.Get("csid")) || q.Get("ttscontent") != "warn" {
+				q := readCall123POST(t, r, "https://dev4.example.test/oncall123/callback/companyPhone!notice.act")
+				if r.URL.Path != "/callmanager/v2/call/internal" || q["entid"] != "org" || q["passid"] != "p+&?#" || q["callid"] != "caller" || q["ttscontent"] != "warn" {
 					t.Error("wrong gateway request")
 				}
 				i := len(receive)
-				receive <- q.Get("dst")
+				receive <- q["dst"]
+				ids <- q
 				if i >= len(tc.answers) {
 					t.Error("unexpected retry")
 					return
@@ -125,6 +156,8 @@ func TestCall123FiveTriesAreOneRound(t *testing.T) {
 			require.Empty(t, transport.EntID)
 			transport.client.Transport = server.Client().Transport
 			s, row := afterServiceAt(t, transport)
+			engine := gin.New()
+			API{service: s}.registerCall123Callback(engine)
 			require.NoError(t, s.dispatchCall(ctx, row.ID))
 			require.Empty(t, receive)
 			require.NoError(t, s.DB.Model(&row).Update("call_due", time.Now().UTC().Add(-time.Second)).Error)
@@ -147,7 +180,14 @@ func TestCall123FiveTriesAreOneRound(t *testing.T) {
 				if body != "fail" {
 					answer = "Yes"
 				}
-				require.NoError(t, reply(t, s, c.CSID, answer, time.Now()))
+				require.Len(t, ids, 1)
+				post := <-ids
+				id := post["csid"]
+				require.Equal(t, c.CSID, id)
+				res := httptest.NewRecorder()
+				engine.ServeHTTP(res, httptest.NewRequest("GET", post["callback"]+"?csid="+id+"&answer="+answer, nil))
+				require.Equal(t, http.StatusOK, res.Code)
+				require.Equal(t, "ok", res.Body.String())
 			}
 			end := loadCallAlert(t, s, row.ID)
 			require.Equal(t, tc.final, end.CallStatus)
@@ -158,7 +198,7 @@ func TestCall123FiveTriesAreOneRound(t *testing.T) {
 			raw, _ := json.Marshal(end)
 			for i := range tc.answers {
 				phone := afterPolicy().Contacts[i].Phone
-				require.Equal(t, phone, <-receive)
+				require.Equal(t, fmt.Sprintf("01380000000%d", i+1), <-receive)
 				require.NotContains(t, string(raw), phone)
 				require.NotEmpty(t, end.Calls[i].CallID)
 			}
@@ -346,4 +386,62 @@ func TestRecoveryDelayQueue(t *testing.T) {
 			require.Len(t, calls, 1)
 		}
 	}
+}
+
+func TestCall123CustomerCallback(t *testing.T) {
+	const custom = "https://alerts.example.org:8443/customer/notify/"
+	const temporary = "https://preview.example.org/temporary/"
+	const fallback = "https://changed.example.org/oncall123/callback/companyPhone!notice.act"
+	sent := make(chan string, 1)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent <- readCall123POST(t, r, custom)["callback"]
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+	s, row := afterServiceAt(t, &callGateway{Provider: call123, Endpoint: server.URL, client: server.Client()})
+	ctx := t.Context()
+	p, err := findPolicy(s.DB, row.TenantID)
+	require.NoError(t, err)
+	t.Setenv("GVA_SITE_ALERT_PUBLIC_ORIGIN", "http://invalid.example.org")
+	for _, invalid := range []string{"not a URL", "http://example.org/", "https://user:pass@example.org/", "https://127.0.0.1/", "https://example.org/?key=x", "https://example.org/#frag"} {
+		p.Gateway.Callback = invalid
+		require.ErrorIs(t, s.saveOnCall(ctx, 1, p), ErrInvalid)
+		_, err = s.testGateway(testDialInput{Gateway: p.Gateway}, p)
+		require.ErrorIs(t, err, ErrInvalid)
+	}
+	require.NoError(t, json.Unmarshal([]byte(`{"callback":"`+custom+`"}`), p.Gateway))
+	require.NoError(t, s.saveOnCall(ctx, 1, p))
+	saved, err := findPolicy(s.DB, row.TenantID)
+	require.NoError(t, err)
+	require.Equal(t, custom, saved.Gateway.Callback)
+	require.Equal(t, p.SealedPass, saved.SealedPass)
+	draft := *saved.Gateway
+	draft.Callback = temporary
+	g, err := s.testGateway(testDialInput{Gateway: &draft}, saved)
+	require.NoError(t, err)
+	require.Equal(t, temporary, g.CallbackURL)
+
+	t.Setenv("GVA_SITE_ALERT_PUBLIC_ORIGIN", "https://changed.example.org")
+	row = levelAlarm(t, s, row, levelContacts()[:1])
+	require.NoError(t, s.DB.Model(&row).Update("call_due", time.Now().UTC().Add(-time.Second)).Error)
+	require.NoError(t, s.dispatchCall(ctx, row.ID))
+	select {
+	case address := <-sent:
+		require.Equal(t, custom, address)
+	case <-time.After(3 * time.Second):
+		t.Fatal("missing automatic POST")
+	}
+	settings, err := s.onCallSettings(ctx)
+	require.NoError(t, err)
+	require.Equal(t, fallback, settings.CallbackURL)
+	require.Len(t, settings.Policies, 1)
+	p = settings.Policies[0]
+	require.Equal(t, custom, p.Gateway.Callback)
+	p.Gateway.Callback = ""
+	require.NoError(t, s.saveOnCall(ctx, 1, p))
+	p, err = findPolicy(s.DB, row.TenantID)
+	require.NoError(t, err)
+	g, err = s.gatewayFor(p)
+	require.NoError(t, err)
+	require.Equal(t, fallback, g.CallbackURL)
 }

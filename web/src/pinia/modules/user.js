@@ -59,6 +59,7 @@ export const useUserStore = defineStore('user', () => {
     }
   }
   function expireIdentity() {
+    if (expired) return
     expired = true
     void ClearStorage()
     // Replace the document so a form's unsaved-changes guard cannot keep a
@@ -239,6 +240,7 @@ export const useUserStore = defineStore('user', () => {
     identityAccountURL,
     InitializeIdentity,
     RefreshIdentity,
+    ExpireIdentity: expireIdentity,
     CompleteIdentityLogin,
     LoginIn,
     LoginOut,

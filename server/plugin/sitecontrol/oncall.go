@@ -11,6 +11,7 @@ import (
 )
 
 type onCallContact struct {
+	DialMode   string `json:"dialMode,omitempty"`
 	Level      int    `json:"level,omitempty"`
 	EmployeeID string `json:"employeeId,omitempty"`
 	EngineerID uint   `json:"engineerId,omitempty"`
@@ -42,7 +43,7 @@ type onCallPolicy struct {
 func (onCallPolicy) TableName() string { return "site_control_on_call_policies" }
 
 type onCallSettings struct {
-	CallbackPath string                 `json:"callbackPath"`
+	CallbackURL  string                 `json:"callbackUrl"`
 	LastCallback map[string]time.Time   `json:"lastCallback"`
 	Calendars    map[int]onCallCalendar `json:"calendars"`
 	Endpoints    []string               `json:"endpoints"`
@@ -134,7 +135,7 @@ func (s Service) onCallSettings(ctx context.Context) (onCallSettings, error) {
 	if err := db.Find(&out.Policies).Error; err != nil {
 		return out, err
 	}
-	out.CallbackPath = callbackPath
+	out.CallbackURL = defaultCall123CallbackURL()
 	var latest []struct {
 		TenantID string
 		LastNS   int64
@@ -200,6 +201,9 @@ func (s Service) saveOnCall(ctx context.Context, actor uint, p onCallPolicy) err
 	}
 	if p.AfterHours != nil && p.Enabled && p.Gateway == nil {
 		return fmt.Errorf("%w，请先配置客户电话接口", ErrInvalid)
+	}
+	if p.Enabled && p.Mode == call123 && p.Gateway.callbackURL() == "" {
+		return fmt.Errorf("%w，请检查公网报警地址", ErrUnavailable)
 	}
 	if p.Enabled && !s.gatewayAvailable(p) {
 		return fmt.Errorf("%w，请配置匹配的外呼接口", ErrUnavailable)
@@ -323,6 +327,11 @@ func (s Service) adjustOnCall(ctx context.Context, actor uint, input onCallAdjus
 }
 
 type onCallAttempt struct {
+	DialedPhone string `json:"dialedPhone,omitempty"`
+	DialArea    string `json:"dialArea,omitempty"`
+	DialMode    string `json:"dialMode,omitempty"`
+	Prefixed    bool   `json:"prefixed,omitempty"`
+
 	CSID        string     `json:"csid,omitempty"`
 	Deadline    *time.Time `json:"deadline,omitempty"`
 	SubmittedAt *time.Time `json:"submittedAt,omitempty"`

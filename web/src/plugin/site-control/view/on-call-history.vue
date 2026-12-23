@@ -27,6 +27,7 @@
         <div class="record-details">
           <template v-if="call.result === 'contact_inactive'">账号已停用或已撤派，跳过拨号。</template>
           <template v-else>
+            <div v-if="call.dialMode"><span>实际拨号</span>{{ call.dialedPhone || call.maskedPhone }} · {{ call.dialArea || '未识别' }} · {{ call.dialMode === 'auto' ? '自动' : '指定' }}{{ call.prefixed ? '加 0' : '不加 0' }}</div>
             <div v-if="call.csid"><span>请求编号 csid</span>{{ call.csid }}</div>
             <div><span>发起时间</span>{{ time(call.startedAt) }}</div>
             <div v-if="call.csid"><span>提交响应</span>{{ submission(call) }}</div>

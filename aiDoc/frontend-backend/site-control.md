@@ -214,11 +214,24 @@ dev3 使用已有的 OpenVPN 固定地址 `10.253.217.11`。公司侧 TCP 转发
 
 ## 报警电话
 
+### 上海线路与号段库
+
+报警策略的 `afterHours.contacts[].dialMode` 及测试拨号的 `dialMode` 支持 `auto`（省略或空值时默认）、`zero`、`direct`。仅 Call123 对大陆手机号码应用上海线路规则。识别 11 位、已有单个前置 0、86、+86，按去除前缀后的手机号同级去重。个人指定优先于七位号段纠正和内置库。自动识别的上海手机直拨，外地手机加一个 0，未识别保留输入并在界面提示核对。其他电话原样发送。原始账号资料不变。
+
+以下接口使用中控管理员权限，均为 `POST /api/site-control/alerts/oncall/` 下的操作。
+
+- `lookup` 接收 `{phone,dialMode}`。号码为空时返回库版本及安装时间，七位查询号段，完整号码返回 `destination`、`area`、`mode`、`corrected`、`prefixed`。测试拨号发送 `expectedDestination`，后端复算不一致则拒绝发起。
+- `prefix` 接收七位 `prefix` 及 `area`（上海或外地省市名），空字符串恢复库值。所有客户共享，写入审计，不改个人指定方式。
+- `update` 仅在管理员检查更新时从固定的 kurisu994/phone_data 源下载 phone.dat，验证版本、结构和覆盖数量后才安装新版本，失败保留旧库。内置 202502，启动与拨号均无需联网查询。更新不上传号码。
+- 正式报警的每轮记录冻结 `dialArea`、`dialMode`、`prefixed`，实际提交的 `dialedPhone` 按呼叫 ID 加密保存在回执中，仅管理员查询时解密。只读角色及测试历史号码继续脱敏，不回填历史数据。
+
 ### 菜单和客户接口
 
 `/layout/notifications/history` 和 `/layout/notifications/policies` 分别显示报警历史、报警策略。旧地址跳转到历史页。报警策略仅限中控管理员。获得报警历史菜单与精确查询权限的受限角色只能查看当前派工客户的报警，回调编号不对只读角色展示。查询和保存路径不变。列表只展示已有策略，空列表不展开编辑器。「添加策略」只列出未添加的客户。确认添加即保存一条停用的非工作时间策略，初始为一级空白多选框。若已部署加密初始配置，创建时复制接口参数并按客户重新加密口令。原有空白策略预填初始值，保存后写入。删除后该客户从策略列表移除，可重新添加。
 
-每个客户单独配置 Call123。接口账号对应 `gateway.entid`，接口口令对应 `gatewayPassword`，主叫号码对应 `gateway.callid`。语音内容对应 `gateway.ttscontent`，默认填入 `warn`，允许修改。策略和测试拨号表单支持编辑报警接口 `gateway.endpoint`。可填写公网 HTTPS 入口或沿用指定供应商 HTTP 地址。回调地址在账号参数行下方展示，标题独占一行，下一行依次为链接图标、与标题同字号的纯文本地址和复制按钮。所有客户共用当前中控的 HTTPS 域名、端口和 `/api/site-control/alerts/oncall/call123/callback`。不带 key，也不保存客户自定义地址。旧配置中的 callbackUrl 会被忽略。话务平台按 csid 和 answer 回传。所有参数直接展示，口令保留掩码。口令加密绑定客户、模式、账号与地址，GET 不返回口令。地址或账号变化后需重新填写口令。未配置客户独立接口时不能启用或使用中控凭据拨号。
+每个客户单独配置 Call123。接口账号对应 `gateway.entid`，接口口令对应 `gatewayPassword`，主叫号码对应 `gateway.callid`。语音内容对应 `gateway.ttscontent`，默认填入 `warn`，允许修改。正式报警和测试拨号共用 Call123 V2 接口 `POST /callmanager/v2/call/internal`。请求头为 `Content-Type: application/json`。请求体中的 `entid`、`passid`、`callid`、`dst`、`ttscontent`、`csid` 和 `callback` 均为字符串，URL 不带查询参数。旧的 `v` 字段已移除。启动时迁移旧供应商路径并重新加密绑定口令，保留已启用策略的版本和待处理报警。测试拨号沿用当前策略草稿，可单独修改，不写回策略。策略和测试拨号表单支持编辑报警接口 `gateway.endpoint`。可填写公网 HTTPS 入口或沿用指定供应商 HTTP 地址。「回调接口 URL」位于账号参数行下方，使用可编辑的链接输入框，去掉复制按钮。客户策略的 `gateway.callback` 保存完整的公网 HTTPS 回调地址，不带账号、查询串或片段，最多 1024 字符。自动报警将该值作为请求体中的 `callback`。测试拨号默认使用策略草稿的地址，可在弹窗单独修改，不写回策略。清空或保留默认值时使用当前环境的地址，前端不将默认域名固定到策略。顶层 `callbackUrl` 由中控根据 `GVA_SITE_ALERT_PUBLIC_ORIGIN`（未设置时使用登录回调配置的 HTTPS 源地址）与固定路径 `/oncall123/callback/companyPhone!notice.act` 生成。旧字段 `gateway.callbackUrl` 仍被忽略。话务平台直接使用 callback，只追加 csid 和 answer 查询参数。自定义入口需自行转发到中控现有的 `GET /oncall123/callback/companyPhone!notice.act`。话务平台沿用 1.0 的 GET 查询格式 `?csid=<本轮编号>&answer=Yes`。每次只回传一个 `answer`，仅接受 `Yes`、`No`、`Answer_Fail`，区分大小写。非法值返回 HTTP 400，不更新回执。回执只按中控生成的编号关联，无需返回 `v`。所有参数直接展示，口令保留掩码。口令加密绑定客户、模式、账号与地址，GET 不返回口令。修改报警接口地址或账号后需重新填写口令。单独修改回调地址沿用已保存的口令。未配置客户独立接口时不能启用或使用中控凭据拨号。
+
+服务端在 HTTP 入口记录 `call123.callback`，包含到达时间、对端与代理报告的 IP、方法、脱敏路径、参数数量、合规的 answer、响应码及判定原因。超时实际写入后另记 `call123.timeout`。两者用 `csidRef` 关联（csid 字符串的 SHA-256 前 16 个十六进制字符）。不记录原始查询串、完整编号、请求体或口令。日志不改变接收规则。
 
 ### Call123 非工作时间策略
 
@@ -232,7 +245,7 @@ dev3 使用已有的 OpenVPN 固定地址 `10.253.217.11`。公司侧 TCP 转发
 
 责任工程师每级占一行。点击联系电话可逐个编辑，修改后可恢复账号号码。报警历史对有 `calls` 的真实呼叫显示「已打电话」，旧模拟数据仅显示「模拟记录 · 未实际拨号」。点击标记或详情可查看各级每次呼叫的脱敏号码、发起时间、回执时间、结果及呼叫编号。
 
-报警消息中 `callMode`、`callPeriod`、`callReceivedAt`、`callDelayMinutes` 留存判定信息。work_hours 和 not_critical 仅留档。默认展示一级，按需添加至四级。停用时可留空，启用时至少需要一位有效联系人。空级别跳过，未传 level 的历史数据按原位置编号。同一级账号和电话号码不重复，跨级可重复。同级并拨，一人一轮一个 15 位数字字符串 csid。提交 HTTP 结果仅留档。第一个有效 Yes 将联系人设为空缺的默认处理人，不设置 handledAt，也不更改故障恢复状态。answer_fail 和 answer fail 表示近期已接听，停止升级并展示待跟进，仍允许同级其他人的有效 Yes 补填处理人。No 代表本轮未确认。五分钟内未回调的轮次落库 time_out，视作未接听。同级全部未接或跳过才转下一非空级，末级无人接听为 exhausted。恢复、人工处理及停拨不会重启任务。拨打历史记录每位联系人的 level。详见[网关配置](../../deploy/company-install/README.md#报警电话网关)。
+报警消息中 `callMode`、`callPeriod`、`callReceivedAt`、`callDelayMinutes` 留存判定信息。work_hours 和 not_critical 仅留档。默认展示一级，按需添加至四级。停用时可留空，启用时至少需要一位有效联系人。空级别跳过，未传 level 的历史数据按原位置编号。同一级账号和电话号码不重复，跨级可重复。同级并拨，一人一轮一个 20 位字符串 `csid`，测试拨号沿用同一规则。前 14 位为编号生成时的北京时间 `YYYYMMDDHHMMSS`，后 6 位为随机大写英文字母。入库主键冲突时最多重新生成 5 次后缀，成功写入后才拨号。话务平台须原样回传编号。仍接受升级前的 15 位数字编号，五分钟期限以数据库中的生成时间为准。提交 HTTP 结果仅留档。第一个有效 Yes 将联系人设为空缺的默认处理人，不设置 handledAt，也不更改故障恢复状态。仅 `Answer_Fail` 表示近期已接听（内部状态为 `answer_fail`），停止升级并展示待跟进，仍允许同级其他人的有效 Yes 补填处理人。No 代表本轮未确认。五分钟内未回调的轮次落库 time_out，视作未接听。同级全部未接或跳过才转下一非空级，末级无人接听为 exhausted。恢复、人工处理及停拨不会重启任务。拨打历史记录每位联系人的 level。详见[网关配置](../../deploy/company-install/README.md#报警电话网关)。
 
 POST `/api/site-control/alerts/oncall/preview` 仅限中控管理员，按草稿 `policy`、北京时间 `at`（YYYY-MM-DD HH:mm）、`severity`、场景 `scenario`（first、second、third、fourth、person、early、mid、exhausted、time_out、answer_fail、unknown，person 用 confirmAt 指定排序后第几位确认，从 1 开始）推演，返回模拟报警。无需真实号码，不入库、不外呼。
 

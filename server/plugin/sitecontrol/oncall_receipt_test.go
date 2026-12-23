@@ -1,6 +1,7 @@
 package sitecontrol
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http/httptest"
 	"testing"
@@ -8,6 +9,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 func reply(t *testing.T, s Service, id, raw string, now time.Time) error {
@@ -25,17 +28,25 @@ func TestCall123ExactDeadlineAndEscalation(t *testing.T) {
 	require.Len(t, calls, 2)
 	a, b := calls[0].CSID, calls[1].CSID
 	require.NotEqual(t, a, b)
+	for _, id := range []string{a, b} {
+		require.Regexp(t, "^"+now.In(beijing).Format("20060102150405")+"[A-Z]{6}$", id)
+	}
 	until := now.Add(5 * time.Minute)
 	require.ErrorIs(t, reply(t, s, a, "Yes", now.Add(-time.Nanosecond)), ErrInvalid)
 	require.NoError(t, reply(t, s, a, "No", until.Add(-time.Nanosecond)))
 	require.NoError(t, reply(t, s, a, "No", until.Add(-time.Nanosecond)))
 	require.ErrorIs(t, reply(t, s, a, "Yes", until.Add(-time.Nanosecond)), ErrConflict)
 	require.ErrorIs(t, reply(t, s, a, "No", until), errReceiptExpired)
+	core, logs := observer.New(zap.InfoLevel)
+	t.Cleanup(zap.ReplaceGlobals(zap.New(core)))
 	require.NoError(t, s.expireReceipts(ctx, until.Add(-time.Nanosecond)))
 	require.Equal(t, "waiting", loadCallAlert(t, s, row.ID).CallStatus)
 	require.ErrorIs(t, reply(t, s, b, "Yes", until), errReceiptExpired)
-	require.ErrorIs(t, reply(t, s, b, "answer fail", until.Add(time.Second)), errReceiptExpired)
+	require.ErrorIs(t, reply(t, s, b, "Answer_Fail", until.Add(time.Second)), errReceiptExpired)
 	require.NoError(t, s.expireReceipts(ctx, until.Add(time.Second)))
+	timeouts := logs.FilterMessage("call123.timeout").All()
+	require.Len(t, timeouts, 1)
+	require.Equal(t, receiptRef(b), timeouts[0].ContextMap()["csidRef"])
 	var stored callReceipt
 	require.NoError(t, s.DB.First(&stored, "csid = ?", b).Error)
 	require.Equal(t, "time_out", stored.Status)
@@ -75,47 +86,91 @@ func TestCall123CallbackHTTP(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, calls, 2)
 	engine := gin.New()
-	engine.GET(callbackPath, API{service: s}.call123Callback)
+	API{service: s}.registerCall123Callback(engine)
 
+	core, logs := observer.New(zap.InfoLevel)
+	t.Cleanup(zap.ReplaceGlobals(zap.New(core)))
+	handler := WithCall123CallbackLog(engine)
+	last := func(reason string) map[string]any {
+		t.Helper()
+		entries := logs.FilterMessage("call123.callback").TakeAll()
+		require.NotEmpty(t, entries)
+		fields := entries[len(entries)-1].ContextMap()
+		require.Equal(t, reason, fields["reason"])
+		return fields
+	}
+	const path = "/oncall123/callback/companyPhone!notice.act"
 	get := func(id, answer string, want int) {
 		t.Helper()
 		w := httptest.NewRecorder()
-		engine.ServeHTTP(w, httptest.NewRequest("GET", callbackPath+"?csid="+id+"&answer="+answer, nil))
+		handler.ServeHTTP(w, httptest.NewRequest("GET", path+"?csid="+id+"&answer="+answer, nil))
 		require.Equal(t, want, w.Code)
+		reason := map[int]string{200: "accepted", 404: "unknown_csid", 409: "conflict", 410: "expired"}[want]
+		if reason != "" {
+			fields := last(reason)
+			require.EqualValues(t, want, fields["status"])
+			require.Equal(t, receiptRef(id), fields["csidRef"])
+		}
 		if want == 200 {
 			require.Equal(t, "ok", w.Body.String())
 		}
 	}
 	a, b := calls[0].CSID, calls[1].CSID
-	old := httptest.NewRecorder()
-	engine.ServeHTTP(old, httptest.NewRequest("GET", callbackPath+"/retired?csid="+a+"&answer=Yes", nil))
-	require.Equal(t, 404, old.Code)
+	for _, retired := range []string{"/companyPhone!notice.act", "/site-control/alerts/oncall/call123/callback", "/api/site-control/alerts/oncall/call123/callback", path + "/retired", callbackBasePath, callbackBasePath + "/companyPhone!notice.act"} {
+		old := httptest.NewRecorder()
+		handler.ServeHTTP(old, httptest.NewRequest("GET", retired+"?csid="+a+"&answer=Yes", nil))
+		require.Equal(t, 404, old.Code)
+		last("wrong_path")
+	}
+	post := httptest.NewRecorder()
+	handler.ServeHTTP(post, httptest.NewRequest("POST", path+"?csid="+a+"&answer=Yes", nil))
+	require.Equal(t, 404, post.Code)
+	require.Equal(t, "POST", last("wrong_method")["method"])
 	get("123", "Yes", 400)
+	last("invalid_csid")
 	get("111111111111111", "No", 404)
+	get("20261223002111ABCDE", "Yes", 400)
+	get("20261223002111ABCDE1", "Yes", 400)
+	get("20261223002111abcdef", "Yes", 400)
+	get("20261223002111ABCDEF", "Yes", 404)
 	get(a, "", 400)
 	get(a, "Yes&answer=No", 400)
 	get(a, "No&csid="+b, 400)
 	get(a, "ok", 400)
-	require.Equal(t, "waiting", loadCallAlert(t, s, row.ID).CallStatus)
-	get(a, "answer%20fail", 200)
-	get(a, "answer_fail", 200)
+	last("invalid_answer")
+	get(a, "%ZZ", 400)
+	last("malformed_query")
+	for _, invalid := range []string{"answer_fail", "answer%20fail", "answer+fail", "Answer_fail", "ANSWER_FAIL", "Answer_Fail+"} {
+		get(a, invalid, 400)
+		last("invalid_answer")
+	}
+	pending := loadCallAlert(t, s, row.ID)
+	require.Equal(t, "waiting", pending.CallStatus)
+	require.Equal(t, "calling", pending.Calls[0].Result)
+	require.Empty(t, pending.Calls[0].Answer)
+	get(a, "Answer_Fail", 200)
+	require.Equal(t, "Answer_Fail", last("accepted")["answer"])
+	get(a, "Answer_Fail", 200)
 	get(a, "Yes", 409)
 	recent := loadCallAlert(t, s, row.ID)
 	require.Nil(t, recent.CallDue)
 	require.Equal(t, "answer_fail", recent.CallStatus)
-	require.Equal(t, "answer fail", recent.Calls[0].Answer)
+	require.Equal(t, "Answer_Fail", recent.Calls[0].Answer)
 	require.Empty(t, recent.HandlerName)
 	get(b, "Yes", 200)
+	require.Equal(t, "Yes", last("accepted")["answer"])
 	get(b, "No", 409)
 	final := loadCallAlert(t, s, row.ID)
 	require.Equal(t, "confirmed", final.CallStatus)
 	require.Equal(t, "B", final.HandlerName)
+	t.Setenv("GVA_SITE_ALERT_PUBLIC_ORIGIN", "https://api.example.org:8443")
 	settings, err := s.onCallSettings(ctx)
 	require.NoError(t, err)
 	require.NotZero(t, settings.LastCallback[row.TenantID])
-	require.Equal(t, "/site-control/alerts/oncall/call123/callback", settings.CallbackPath)
+	require.Equal(t, "https://api.example.org:8443/oncall123/callback/companyPhone!notice.act", settings.CallbackURL)
 	require.NoError(t, s.DB.Model(&callReceipt{}).Where("csid = ?", b).Update("deadline_ns", now.UnixNano()).Error)
 	get(b, "Yes", 410)
+	require.Equal(t, 0, logs.FilterMessage("call123.timeout").Len())
 	require.Equal(t, "B", loadCallAlert(t, s, row.ID).HandlerName)
 }
 
@@ -172,7 +227,7 @@ func TestCall123GatewayAddresses(t *testing.T) {
 	p, err := findPolicy(s.DB, base.TenantID)
 	require.NoError(t, err)
 	p.Gateway.Endpoint = "https://voice.example.org/call"
-	// Old customer JSON must never override the shared callback or round-trip a retired key.
+	// The retired callbackUrl field can contain a legacy key. Only callback is supported.
 	require.NoError(t, json.Unmarshal([]byte(`{"callbackUrl":"https://old.example.org/api/site-control/alerts/oncall/call123/callback/retired"}`), p.Gateway))
 	data, err := json.Marshal(p.Gateway)
 	require.NoError(t, err)
@@ -258,4 +313,68 @@ func TestCall123UpgradeRetiresRouteSecret(t *testing.T) {
 		require.NoError(t, s.DB.Table(legacy).Count(&count).Error)
 		require.Zero(t, count)
 	}
+}
+
+func TestCall123CallbackLogRedaction(t *testing.T) {
+	core, logs := observer.New(zap.InfoLevel)
+	t.Cleanup(zap.ReplaceGlobals(zap.New(core)))
+	engine := gin.New()
+	API{}.registerCall123Callback(engine)
+	handler := WithCall123CallbackLog(engine)
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/health", nil))
+	require.Zero(t, logs.Len())
+	r := httptest.NewRequest("GET", callbackPath+"/legacy-secret?csid=123456789012345&answer=bad-secret&passid=password-secret", nil)
+	r.Header.Set("CF-Connecting-IP", "192.0.2.25")
+	r.Header.Set("Authorization", "Bearer auth-secret")
+	handler.ServeHTTP(httptest.NewRecorder(), r)
+	require.Equal(t, 1, logs.Len())
+	fields := logs.All()[0].ContextMap()
+	require.Equal(t, "192.0.2.25", fields["reportedIP"])
+	require.Equal(t, callbackPath+"/[redacted]", fields["path"])
+	require.Len(t, fields["csidRef"], 16)
+	data, err := json.Marshal(fields)
+	require.NoError(t, err)
+	require.NotContains(t, string(data), "secret")
+	require.NotContains(t, string(data), "123456789012345")
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", callbackPath+"/", nil))
+	require.Equal(t, "redirect", logs.All()[1].ContextMap()["reason"])
+}
+
+func TestCall123ReceiptIDCollision(t *testing.T) {
+	s, _ := afterService(t)
+	at := time.Date(2026, 12, 31, 16, 0, 0, 0, time.UTC)
+	first := callReceipt{CallID: "first"}
+	require.NoError(t, first.reserveWithRandom(s.DB, at, bytes.NewReader(make([]byte, 6))))
+	require.Equal(t, "20270101000000AAAAAA", first.CSID)
+	second := callReceipt{CallID: "second"}
+	stream := append(make([]byte, 6), 0, 1, 2, 3, 4, 25)
+	require.NoError(t, second.reserveWithRandom(s.DB, at, bytes.NewReader(stream)))
+	require.Equal(t, "20270101000000ABCDEZ", second.CSID)
+	require.Equal(t, at.Add(5*time.Minute).UnixNano(), second.DeadlineNS)
+	third := callReceipt{CallID: "third"}
+	collisions := bytes.NewReader(make([]byte, 42))
+	require.ErrorContains(t, third.reserveWithRandom(s.DB, at, collisions), "after 6 attempts")
+	require.Equal(t, 6, collisions.Len())
+	require.Empty(t, third.CSID)
+	var saved []callReceipt
+	require.NoError(t, s.DB.Order("csid").Find(&saved).Error)
+	require.Equal(t, []callReceipt{first, second}, saved)
+}
+
+func TestCall123LegacyReceiptDuringUpgrade(t *testing.T) {
+	s, _ := afterService(t)
+	at := time.Now().UTC().Add(-time.Second)
+	old := callReceipt{CSID: "123456789012345", CallID: "old", CreatedNS: at.UnixNano(), DeadlineNS: at.Add(call123Timeout).UnixNano(), Status: "calling"}
+	require.NoError(t, s.DB.Create(&old).Error)
+	require.NoError(t, s.DB.Create(&testDial{CSID: old.CSID, ID: old.CallID, Result: "calling"}).Error)
+	require.NoError(t, s.Migrate())
+	engine := gin.New()
+	API{service: s}.registerCall123Callback(engine)
+	w := httptest.NewRecorder()
+	engine.ServeHTTP(w, httptest.NewRequest("GET", callbackPath+"?csid="+old.CSID+"&answer=Yes", nil))
+	require.Equal(t, 200, w.Code)
+	var dial testDial
+	require.NoError(t, s.DB.First(&dial, "id = ?", old.CallID).Error)
+	require.Equal(t, old.CSID, dial.CSID)
+	require.Equal(t, "Yes", dial.Result)
 }

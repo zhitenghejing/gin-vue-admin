@@ -4556,6 +4556,70 @@ const docTemplate = `{
                 }
             }
         },
+        "/oncall123/callback/companyPhone{bang}notice.act": {
+            "get": {
+                "description": "固定地址 GET /oncall123/callback/companyPhone!notice.act，不加 /api 前缀。只需传入 csid 和单个 answer 值。",
+                "tags": [
+                    "SiteControlMachine"
+                ],
+                "summary": "接收 Call123 单轮回执，编号生成后五分钟内有效",
+                "parameters": [
+                    {
+                        "enum": [
+                            "!"
+                        ],
+                        "type": "string",
+                        "default": "!",
+                        "description": "固定分隔符 !",
+                        "name": "bang",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "北京时间 YYYYMMDDHHMMSS 加 6 位随机大写字母，兼容旧 15 位数字编号",
+                        "name": "csid",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            "Yes",
+                            "No",
+                            "Answer_Fail"
+                        ],
+                        "type": "string",
+                        "description": "平台回执，区分大小写",
+                        "name": "answer",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "ok",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request"
+                    },
+                    "404": {
+                        "description": "Not Found"
+                    },
+                    "409": {
+                        "description": "Conflict"
+                    },
+                    "410": {
+                        "description": "Gone"
+                    },
+                    "503": {
+                        "description": "Service Unavailable"
+                    }
+                }
+            }
+        },
         "/site-control/agent/ack": {
             "post": {
                 "tags": [
@@ -4884,53 +4948,6 @@ const docTemplate = `{
                 }
             }
         },
-        "/site-control/alerts/oncall/call123/callback": {
-            "get": {
-                "tags": [
-                    "SiteControlMachine"
-                ],
-                "summary": "接收 Call123 单轮回执，编号生成后五分钟内有效",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "本轮请求编号",
-                        "name": "csid",
-                        "in": "query",
-                        "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "Yes、No、answer_fail 或 answer fail",
-                        "name": "answer",
-                        "in": "query",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "ok",
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request"
-                    },
-                    "404": {
-                        "description": "Not Found"
-                    },
-                    "409": {
-                        "description": "Conflict"
-                    },
-                    "410": {
-                        "description": "Gone"
-                    },
-                    "503": {
-                        "description": "Service Unavailable"
-                    }
-                }
-            }
-        },
         "/site-control/alerts/oncall/callback": {
             "post": {
                 "consumes": [
@@ -4993,6 +5010,82 @@ const docTemplate = `{
                         "required": true,
                         "schema": {
                             "$ref": "#/definitions/sitecontrol.policyRef"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/site-control/alerts/oncall/lookup": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "SiteControl"
+                ],
+                "summary": "查询共享号段库、归属地及实际拨号预览",
+                "parameters": [
+                    {
+                        "description": "phone 留空查询版本，填前七位查询号段，完整号码预览拨号",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/sitecontrol.dialLookup"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/sitecontrol.dialPlan"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/site-control/alerts/oncall/prefix": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "SiteControl"
+                ],
+                "summary": "纠正所有客户共用的七位号段，空归属地恢复库值",
+                "parameters": [
+                    {
+                        "description": "七位号段与归属地",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/sitecontrol.phoneCorrection"
                         }
                     }
                 ],
@@ -5128,6 +5221,39 @@ const docTemplate = `{
                                     "properties": {
                                         "data": {
                                             "$ref": "#/definitions/sitecontrol.testDial"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/site-control/alerts/oncall/update": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "tags": [
+                    "SiteControl"
+                ],
+                "summary": "从固定来源检查并安装新版本号段库",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "boolean"
                                         }
                                     }
                                 }
@@ -15736,6 +15862,10 @@ const docTemplate = `{
         "sitecontrol.customerGateway": {
             "type": "object",
             "properties": {
+                "callback": {
+                    "description": "客户自定义完整回调 URL，留空使用当前环境默认地址",
+                    "type": "string"
+                },
                 "callid": {
                     "type": "string"
                 },
@@ -15791,6 +15921,46 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "start": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitecontrol.dialLookup": {
+            "type": "object",
+            "properties": {
+                "dialMode": {
+                    "type": "string"
+                },
+                "phone": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitecontrol.dialPlan": {
+            "type": "object",
+            "properties": {
+                "area": {
+                    "type": "string"
+                },
+                "corrected": {
+                    "type": "boolean"
+                },
+                "destination": {
+                    "type": "string"
+                },
+                "mode": {
+                    "type": "string"
+                },
+                "prefix": {
+                    "type": "string"
+                },
+                "prefixed": {
+                    "type": "boolean"
+                },
+                "updatedAt": {
+                    "type": "string"
+                },
+                "version": {
                     "type": "string"
                 }
             }
@@ -15912,6 +16082,15 @@ const docTemplate = `{
                 "deadline": {
                     "type": "string"
                 },
+                "dialArea": {
+                    "type": "string"
+                },
+                "dialMode": {
+                    "type": "string"
+                },
+                "dialedPhone": {
+                    "type": "string"
+                },
                 "level": {
                     "type": "integer"
                 },
@@ -15920,6 +16099,9 @@ const docTemplate = `{
                 },
                 "name": {
                     "type": "string"
+                },
+                "prefixed": {
+                    "type": "boolean"
                 },
                 "result": {
                     "type": "string"
@@ -15961,6 +16143,9 @@ const docTemplate = `{
         "sitecontrol.onCallContact": {
             "type": "object",
             "properties": {
+                "dialMode": {
+                    "type": "string"
+                },
                 "employeeId": {
                     "type": "string"
                 },
@@ -16068,7 +16253,7 @@ const docTemplate = `{
                         "$ref": "#/definitions/sitecontrol.onCallCalendar"
                     }
                 },
-                "callbackPath": {
+                "callbackUrl": {
                     "type": "string"
                 },
                 "endpoints": {
@@ -16132,6 +16317,17 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "start": {
+                    "type": "string"
+                }
+            }
+        },
+        "sitecontrol.phoneCorrection": {
+            "type": "object",
+            "properties": {
+                "area": {
+                    "type": "string"
+                },
+                "prefix": {
                     "type": "string"
                 }
             }
@@ -16226,6 +16422,12 @@ const docTemplate = `{
                 "csid": {
                     "type": "string"
                 },
+                "dialArea": {
+                    "type": "string"
+                },
+                "dialMode": {
+                    "type": "string"
+                },
                 "finishedAt": {
                     "type": "string"
                 },
@@ -16234,6 +16436,9 @@ const docTemplate = `{
                 },
                 "maskedPhone": {
                     "type": "string"
+                },
+                "prefixed": {
+                    "type": "boolean"
                 },
                 "result": {
                     "type": "string"
@@ -16254,6 +16459,12 @@ const docTemplate = `{
             "properties": {
                 "confirmRealCall": {
                     "type": "boolean"
+                },
+                "dialMode": {
+                    "type": "string"
+                },
+                "expectedDestination": {
+                    "type": "string"
                 },
                 "gateway": {
                     "$ref": "#/definitions/sitecontrol.customerGateway"

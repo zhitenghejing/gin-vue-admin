@@ -99,6 +99,8 @@ func (s Service) alerts(ctx context.Context, filter alertQuery) (alertPage, erro
 				row.Calls[i].CSID = ""
 			}
 		}
+	} else if err == nil {
+		err = loadDialedPhones(s.DB.WithContext(ctx), out.List)
 	}
 	return out, err
 }

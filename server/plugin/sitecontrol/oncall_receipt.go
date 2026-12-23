@@ -4,61 +4,106 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"io"
 	"math/big"
 	"net/url"
 	"regexp"
-	"strconv"
 	"time"
 
+	"go.uber.org/zap"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const (
-	call123Timeout = 5 * time.Minute
-	callbackPath   = "/site-control/alerts/oncall/call123/callback"
+	call123Timeout   = 5 * time.Minute
+	callbackBasePath = "/oncall123/callback/"
+	callbackPath     = callbackBasePath + "companyPhone!notice.act"
 )
+
+// Call123 uses the supplied URL verbatim, adding only the receipt query.
+func defaultCall123CallbackURL() string {
+	if origin := alertPublicOrigin(); origin != "" {
+		return origin + callbackPath
+	}
+	return ""
+}
 
 var (
 	errReceiptExpired = errors.New("callback expired")
-	receiptID         = regexp.MustCompile(`^[1-9][0-9]{14}$`)
+	// In-flight calls from before the upgrade still use 15 decimal digits.
+	receiptID = regexp.MustCompile(`^([0-9]{14}[A-Z]{6}|[1-9][0-9]{14})$`)
 )
 
 // Status is the supplier result, independent of the HTTP submission.
 // Unix nanoseconds preserve the exact acceptance boundary on all DBs.
 type callReceipt struct {
-	CSID        string `gorm:"column:csid;size:15;primaryKey"`
-	TenantID    string `gorm:"size:36;index:receipt_tenant"`
-	AlertID     string `gorm:"size:36"`
-	CallID      string `gorm:"size:36"`
-	EngineerID  uint
-	EmployeeID  string `gorm:"size:36"`
-	LastLevel   bool
-	CreatedNS   int64
-	DeadlineNS  int64  `gorm:"index:due_receipt,priority:2"`
-	Status      string `gorm:"size:16;index:due_receipt,priority:1"`
-	Answer      string `gorm:"size:16"`
-	FinishedNS  int64
-	Submit      string `gorm:"size:20"`
-	SubmittedNS int64
+	SealedDestination string `gorm:"type:text" json:"-"`
+	CSID              string `gorm:"column:csid;size:20;primaryKey"`
+	TenantID          string `gorm:"size:36;index:receipt_tenant"`
+	AlertID           string `gorm:"size:36"`
+	CallID            string `gorm:"size:36"`
+	EngineerID        uint
+	EmployeeID        string `gorm:"size:36"`
+	LastLevel         bool
+	CreatedNS         int64
+	DeadlineNS        int64  `gorm:"index:due_receipt,priority:2"`
+	Status            string `gorm:"size:16;index:due_receipt,priority:1"`
+	Answer            string `gorm:"size:16"`
+	FinishedNS        int64
+	Submit            string `gorm:"size:20"`
+	SubmittedNS       int64
 }
 
 func (callReceipt) TableName() string { return "site_control_call_receipts" }
 
 func (r *callReceipt) reserve(tx *gorm.DB, now time.Time) error {
-	n, err := rand.Int(rand.Reader, big.NewInt(900000000000000))
-	if err != nil {
-		return err
+	return r.reserveWithRandom(tx, now, rand.Reader)
+}
+
+func (r *callReceipt) reserveWithRandom(tx *gorm.DB, now time.Time, source io.Reader) error {
+	prefix := now.In(beijing).Format("20060102150405")
+	candidate := *r
+	candidate.CreatedNS, candidate.DeadlineNS, candidate.Status = now.UnixNano(), now.Add(call123Timeout).UnixNano(), "calling"
+	// Reserve atomically before dispatch. Retry only a CSID collision, never a dial.
+	for range 6 {
+		var suffix [6]byte
+		for i := range suffix {
+			n, err := rand.Int(source, big.NewInt(26))
+			if err != nil {
+				return err
+			}
+			suffix[i] = 'A' + byte(n.Int64())
+		}
+		candidate.CSID = prefix + string(suffix[:])
+		result := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&candidate)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			continue
+		}
+		// MySQL with clientFoundRows can report an unchanged duplicate as one row.
+		if tx.Dialector.Name() == "mysql" {
+			var saved callReceipt
+			if err := lock(tx).Select("call_id").Where("csid = ?", candidate.CSID).Take(&saved).Error; err != nil {
+				return err
+			}
+			if saved.CallID != candidate.CallID {
+				continue
+			}
+		}
+		*r = candidate
+		return nil
 	}
-	r.CSID = strconv.FormatInt(100000000000000+n.Int64(), 10)
-	r.CreatedNS, r.DeadlineNS, r.Status = now.UnixNano(), now.Add(call123Timeout).UnixNano(), "calling"
-	return tx.Create(r).Error
+	return errors.New("Call123: could not reserve a unique csid after 6 attempts")
 }
 
 func normalizeAnswer(raw string) string {
 	switch raw {
 	case "Yes", "No":
 		return raw
-	case "answer fail", "answer_fail":
+	case "Answer_Fail":
 		return "answer_fail"
 	}
 	return ""
@@ -73,6 +118,7 @@ func (s Service) finishReceipt(ctx context.Context, id, raw string, at time.Time
 		return ErrInvalid
 	}
 	var rejected error
+	var expired bool
 	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var r callReceipt
 		result := lock(tx).Where("csid = ?", id).Limit(1).Find(&r)
@@ -95,6 +141,7 @@ func (s Service) finishReceipt(ctx context.Context, id, raw string, at time.Time
 			if r.Status != "calling" {
 				return nil
 			}
+			expired = true
 			status, raw, at = "time_out", "", time.Unix(0, r.DeadlineNS).UTC()
 		} else if raw == "" {
 			return nil
@@ -139,6 +186,9 @@ func (s Service) finishReceipt(ctx context.Context, id, raw string, at time.Time
 	})
 	if err != nil {
 		return err
+	}
+	if expired {
+		zap.L().Info("call123.timeout", zap.String("csidRef", receiptRef(id)), zap.Time("deadline", at.Local()))
 	}
 	return rejected
 }

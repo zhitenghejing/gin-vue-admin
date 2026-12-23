@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -15,13 +16,16 @@ import (
 )
 
 func TestManualDialSingleDestination(t *testing.T) {
+	t.Setenv("GVA_SITE_ALERT_PUBLIC_ORIGIN", "https://dev4.example.test")
 	s, p, _ := testOnCall(t)
 	ctx := t.Context()
+	const callback = "https://manual.example.org/test/"
 	var count atomic.Int32
 	replies := make(chan string, 2)
 	endpoint := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		count.Add(1)
-		if r.URL.Query().Get("dst") != "00000001002" || r.URL.Query().Get("ttscontent") != "test voice" || !receiptID.MatchString(r.URL.Query().Get("csid")) || r.URL.Query().Get("entid") != "account" {
+		q := readCall123POST(t, r, callback)
+		if q["dst"] != "00000001002" || q["ttscontent"] != "test voice" || q["entid"] != "account" || q["passid"] != "test-only" || q["callid"] != "caller" {
 			t.Error("unexpected destination or message")
 		}
 		fmt.Fprint(w, <-replies)
@@ -35,12 +39,15 @@ func TestManualDialSingleDestination(t *testing.T) {
 	input.ConfirmRealCall = true
 	_, err = s.dialTest(ctx, 1, input)
 	require.ErrorIs(t, err, ErrInvalid)
-	input.Gateway = &customerGateway{Endpoint: endpoint.URL, EntID: "account", CallerID: "caller", TTSContent: "test voice"}
+	input.Gateway = &customerGateway{Endpoint: endpoint.URL, EntID: "account", CallerID: "caller", TTSContent: "test voice", Callback: callback}
 	input.GatewayPassword = "test-only"
-	for i, result := range []string{"No", "Yes", "answer_fail", "time_out"} {
+	for i, tc := range []struct{ answer, result string }{
+		{"No", "No"}, {"Yes", "Yes"}, {"Answer_Fail", "answer_fail"}, {"", "time_out"},
+	} {
 		item, err := s.dialTest(ctx, 1, input)
 		require.NoError(t, err)
 		require.Equal(t, "calling", item.Result)
+		require.Regexp(t, "^"+item.StartedAt.In(beijing).Format("20060102150405")+"[A-Z]{6}$", item.CSID)
 		require.Equal(t, "****1002", item.MaskedPhone)
 		previous, err := s.dialTest(ctx, 1, input)
 		require.NoError(t, err)
@@ -49,14 +56,14 @@ func TestManualDialSingleDestination(t *testing.T) {
 		_, err = s.dialTest(ctx, 1, input)
 		require.ErrorIs(t, err, ErrInvalid)
 		replies <- "ok"
-		if result == "time_out" {
+		if tc.result == "time_out" {
 			require.NoError(t, s.expireReceipts(ctx, item.StartedAt.Add(call123Timeout)))
 		} else {
-			require.NoError(t, reply(t, s, item.CSID, result, time.Now()))
+			require.NoError(t, reply(t, s, item.CSID, tc.answer, time.Now()))
 		}
 		require.Eventually(t, func() bool {
 			out, err := s.testDials(ctx, p.TenantID)
-			return err == nil && len(out) == i+1 && out[0].Submit == "HTTP 200" && out[0].Result == result && out[0].FinishedAt != nil
+			return err == nil && len(out) == i+1 && out[0].Submit == "HTTP 200" && out[0].Result == tc.result && out[0].FinishedAt != nil
 		}, 3*time.Second, 10*time.Millisecond)
 		require.Equal(t, int32(i+1), count.Load())
 	}
@@ -69,6 +76,7 @@ func TestManualDialSingleDestination(t *testing.T) {
 }
 
 func TestManualDialPreviewNeedsExplicitRealGateway(t *testing.T) {
+	t.Setenv("GVA_SITE_ALERT_PUBLIC_ORIGIN", "https://dev4.example.test")
 	t.Setenv("GVA_PREVIEW_BUILD_ID", "isolated")
 	s := Service{}
 	input := testDialInput{}
@@ -83,6 +91,17 @@ func TestManualDialPreviewNeedsExplicitRealGateway(t *testing.T) {
 	require.Equal(t, call123, g.provider())
 	require.NotNil(t, g.client)
 	require.Nil(t, s.onCall)
+	// The dialog sends the displayed default explicitly, including the literal '!'.
+	input.Gateway.Callback = "https://dev4.example.test/oncall123/callback/companyPhone!notice.act"
+	g, err = s.testGateway(input, onCallPolicy{})
+	require.NoError(t, err)
+	require.Equal(t, input.Gateway.Callback, g.CallbackURL)
+	for _, invalid := range []string{"https://localhost" + callbackPath, "https://127.0.0.1" + callbackPath, "https://example.org/%2F" + callbackPath, "https://example.org/" + strings.Repeat("a", 1000) + callbackPath} {
+		input.Gateway.Callback = invalid
+		_, err = s.testGateway(input, onCallPolicy{})
+		require.ErrorIs(t, err, ErrInvalid)
+	}
+	input.Gateway.Callback = ""
 	input.Gateway.Endpoint = "https://127.0.0.1"
 	_, err = s.testGateway(input, onCallPolicy{})
 	require.ErrorIs(t, err, ErrInvalid)

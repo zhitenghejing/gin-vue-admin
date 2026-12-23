@@ -82,3 +82,11 @@ export const getWechatSettings = (channel) =>
   service({ url: base + '/' + channel + '/settings', method: 'get', donNotShowLoading: true, quietNotFound: true })
 export const saveWechatSettings = (channel, data) =>
   service({ url: base + '/' + channel + '/settings', method: 'post', data, timeout: 30000 })
+
+export const lookupPhone = (phone = '', dialMode = 'auto') => service({
+  url: base + '/alerts/oncall/lookup', method: 'post', data: { phone, dialMode }, donNotShowLoading: true
+})
+export const correctPhonePrefix = (prefix, area) => post('alerts/oncall/prefix', { prefix, area })
+export const updatePhoneData = () => service({
+  url: base + '/alerts/oncall/update', method: 'post', data: {}, timeout: 35000, donNotShowLoading: true
+})

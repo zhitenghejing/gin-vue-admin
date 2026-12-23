@@ -16,7 +16,7 @@
 | POST /admin/auth/backchannel-logout | 表单 logout_token | 验证签名/事件/受众/重放后幂等撤销会话 |
 | POST /user/bindIdentity | x-token + 对应 Casbin 权限 | JSON userId、subject；显式绑定已有用户 |
 
-表内路径为后端路由；外部 `/api` 前缀由同源代理处理。前端通过统一 request 封装请求；初始化时读取 options，启用后清除旧 localStorage/Cookie 凭据，Access Token 仅驻留内存。页面刷新使用 HttpOnly Cookie 恢复，401 时最多刷新并重试一次。并发刷新合并，409 短暂退避，失败后清理本地状态。
+表内路径为后端路由；外部 `/api` 前缀由同源代理处理。前端通过统一 request 封装请求；初始化时读取 options，启用后清除旧 localStorage/Cookie 凭据，Access Token 仅驻留内存。页面刷新使用 HttpOnly Cookie 恢复，401 时最多刷新并重试一次。并发刷新合并，409 短暂退避。令牌过期不弹窗。续期遇到网络超时、限流或服务暂不可用时保留当前页面和登录状态，本次操作返回失败，后续请求可再次续期。续期返回 401、重试后仍为 409 或使用新令牌重试仍为 401 时，直接进入重新登录页。同一会话只退出一次。
 
 ### 中控网页空闲退出
 

@@ -12,7 +12,18 @@ import (
 	"gorm.io/gorm"
 )
 
-const call123HTTP = "http://usk-k5.call123.net:9103/callmanager/call!internal"
+const (
+	legacyCall123Path = "/callmanager/call!internal"
+	call123Path       = "/callmanager/v2/call/internal"
+	call123HTTP       = "http://usk-k5.call123.net:9103" + call123Path
+)
+
+func call123Endpoint(raw string) string {
+	if origin, ok := strings.CutSuffix(raw, legacyCall123Path); ok {
+		return origin + call123Path
+	}
+	return raw
+}
 
 // Only the administrator-only settings endpoint exposes phone numbers. Keep
 // them out of the shared assignment directory.
@@ -106,6 +117,14 @@ type customerGateway struct {
 	EntID      string `json:"entid"`
 	CallerID   string `json:"callid"`
 	TTSContent string `json:"ttscontent,omitempty"`
+	Callback   string `json:"callback,omitempty"` // 客户自定义完整回调 URL，留空使用当前环境默认地址
+}
+
+func (g customerGateway) callbackURL() string {
+	if g.Callback != "" {
+		return g.Callback
+	}
+	return defaultCall123CallbackURL()
 }
 
 func (s Service) endpoints() []string {
@@ -125,7 +144,19 @@ func (s Service) gatewayAvailable(p onCallPolicy) bool {
 }
 
 func (s Service) validGateway(g customerGateway) bool {
+	// Go sets RawPath for the literal '!' in Call123's filename. Validate
+	// the public HTTPS directory separately and send the original URL unchanged.
+	checkURL := g.Callback
+	if dir, ok := strings.CutSuffix(checkURL, "/companyPhone!notice.act"); ok {
+		checkURL = dir + "/"
+	}
+	if g.Callback != "" && (len(g.Callback) > 1024 || !publicEndpoint(checkURL) || strings.ContainsAny(g.Callback, " \t\r\n?#")) {
+		return false
+	}
 	if len(g.TTSContent) > 256 || strings.ContainsAny(g.TTSContent, "\r\n\x00") {
+		return false
+	}
+	if g.Endpoint != call123Endpoint(g.Endpoint) {
 		return false
 	}
 	for _, v := range []string{g.EntID, g.CallerID} {
@@ -163,7 +194,11 @@ func (s Service) customerGatewaySeed() (*customerGatewaySeed, error) {
 	}
 	var seed customerGatewaySeed
 	runtime, err := (&system.IdentityService{}).Runtime()
-	if err != nil || runtime.OpenSiteGateway("oncall:customer-template:v1", strings.TrimSpace(string(raw)), &seed) != nil || !s.validGateway(seed.customerGateway) || seed.Password == "" {
+	if err != nil || runtime.OpenSiteGateway("oncall:customer-template:v1", strings.TrimSpace(string(raw)), &seed) != nil || seed.Password == "" {
+		return nil, fmt.Errorf("%w，请检查客户电话接口初始配置", ErrUnavailable)
+	}
+	seed.Endpoint = call123Endpoint(seed.Endpoint)
+	if !s.validGateway(seed.customerGateway) {
 		return nil, fmt.Errorf("%w，请检查客户电话接口初始配置", ErrUnavailable)
 	}
 	return &seed, nil
@@ -201,7 +236,7 @@ func (s Service) saveGateway(p *onCallPolicy, prior onCallPolicy) error {
 		return nil
 	}
 	if p.AfterHours == nil || !s.validGateway(*p.Gateway) {
-		return fmt.Errorf("%w，请使用公网 HTTPS 或原供应商地址，并检查接口参数", ErrInvalid)
+		return fmt.Errorf("%w，请检查接口参数，报警接口须为公网 HTTPS 或原供应商地址，回调地址须为公网 HTTPS", ErrInvalid)
 	}
 	runtime, err := (&system.IdentityService{}).Runtime()
 	if err != nil {
@@ -252,7 +287,14 @@ func (p onCallPolicy) openPass() (string, error) {
 }
 
 func (s Service) customerCall123(c customerGateway, password string) (*callGateway, error) {
-	g := &callGateway{Provider: call123, Endpoint: c.Endpoint, EntID: c.EntID, CallerID: c.CallerID, TTSContent: c.TTSContent, PassID: password, AllowHTTP: c.Endpoint == call123HTTP}
+	callback := c.callbackURL()
+	if callback == "" {
+		return nil, fmt.Errorf("%w，请检查公网报警地址", ErrUnavailable)
+	}
+	g := &callGateway{
+		Provider: call123, Endpoint: c.Endpoint, EntID: c.EntID, CallerID: c.CallerID,
+		TTSContent: c.TTSContent, CallbackURL: callback, PassID: password, AllowHTTP: c.Endpoint == call123HTTP,
+	}
 	if err := g.initLiveClient(); err != nil {
 		return nil, err
 	}
@@ -265,43 +307,55 @@ func (s Service) customerCall123(c customerGateway, password string) (*callGatew
 	return g, nil
 }
 
-// The old preview mode was part of the encryption scope. Rebind each stored
-// password before the worker starts. Never replay a preview incident as live.
-func (s Service) migratePreviewPolicies() error {
+// Mode and endpoint are both part of the encryption scope. Rebind credentials
+// before starting the worker. Only preview incidents must be cancelled.
+func (s Service) migrateCallPolicies() error {
 	var tenants []string
-	if err := s.DB.Model(&onCallPolicy{}).Where("mode = ?", callPreview).Pluck("tenant_id", &tenants).Error; err != nil {
+	if err := s.DB.Model(&onCallPolicy{}).Where("mode = ? OR (mode = ? AND gateway LIKE ?)", callPreview, call123, "%"+legacyCall123Path+"%").Pluck("tenant_id", &tenants).Error; err != nil {
 		return err
 	}
 	var failures []error
 	for _, tenant := range tenants {
 		err := s.DB.Transaction(func(tx *gorm.DB) error {
 			p, err := findPolicy(lock(tx), tenant)
-			if err != nil || p.Mode != callPreview {
+			if err != nil {
 				return err
 			}
+			preview := p.Mode == callPreview
+			if !preview && (p.Mode != call123 || p.Gateway == nil || p.Gateway.Endpoint == call123Endpoint(p.Gateway.Endpoint)) {
+				return nil
+			}
+			prior := p
+			p.Mode = call123
 			if p.Gateway != nil {
-				password, err := p.openPass()
+				password, err := prior.openPass()
 				if err != nil {
 					return err
 				}
-				prior := p
-				p.Mode, p.GatewayPassword = call123, password
+				gateway := *p.Gateway
+				gateway.Endpoint = call123Endpoint(gateway.Endpoint)
+				p.Gateway, p.GatewayPassword = &gateway, password
 				if err := s.saveGateway(&p, prior); err != nil {
 					return err
 				}
 			} else if p.Enabled || p.SealedPass != "" {
 				return ErrInvalid
 			}
-			result := tx.Model(&onCallPolicy{}).Where("tenant_id = ? AND version = ? AND mode = ?", tenant, p.Version, callPreview).
-				Updates(map[string]any{"mode": call123, "sealed_pass": p.SealedPass, "version": p.Version + 1})
+			if preview {
+				p.Version++
+			}
+			result := tx.Model(&onCallPolicy{}).Where("tenant_id = ? AND version = ? AND mode = ?", tenant, prior.Version, prior.Mode).
+				Select("Gateway", "Mode", "SealedPass", "Version").Updates(&p)
 			if result.Error != nil {
 				return result.Error
 			}
 			if result.RowsAffected != 1 {
 				return ErrConflict
 			}
-			if err := stopOnCall(tx.Where("tenant_id = ? AND call_mode = ?", tenant, callPreview)); err != nil {
-				return err
+			if preview {
+				if err := stopOnCall(tx.Where("tenant_id = ? AND call_mode = ?", tenant, callPreview)); err != nil {
+					return err
+				}
 			}
 			return recordAudit(tx, Audit{TenantID: tenant, Action: "alert.oncall.migrate"})
 		})
@@ -310,4 +364,53 @@ func (s Service) migratePreviewPolicies() error {
 		}
 	}
 	return errors.Join(failures...)
+}
+
+// Full destinations are encrypted separately from the masked alarm history.
+// Only the administrator listing decrypts them. The read-only view never loads them.
+func (r *callReceipt) sealDestination(phone string) error {
+	runtime, err := (&system.IdentityService{}).Runtime()
+	if err != nil {
+		return err
+	}
+	r.SealedDestination, err = runtime.SealSiteGateway("oncall:dst:"+r.CallID, phone)
+	return err
+}
+
+func loadDialedPhones(tx *gorm.DB, rows []alertMessage) error {
+	calls := map[string]*onCallAttempt{}
+	var ids []string
+	for _, row := range rows {
+		for i := range row.Calls {
+			call := &row.Calls[i]
+			if call.DialMode != "" && call.CSID != "" {
+				calls[call.CallID] = call
+				ids = append(ids, call.CSID)
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	runtime, err := (&system.IdentityService{}).Runtime()
+	if err != nil {
+		return nil
+	} // Keep masked history available when keys are unavailable.
+	for len(ids) > 0 {
+		n := min(500, len(ids))
+		var receipts []callReceipt
+		if err := tx.Select("call_id", "sealed_destination").Where("csid IN ?", ids[:n]).Find(&receipts).Error; err != nil {
+			return err
+		}
+		ids = ids[n:]
+		for _, r := range receipts {
+			if call := calls[r.CallID]; call != nil && r.SealedDestination != "" {
+				var number string
+				if runtime.OpenSiteGateway("oncall:dst:"+r.CallID, r.SealedDestination, &number) == nil {
+					call.DialedPhone = number
+				}
+			}
+		}
+	}
+	return nil
 }
