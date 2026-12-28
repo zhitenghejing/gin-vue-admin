@@ -119,7 +119,7 @@ func TestCustomerGrantLaunchAndRevocationThroughGateway(t *testing.T) {
 	require.ErrorIs(t, err, ErrDenied)
 }
 
-func TestCustomerBatchSkipsRevokedSiteLocalWebScope(t *testing.T) {
+func TestCustomerBatchUsesGroupsAndSkipsRevokedWebGrants(t *testing.T) {
 	ctx := t.Context()
 	s := openService(t)
 	s.Issuer = testIssuer
@@ -134,8 +134,8 @@ func TestCustomerBatchSkipsRevokedSiteLocalWebScope(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		snapshot, err := s.Snapshot(ctx, site.ID)
 		require.NoError(t, err)
-		require.NoError(t, s.Acknowledge(ctx, site.ID, Ack{Version: snapshot.Version, Healthy: true, LocalWebScope: true}))
-		batch.ExpectedSiteVersion, batch.WebScope = snapshot.Version, SiteLocalWebScope
+		require.NoError(t, s.Acknowledge(ctx, site.ID, Ack{Version: snapshot.Version, Healthy: true, LocalWebScope: true, GroupIDs: []int64{1}}))
+		batch.ExpectedSiteVersion, batch.ExpectedGroups = snapshot.Version, []int64{1}
 		batch.ExpectedPeople = nil
 		if i == 0 {
 			batch.ExpectedPeople = []string{"changed-preview"}
@@ -152,8 +152,8 @@ func TestCustomerBatchSkipsRevokedSiteLocalWebScope(t *testing.T) {
 		}
 		var grant Grant
 		require.NoError(t, s.DB.First(&grant, "site_id = ? AND person_id = ? AND channel = ?", site.ID, input.ID, Web).Error)
-		require.Equal(t, SiteLocalWebScope, grant.WebScope)
-		require.Empty(t, grant.GroupIDs)
+		require.Empty(t, grant.WebScope)
+		require.Equal(t, []int64{1}, grant.GroupIDs)
 		require.Equal(t, i == 0, grant.Active)
 		if i == 0 {
 			previousID = grant.ID
@@ -162,4 +162,56 @@ func TestCustomerBatchSkipsRevokedSiteLocalWebScope(t *testing.T) {
 			require.Equal(t, previousID, grant.ID)
 		}
 	}
+}
+
+func TestEmployeeWebScopeWithLocalCapableSite(t *testing.T) {
+	ctx := t.Context()
+	s := openService(t)
+	s.Issuer = testIssuer
+	input, directory, site := newEmployeeOpening(t, s)
+	_, err := s.OpenEmployee(ctx, 1, input, directory)
+	require.NoError(t, err)
+	require.NoError(t, s.ReportGatewayHealth(ctx, site.ID, site.GatewayFingerprint, true, true))
+	snap, err := s.Snapshot(ctx, site.ID)
+	require.NoError(t, err)
+	require.NoError(t, s.Acknowledge(ctx, site.ID, Ack{Version: snap.Version, Healthy: true, LocalWebScope: true, GroupIDs: []int64{1}}))
+	req := GrantInput{PersonID: input.ID, SiteID: site.ID, Channel: Web, ExpectedSiteVersion: snap.Version,
+		StartsAt: time.Now().Add(-time.Minute), EndsAt: time.Now().Add(time.Hour), ExpectedGroups: []int64{1}}
+	stale := req
+	stale.ExpectedGroups, stale.WebScope = nil, SiteLocalWebScope
+	_, err = s.SaveGrant(ctx, 1, stale)
+	require.ErrorIs(t, err, ErrInvalid)
+	grant, err := s.SaveGrant(ctx, 1, req)
+	require.NoError(t, err)
+	snap, err = s.Snapshot(ctx, site.ID)
+	require.NoError(t, err)
+	require.Len(t, snap.Grants, 1)
+	require.Empty(t, snap.Grants[0].WebScope)
+	require.Equal(t, []int64{1}, snap.Grants[0].GroupIDs)
+
+	// Simulate an earlier employee grant sent with the engineer-only scope.
+	require.NoError(t, s.DB.Model(&grant).Updates(map[string]any{"web_scope": SiteLocalWebScope, "group_ids": "[]"}).Error)
+	req.GrantID, req.ExpectedVersion, req.ExpectedSiteVersion = grant.ID, grant.Version, snap.Version
+	_, err = s.SaveGrant(ctx, 1, req)
+	require.ErrorIs(t, err, ErrConflict)
+	req.UpdateScope = true
+	require.NoError(t, s.DB.Model(&site).Update("scope_review_required", true).Error)
+	_, err = s.SaveGrant(ctx, 1, req)
+	require.ErrorIs(t, err, ErrDenied)
+	require.NoError(t, s.DB.Model(&site).Update("scope_review_required", false).Error)
+	req.ExpectedGroups = []int64{2}
+	_, err = s.SaveGrant(ctx, 1, req)
+	require.ErrorIs(t, err, ErrConflict)
+	req.ExpectedGroups = []int64{1}
+	fixed, err := s.SaveGrant(ctx, 1, req)
+	require.NoError(t, err)
+	require.Empty(t, fixed.WebScope)
+	require.Equal(t, []int64{1}, fixed.GroupIDs)
+	require.Equal(t, grant.Version+1, fixed.Version)
+	require.Equal(t, snap.Version+1, fixed.SiteVersion)
+	require.NoError(t, s.Acknowledge(ctx, site.ID, Ack{Version: fixed.SiteVersion, Healthy: true, LocalWebScope: true, GroupIDs: []int64{1}, ReadyGrantIDs: []string{fixed.ID}}))
+	items, err := s.ChannelSites(ctx, input.ID, Web)
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	require.Equal(t, "ready", items[0].State)
 }

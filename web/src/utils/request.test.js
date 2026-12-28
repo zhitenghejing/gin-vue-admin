@@ -11,7 +11,7 @@ export const emitter = {
   emit: (event, data) => harness.events.push({ event, data })
 }
 export const router = {
-  push: (route) => harness.routes.push(route)
+  replace: (route) => harness.routes.push(route)
 }
 
 before(async () => {
@@ -40,7 +40,7 @@ before(async () => {
 
 const deniedMessage = '登录状态无效，请重新登录'
 
-function mockRequests({ refreshFails = false, retryFails = false } = {}) {
+function mockRequests({ refreshError, retryFails = false } = {}) {
   let refreshFlight
   harness = {
     requests: [],
@@ -56,8 +56,8 @@ function mockRequests({ refreshFails = false, retryFails = false } = {}) {
         refreshFlight ??= new Promise((resolve, reject) => {
           harness.refreshCount++
           setImmediate(() => {
-            if (refreshFails) {
-              reject(new Error('refresh denied'))
+            if (refreshError) {
+              reject(refreshError)
               return
             }
             this.token = 'fresh-token'
@@ -65,6 +65,10 @@ function mockRequests({ refreshFails = false, retryFails = false } = {}) {
           })
         }).finally(() => { refreshFlight = undefined })
         return refreshFlight
+      },
+      ExpireIdentity() {
+        this.ClearStorage()
+        harness.routes.push({ name: 'IdentityCallback' })
       },
       async ClearStorage() {
         harness.clearCount++
@@ -103,16 +107,6 @@ function mockRequests({ refreshFails = false, retryFails = false } = {}) {
   })
 }
 
-function assertAuthDialog() {
-  assert.equal(harness.events.length, 1)
-  const [{ event, data }] = harness.events
-  assert.equal(event, 'show-error')
-  assert.equal(data.code, '401')
-  assert.equal(data.message, deniedMessage)
-  data.fn()
-  assert.deepEqual(harness.routes, [{ name: 'Login', replace: true }])
-}
-
 test('retries a POST with renewed credentials and keeps its body, params and caller headers', async () => {
   const request = mockRequests()
   const url = '/authority/setRoleUsers'
@@ -147,21 +141,77 @@ test('retries concurrent 401 responses after the shared renewal', async () => {
   assert.deepEqual(harness.events, [])
 })
 
-test('shows the login error when renewal fails without retrying the request', async () => {
-  const request = mockRequests({ refreshFails: true })
+for (const status of [401, 409]) {
+  test(`rejected session (${status}) leaves the protected page once without a dialog`, async () => {
+    const request = mockRequests({ refreshError: new AxiosError('denied', 'ERR_BAD_REQUEST', {}, null, { status }) })
+    await Promise.all([assert.rejects(request()), assert.rejects(request('/user/getUserInfo'))])
+    assert.equal(harness.refreshCount, 1)
+    assert.equal(harness.requests.length, 2)
+    assert.equal(harness.clearCount, 1)
+    assert.deepEqual(harness.routes, [{ name: 'IdentityCallback' }])
+    assert.deepEqual(harness.events, [])
+  })
+}
 
-  await assert.rejects(request(), { status: 401 })
-  assert.equal(harness.refreshCount, 1)
-  assert.equal(harness.requests.length, 1)
-  assert.equal(harness.clearCount, 1)
-  assertAuthDialog()
-})
+for (const status of [undefined, 429, 503]) {
+  test(`transient renewal failure (${status ?? 'timeout'}) keeps the session without a dialog or replay`, async () => {
+    const refreshError = new AxiosError('unavailable', 'ERR_NETWORK', {}, null, status && { status })
+    const request = mockRequests({ refreshError })
+    await assert.rejects(request('/save', { method: 'post' }), refreshError)
+    assert.equal(harness.refreshCount, 1)
+    assert.equal(harness.requests.length, 1)
+    assert.equal(harness.clearCount, 0)
+    assert.deepEqual(harness.routes, [])
+    assert.deepEqual(harness.events, [])
+  })
+}
 
-test('shows the login error after the renewed request also returns 401', async () => {
+test('a renewed request returning 401 ends the session without a dialog or another retry', async () => {
   const request = mockRequests({ retryFails: true })
-
   await assert.rejects(request(), { status: 401 })
   assert.equal(harness.refreshCount, 1)
   assert.deepEqual(harness.requests.map((request) => request.token), ['expired-token', 'fresh-token'])
-  assertAuthDialog()
+  assert.deepEqual(harness.routes, [{ name: 'IdentityCallback' }])
+  assert.deepEqual(harness.events, [])
+})
+
+test('a legacy token rejection goes directly to login', async () => {
+  const request = mockRequests()
+  harness.user.identityMode = false
+  await assert.rejects(request(), { status: 401 })
+  assert.equal(harness.refreshCount, 0)
+  assert.equal(harness.clearCount, 1)
+  assert.deepEqual(harness.routes, [{ name: 'Login' }])
+  assert.deepEqual(harness.events, [])
+})
+
+test('a silent identity probe cannot trigger another refresh or redirect', async () => {
+  const request = mockRequests()
+  await assert.rejects(request('/admin/auth/refresh', { skipIdentityRefresh: true, quietError: true }), { status: 401 })
+  assert.equal(harness.refreshCount, 0)
+  assert.equal(harness.clearCount, 0)
+  assert.deepEqual(harness.events, [])
+  assert.deepEqual(harness.routes, [])
+})
+
+test('a delayed rejection for an older retry leaves the current session intact', async () => {
+  const request = mockRequests()
+  harness.user.token = 'newer-token'
+  await assert.rejects(request('/user/getUserInfo', { _identityRetry: true, headers: { 'x-token': 'old-token' } }), { status: 401 })
+  assert.equal(harness.clearCount, 0)
+  assert.deepEqual(harness.events, [])
+  assert.deepEqual(harness.routes, [])
+})
+
+test('errors unrelated to login still reach the error dialog', async () => {
+  mockRequests()
+  await assert.rejects(service('/example', {
+    baseURL: '/api',
+    donNotShowLoading: true,
+    adapter: async config => {
+      throw new AxiosError('failed', 'ERR_BAD_RESPONSE', config, null, { status: 500 })
+    }
+  }), { status: 500 })
+  assert.equal(harness.events.length, 1)
+  assert.equal(harness.events[0].data.code, 500)
 })

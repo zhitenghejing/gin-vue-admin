@@ -25,7 +25,7 @@ export function siteImpact(prior, values, grants) {
   const ids = (list) => [...(list ?? [])].sort().join(',')
   if (ids(prior.approvedGroupIds) !== ids(values.approvedGroupIds)) {
     const describe = (list) => list?.length ? list.join('、') : '全部已同步组'
-    return '原范围「' + describe(prior.approvedGroupIds) + '」，新范围「' + describe(values.approvedGroupIds) + '」。修改批准范围会撤销旧版 Web、小程序和告警通知授权，夜莺本地分配的 Web 授权保留。' +
+    return '原范围「' + describe(prior.approvedGroupIds) + '」，新范围「' + describe(values.approvedGroupIds) + '」。修改批准范围会撤销按业务组授权的 Web、小程序和告警通知权限，夜莺本地分配的 Web 授权保留。' +
       impactSummary(affected.filter((grant) => grant.webScope !== 'site-local'))
   }
   return ''
@@ -51,11 +51,23 @@ export function grantPeriod(row, now) {
   return { tone: 'success', label: '期限内' }
 }
 
-export function grantAccess(row, site, stale) {
+export function useLocalWebScope(form, person, ready) {
+  if (form.target === 'customer' || form.channel !== 'web' || person?.kind !== 'engineer') return false
+  return Boolean(form.webScope === 'site-local' || form.convertToLocal || (!form.id && ready))
+}
+
+export function grantAccess(row, site, stale, person) {
   if (stale || !site) return '状态未知，请刷新'
   if (!site.healthy) return '同步离线'
   if (row.mappingFailed) return '夜莺账号关联失败'
   if (row.channel === 'web' && !site.gatewayHealthy) return '网关未就绪'
+  if (row.channel === 'web' && person?.kind === 'employee') {
+    if (site.scopeReviewRequired) return '业务组待复核'
+    if (row.webScope === 'site-local') return '需改为中控业务组'
+    if (row.accessState === 'syncing' && site.version && site.readyVersion === site.version) {
+      return '名册已收，权限未就绪'
+    }
+  }
   const states = { disabled: '渠道未启用', offline: '同步离线', 'mapping-error': '账号关联失败', gateway: '网关未就绪', syncing: '待同步', scope: '范围待核对', synced: '已同步' }
   return states[row.accessState] ?? (row.synced ? '已同步' : '待同步')
 }

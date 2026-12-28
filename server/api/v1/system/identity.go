@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 type IdentityApi struct{}
 
 const identityRefreshCookie = "gva_identity_refresh"
+const identityReauthCookie = "gva_identity_reauth"
 const identityBrowserCookiePrefix = "gva_oidc_browser_"
 
 func identityBrowserCookieName(state string) string {
@@ -106,6 +108,7 @@ func (*IdentityApi) IdentityOptions(c *gin.Context) {
 // IdentityLogin starts a browser-bound authorization-code transaction.
 // @Tags Identity
 // @Summary 跳转 Keycloak 登录
+// @Param reauth query string false "空闲退出后传 1，重新验证本人身份"
 // @Success 302 {string} string "重定向到 Keycloak；设置浏览器事务 Cookie"
 // @Failure 503 {object} response.Response
 // @Router /admin/auth/login [get]
@@ -116,6 +119,9 @@ func (*IdentityApi) IdentityLogin(c *gin.Context) {
 	callback, parseErr := url.Parse(cfg.RedirectURL)
 	if cfg.Enabled && parseErr == nil && callback.User == nil && callback.Host != "" && callback.Host != c.Request.Host && callback.RawQuery == "" && callback.Fragment == "" && strings.HasSuffix(callback.Path, "/callback") && (callback.Scheme == "https" || callback.Scheme == "http" && cfg.AllowsHTTPHost(callback.Hostname())) {
 		callback.Path = strings.TrimSuffix(callback.Path, "/callback") + "/login"
+		if c.Query("reauth") == "1" {
+			callback.RawQuery = "reauth=1"
+		}
 		c.Header("Cache-Control", "no-store")
 		c.Redirect(http.StatusFound, callback.String())
 		return
@@ -125,7 +131,8 @@ func (*IdentityApi) IdentityLogin(c *gin.Context) {
 		identityNavigationFailure(c, err)
 		return
 	}
-	target, state, browser, err := r.BeginLogin(c.Request.Context())
+	reauth, _ := c.Cookie(identityReauthCookie)
+	target, state, browser, err := r.BeginLogin(c.Request.Context(), reauth == "1" || c.Query("reauth") == "1")
 	if err != nil {
 		identityNavigationFailure(c, err)
 		return
@@ -166,6 +173,7 @@ func (*IdentityApi) IdentityCallback(c *gin.Context) {
 		return
 	}
 	identityCookie(c, identityRefreshCookie, login.RefreshToken, int((8 * time.Hour).Seconds()))
+	identityCookie(c, identityReauthCookie, "", -1)
 	c.Redirect(http.StatusFound, global.GVA_CONFIG.Identity.FrontendURL)
 }
 
@@ -173,8 +181,12 @@ func (*IdentityApi) IdentityCallback(c *gin.Context) {
 // @Tags Identity
 // @Summary 后台刷新登录态
 // @Param Origin header string true "配置的前端 Origin"
+// @Param X-Session-ID header string false "已登录标签页所属会话"
+// @Param X-Activity-Age-Ms header int false "最近一次用户操作距今的毫秒数，仅上报操作时携带，须同时提供会话 ID"
 // @Success 200 {object} response.Response{data=result.IdentityLogin}
+// @Failure 400 {object} response.Response
 // @Failure 401 {object} response.Response
+// @Failure 409 {object} response.Response
 // @Failure 503 {object} response.Response
 // @Router /admin/auth/refresh [post]
 func (*IdentityApi) IdentityRefresh(c *gin.Context) {
@@ -187,10 +199,25 @@ func (*IdentityApi) IdentityRefresh(c *gin.Context) {
 		identityFailure(c, err)
 		return
 	}
+	sid := c.GetHeader("X-Session-ID")
+	var activityAge *time.Duration
+	if value := c.GetHeader("X-Activity-Age-Ms"); value != "" {
+		ms, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || sid == "" || ms < 0 || ms >= services.ConsoleIdleTimeout.Milliseconds() {
+			c.JSON(http.StatusBadRequest, response.Response{Code: response.ERROR, Msg: "操作时间或会话标识无效"})
+			return
+		}
+		age := time.Duration(ms) * time.Millisecond
+		activityAge = &age
+	}
 	cookie, _ := c.Cookie(identityRefreshCookie)
-	login, err := r.Refresh(c.Request.Context(), cookie, "admin")
+	login, err := r.RefreshSession(c.Request.Context(), cookie, "admin", sid, activityAge)
 	if err != nil {
 		if errors.Is(err, services.ErrIdentityDenied) {
+			if cookie != "" {
+				// Background requests may have kept the shared SSO session alive.
+				identityCookie(c, identityReauthCookie, "1", 8*60*60)
+			}
 			identityCookie(c, identityRefreshCookie, "", -1)
 		}
 		identityFailure(c, err)

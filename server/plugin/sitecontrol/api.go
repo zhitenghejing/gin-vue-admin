@@ -19,6 +19,10 @@ import (
 	"gorm.io/gorm"
 )
 
+func alertPublicOrigin() string {
+	return configuredOrigin("GVA_SITE_ALERT_PUBLIC_ORIGIN", enrollmentOrigin(global.GVA_CONFIG.Identity.RedirectURL))
+}
+
 type API struct {
 	cleanupWake chan struct{}
 	service     Service
@@ -144,7 +148,7 @@ func (a API) overview(c *gin.Context) {
 	}
 	data := Overview{
 		AlertVPNOrigin:      alertOrigin,
-		AlertPublicOrigin:   configuredOrigin("GVA_SITE_ALERT_PUBLIC_ORIGIN", enrollmentOrigin(global.GVA_CONFIG.Identity.RedirectURL)),
+		AlertPublicOrigin:   alertPublicOrigin(),
 		AlertVPNEnabled:     alertBind != "",
 		AutoConnect:         a.service.automation != nil,
 		CertificateIssuance: a.certIssuer.available(),

@@ -7,9 +7,13 @@ export const getIdentityOptions = () => service({
   url: '/admin/auth/options', method: 'get', donNotShowLoading: true,
   skipIdentityRefresh: true, quietAuth: true, timeout: IDENTITY_REQUEST_TIMEOUT
 })
-export const refreshIdentity = () => service({
+export const refreshIdentity = (sessionId, activityAge) => service({
   url: '/admin/auth/refresh', method: 'post', donNotShowLoading: true,
-  skipIdentityRefresh: true, quietAuth: true, timeout: IDENTITY_REQUEST_TIMEOUT
+  headers: {
+    'X-Session-ID': sessionId,
+    'X-Activity-Age-Ms': activityAge
+  },
+  skipIdentityRefresh: true, quietError: true, timeout: IDENTITY_REQUEST_TIMEOUT
 })
 export const logoutIdentity = () => service({
   url: '/admin/auth/logout', method: 'post', quietAuth: true

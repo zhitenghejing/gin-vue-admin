@@ -357,10 +357,11 @@ func TestIdentityOIDCAndSignedLogout(t *testing.T) {
 	user := model.SysUser{Username: "admin", UUID: uuid.New(), Enable: 1, AuthorityId: 17, Authority: role, Authorities: []model.SysAuthority{role}}
 	require.NoError(t, r.db.Create(&user).Error)
 	require.NoError(t, r.BindAdmin(ctx, user.ID, "admin-subject"))
-	target, state, browser, err := r.BeginLogin(ctx)
+	target, state, browser, err := r.BeginLogin(ctx, false)
 	require.NoError(t, err)
 	u, err := url.Parse(target)
 	require.NoError(t, err)
+	require.Empty(t, u.Query().Get("prompt"))
 	nonce = u.Query().Get("nonce")
 	challenge = u.Query().Get("code_challenge")
 	require.Equal(t, state, u.Query().Get("state"))
@@ -394,10 +395,11 @@ func TestIdentityOIDCAndSignedLogout(t *testing.T) {
 	require.NoError(t, r.InitLoginRole(ctx))
 	subject = "first-login-subject"
 	d.users[subject] = directoryUser{ID: subject, Username: "kc-first-login", Enabled: true}
-	target, state, browser, err = r.BeginLogin(ctx)
+	target, state, browser, err = r.BeginLogin(ctx, true)
 	require.NoError(t, err)
 	u, err = url.Parse(target)
 	require.NoError(t, err)
+	require.Equal(t, "login", u.Query().Get("prompt"))
 	nonce = u.Query().Get("nonce")
 	challenge = u.Query().Get("code_challenge")
 	firstLogin, err := r.CompleteLogin(ctx, state, browser, "valid-code")
@@ -508,4 +510,53 @@ func TestIdentityIssuerHostnameMigration(t *testing.T) {
 	_, _, err = r.Validate(ctx, login.Token, "admin")
 	require.ErrorIs(t, err, ErrIdentityDenied)
 	require.ErrorIs(t, r.RebindIssuer(ctx, "https://old.example/realms/different"), ErrIdentityDenied)
+}
+
+func TestConsoleIdleDeadlineAndActivity(t *testing.T) {
+	r, d := newIdentityTestRuntime(t)
+	ctx := t.Context()
+	login, err := testAdminLogin(t, r, d, "console-idle")
+	require.NoError(t, err)
+	require.NotEmpty(t, login.SessionID)
+	require.InDelta(t, ConsoleIdleTimeout.Milliseconds(), login.IdleRemainingMS, 2000)
+	require.InDelta(t, (8 * time.Hour).Milliseconds(), login.SessionRemainingMS, 2000)
+	var session model.AuthSession
+	read := func() time.Time {
+		require.NoError(t, r.db.First(&session, "id = ?", login.SessionID).Error)
+		return session.ExpiresAt
+	}
+	initial := read()
+	require.Equal(t, 30*time.Minute, initial.Sub(session.CreatedAt))
+	// Simulate polling near the deadline, including access token rotation.
+	almost := time.Now().Add(90 * time.Second)
+	require.NoError(t, r.db.Model(&session).Update("expires_at", almost).Error)
+	next, err := r.Refresh(ctx, login.RefreshToken, "admin")
+	require.NoError(t, err)
+	require.True(t, almost.Equal(read()))
+	require.LessOrEqual(t, next.ExpiresAt, almost.UnixMilli())
+	_, _, err = r.Validate(ctx, next.Token, "admin")
+	require.NoError(t, err)
+	require.True(t, almost.Equal(read()))
+	age := 12 * time.Second
+	_, err = r.RefreshSession(ctx, next.RefreshToken, "admin", "other-tab", &age)
+	require.ErrorIs(t, err, ErrIdentityRefreshBusy)
+	_, err = r.RefreshSession(ctx, next.RefreshToken, "admin", "", &age)
+	require.ErrorIs(t, err, ErrIdentityDenied)
+	active, err := r.RefreshSession(ctx, next.RefreshToken, "admin", login.SessionID, &age)
+	require.NoError(t, err)
+	renewed := read()
+	require.WithinDuration(t, time.Now().Add(ConsoleIdleTimeout-age), renewed, time.Second)
+	var grant model.AuthRefreshGrant
+	require.NoError(t, r.db.First(&grant, "digest = ?", digest(active.RefreshToken)).Error)
+	require.True(t, renewed.Equal(grant.ExpiresAt))
+	// A delayed report cannot shorten the deadline or push it beyond eight hours.
+	stale := time.Minute
+	require.Equal(t, renewed, consoleDeadline(session, time.Now(), &stale))
+	session.CreatedAt = time.Now().Add(-8*time.Hour + time.Minute)
+	require.Equal(t, session.CreatedAt.Add(8*time.Hour), consoleDeadline(session, time.Now(), &age))
+	require.NoError(t, r.db.Model(&session).Update("expires_at", time.Now().Add(-time.Millisecond)).Error)
+	_, err = r.RefreshSession(ctx, active.RefreshToken, "admin", login.SessionID, &age)
+	require.ErrorIs(t, err, ErrIdentityDenied)
+	_, _, err = r.Validate(ctx, active.Token, "admin")
+	require.ErrorIs(t, err, ErrIdentityDenied)
 }

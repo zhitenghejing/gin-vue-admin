@@ -30,6 +30,17 @@ class TestPreview(unittest.TestCase):
         return {'root': str(preview.ROOT), 'buildId': build, 'runtime': str(runtime),
                 'binary': str(runtime / 'server'), 'url': 'http://127.0.0.1:43210'}
 
+    def test_call123_ignores_legacy_preview_switch(self):
+        cfg = preview.directory() / 'oncall-preview.json'
+        self.assertNotIn('GVA_ONCALL_CONFIG', preview.oncall_environment(preview.directory()))
+        cfg.write_text('{"provider":"call123-preview"}')
+        self.assertNotIn('GVA_ONCALL_CONFIG', preview.oncall_environment(preview.directory()))
+        template = preview.directory() / 'oncall-customer-template.sealed'
+        template.write_text('sealed')
+        self.assertEqual(str(template), preview.oncall_environment(preview.directory())['GVA_ONCALL_TEMPLATE'])
+        cfg.unlink()
+        self.assertEqual({'GVA_ONCALL_TEMPLATE': str(template)}, preview.oncall_environment(preview.directory()))
+
     def test_worktrees_have_different_directories(self):
         first = preview.directory()
         with patch.object(preview, 'ROOT', self.root / 'other-source'):

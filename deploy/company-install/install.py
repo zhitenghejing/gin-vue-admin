@@ -229,6 +229,35 @@ def write_nginx(values, state, cidrs):
     {proxy}
   }}
 '''
+    callback = '''location = /oncall123/callback/companyPhone!notice.act {
+      limit_except GET { deny all; }
+      allow all;
+      proxy_pass $gva;
+    }'''
+    alert_server = ''
+    console_callback = callback
+    if values.get('GVA_SITE_ALERT_PUBLIC_ORIGIN'):
+        alerts = https(values['GVA_SITE_ALERT_PUBLIC_ORIGIN'])
+        if str(alerts.port or 443) != port or alerts.hostname == values.get('KC_HOST'):
+            raise ValueError('公网报警入口须使用中控 HTTPS 端口，且不能与认证域名相同')
+        if alerts.hostname != values['GVA_HOST']:
+            console_callback = 'location = /oncall123/callback/companyPhone!notice.act { return 404; }'
+            alert_server = f'''
+  server {{
+    listen {port} ssl;
+    server_name {alerts.hostname};
+    ssl_certificate /run/company-tls/gva.crt;
+    ssl_certificate_key /run/company-tls/gva.key;
+    set $gva http://gva:8888;
+    {callback}
+    location = /api/site-control/alerts/ingest {{
+      limit_except POST {{ deny all; }}
+      proxy_pass $gva;
+    }}
+    location / {{ return 404; }}
+    {proxy}
+  }}
+'''
     config = f'''worker_processes auto;
 events {{ worker_connections 1024; }}
 http {{
@@ -252,6 +281,7 @@ http {{
     deny all;
     set $gva http://gva:8888;
     location ^~ /api/init/ {{ return 404; }}
+    {console_callback}
     location = /api/admin/auth/backchannel-logout {{
       limit_except POST {{ deny all; }}
       allow all;
@@ -261,6 +291,7 @@ http {{
     {proxy}
   }}
   {auth_server}
+  {alert_server}
 }}
 '''
     path = state / 'edge/nginx.conf'

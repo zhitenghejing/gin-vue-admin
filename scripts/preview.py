@@ -249,6 +249,15 @@ def site_control_environment(identity):
     return env
 
 
+def oncall_environment(home):
+    # All deployments use the customer gateway saved in the policy.
+    env = {}
+    template = home / 'oncall-customer-template.sealed'
+    if template.is_file():
+        env['GVA_ONCALL_TEMPLATE'] = str(template)
+    return env
+
+
 def spawn(record):
     log_path = directory() / 'server.log'
     with open(log_path, 'ab', opener=lambda p, flags: os.open(p, flags, 0o600)) as log:
@@ -261,7 +270,7 @@ def spawn(record):
                                         'GVA_PREVIEW_DATA_DIR': str(directory() / 'data'),
                                         'GVA_PREVIEW_PORT': str(urlsplit(record['url']).port),
                                         'GVA_IDENTITY_HTTP_PROXY': identity.get('httpsProxy') or '',
-                                        **site_control_environment(identity)})
+                                        **site_control_environment(identity), **oncall_environment(directory())})
     record['pid'] = process.pid
     record['processStart'] = process_start(process.pid)
     save(record)  # Keep ownership metadata even if startup fails.

@@ -209,28 +209,36 @@ service.interceptors.response.use(
     if (error.response.status === 401) {
       const userStore = useUserStore()
       const config = error.config
-      if (userStore.identityMode && !config.skipIdentityRefresh && !config._identityRetry) {
-        config._identityRetry = true
-        try {
-          await userStore.RefreshIdentity()
-          config.headers.set('x-token', userStore.token, true)
-          config.headers.set('x-user-id', userStore.userInfo.ID, true)
-          return service(config)
-        } catch {
+      if (config.skipIdentityRefresh || !userStore.token) return Promise.reject(error)
+      if (!userStore.identityMode) {
+        if (!config.quietAuth && config.headers.get('x-token') === userStore.token) {
           await userStore.ClearStorage()
+          await router.replace({ name: 'Login' })
         }
+        return Promise.reject(error)
       }
-      if (config.quietAuth) return Promise.reject(error)
-      emitter.emit('show-error', {
-        code: '401',
-        message: getErrorMessage(error),
-        fn: () => {
-          const userStore = useUserStore()
-          userStore.ClearStorage()
-          router.push({ name: 'Login', replace: true })
+      if (config._identityRetry) {
+        // A late 401 from an older token must not end a newer session.
+        if (!config.quietAuth && config.headers.get('x-token') === userStore.token) {
+          userStore.ExpireIdentity()
         }
-      })
-      return Promise.reject(error)
+        return Promise.reject(error)
+      }
+
+      config._identityRetry = true
+      try {
+        await userStore.RefreshIdentity()
+      } catch (refreshError) {
+        // RefreshIdentity has already retried concurrent cookie rotation (409).
+        // Keep the current page and credentials on transient transport failures.
+        if (!config.quietAuth && userStore.token && [401, 409].includes(refreshError.response?.status)) {
+          userStore.ExpireIdentity()
+        }
+        return Promise.reject(refreshError)
+      }
+      config.headers.set('x-token', userStore.token, true)
+      config.headers.set('x-user-id', userStore.userInfo.ID, true)
+      return service(config)
     }
 
     if (error.config?.quietAuth) return Promise.reject(error)

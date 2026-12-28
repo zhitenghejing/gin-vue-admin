@@ -7,6 +7,7 @@ import (
 	"github.com/flipped-aurora/gin-vue-admin/server/docs"
 	"github.com/flipped-aurora/gin-vue-admin/server/global"
 	"github.com/flipped-aurora/gin-vue-admin/server/middleware"
+	"github.com/flipped-aurora/gin-vue-admin/server/plugin/sitecontrol"
 	"github.com/flipped-aurora/gin-vue-admin/server/router"
 	"github.com/gin-gonic/gin"
 	swaggerFiles "github.com/swaggo/files"
@@ -39,9 +40,11 @@ func Routers() *gin.Engine {
 	Router.Use(middleware.GinRecovery(true))
 	if gin.Mode() == gin.DebugMode {
 		prefix := global.GVA_CONFIG.System.RouterPrefix
-		Router.Use(gin.LoggerWithConfig(gin.LoggerConfig{SkipPaths: []string{
-			prefix + "/admin/auth/callback", prefix + "/site-wechat/bind/callback", prefix + "/site-official/callback",
-		}}))
+		Router.Use(gin.LoggerWithConfig(gin.LoggerConfig{
+			Skip: func(c *gin.Context) bool { return sitecontrol.IsCall123CallbackPath(c.Request.URL.Path) },
+			SkipPaths: []string{
+				prefix + "/admin/auth/callback", prefix + "/site-wechat/bind/callback", prefix + "/site-official/callback",
+			}}))
 	}
 
 	systemRouter := router.RouterGroupApp.System

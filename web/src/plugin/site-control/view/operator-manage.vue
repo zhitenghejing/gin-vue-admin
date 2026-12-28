@@ -215,7 +215,7 @@
             </template>
           </el-table-column>
           <el-table-column label="渠道同步" min-width="150">
-            <template #default="{ row }">{{ row.active && Date.parse(row.endsAt) > now ? grantAccess(row, sitesById.get(row.siteId), overviewStale) : '—' }}</template>
+            <template #default="{ row }">{{ row.active && Date.parse(row.endsAt) > now ? grantAccess(row, sitesById.get(row.siteId), overviewStale, peopleById.get(row.personId)) : '—' }}</template>
           </el-table-column>
           <el-table-column label="操作" width="220">
             <template #default="{ row }">
@@ -276,12 +276,12 @@
           <el-form-item v-else label="固定 HTTPS 远程地址" required><el-input v-model.trim="form.remoteOrigin" placeholder="https://site.example.com" /></el-form-item>
           <el-form-item label="院方线下约定" required><el-input v-model.trim="form.consent" type="textarea" :rows="3" maxlength="1024" placeholder="填写院方已确认的接入用途、授权人员和允许访问的范围" /></el-form-item>
           <el-alert v-if="form.scopeReviewRequired" type="warning" :closable="false" title="重新配对后原批准范围仅供参考。请等待同步完成，核实业务组后再确认。留空表示全部已同步组。" />
-          <el-form-item v-if="showSiteGroupControl" label="院方允许的业务组">
+          <el-form-item v-if="form.id" label="院方允许的业务组">
             <el-select v-model="form.approvedGroupIds" @change="form.confirmScope = false" multiple filterable placeholder="留空表示允许本站点当前同步的全部业务组">
               <el-option v-for="id in form.groupIds ?? []" :key="id" :value="id" :label="'业务组 #' + id" />
             </el-select>
             <div class="site-control-note site-control-note--field">
-              适用于旧版 Web、小程序和告警通知。按夜莺本地权限分配的 Web 授权不受此项影响。
+              适用于客户员工 Web、按业务组授权的工程师 Web、小程序和告警通知。按夜莺本地权限分配的 Web 授权不受此项影响。
             </div>
           </el-form-item>
           <el-checkbox v-if="form.scopeReviewRequired" v-model="form.confirmScope" :disabled="!form.healthy || !form.groupIds?.length">
@@ -312,11 +312,11 @@
             {{ nameOf('tenants', form.tenantId) }}
           </el-form-item>
           <el-form-item label="负责工程师">
-            <el-select v-model="form.adminUserIds" multiple filterable placeholder="按姓名或致慧用户名搜索" no-data-text="暂无符合派工条件的致慧账号" class="w-full">
+            <el-select v-model="form.adminUserIds" multiple filterable placeholder="按姓名或致慧用户名搜索" no-data-text="暂无已启用的致慧账号" class="w-full">
               <el-option v-for="engineer in assignmentOptions" :key="engineer.id" :value="engineer.id" :label="engineer.label" />
             </el-select>
             <div class="site-control-note site-control-note--field">
-              可选账号须已启用、绑定统一身份并开通中控准入。派工后可在站点登记并同步后开通访问授权。
+              所有已启用账号均可派工。派工后可将该账号设为客户的报警联系人，站点访问权限需另行授权。
             </div>
           </el-form-item>
         </template>
@@ -371,12 +371,14 @@
           <el-form-item label="生效与到期（本地时间）" required>
             <el-date-picker v-model="form.period" type="datetimerange" start-placeholder="生效时间" end-placeholder="到期时间" />
           </el-form-item>
-          <el-form-item v-if="form.id && form.channel === 'web' && !form.webScope && selectedSite?.localWebScopeReady" label="授权模式">
+          <el-form-item v-if="form.id && selectedGrantPerson?.kind === 'engineer' && form.channel === 'web' && !form.webScope && selectedSite?.localWebScopeReady" label="授权模式">
             <el-checkbox v-model="form.convertToLocal">改为由夜莺本地分配权限</el-checkbox>
             <div class="site-control-note site-control-note--field">
               切换后，原 Web 会话失效。工程师重新进入后使用夜莺本地分配的角色与业务组权限。
             </div>
           </el-form-item>
+          <el-alert v-if="repairEmployeeScope" type="warning" :closable="false"
+            title="客户员工无法使用工程师的本地分配模式。请核对站点批准范围，勾选更新业务组后再保存。" />
           <el-form-item v-if="form.id && !localWebGrant" label="业务组范围">
             <el-checkbox v-model="form.updateScope">更新为站点当前批准的全部业务组</el-checkbox>
           </el-form-item>
@@ -395,8 +397,9 @@
           />
           <el-alert
             v-else-if="form.channel === 'web'"
-            :title="'旧版 Web 授权 · ' + grantGroups.length + ' 个业务组'"
-            :description="'旧版 Web 授权按中控登记范围限制访问。获准业务组 ' + (grantGroups.join('、') || '尚未同步')"
+            :title="'中控 Web 授权 · ' + grantGroups.length + ' 个业务组'"
+            :description="'获准业务组 ' + (grantGroups.join('、') || '尚未同步') +
+              (selectedGrantPerson?.kind === 'employee' || form.target === 'customer' ? '。新员工请先在站点完成统一登录，并核对夜莺团队与业务组权限。' : '')"
             type="info"
             :closable="false"
           />
@@ -435,7 +438,7 @@ import SiteVPNDialog from './site-vpn-dialog.vue'
 import SiteWechatDrawer from './site-wechat-drawer.vue'
 import VPNHub from './vpn-hub.vue'
 import { useWechatBindings } from './wechat-bindings.js'
-import { batchPlan, grantAccess, grantPeriod, impactSummary, siteImpact } from './access-review.js'
+import { useLocalWebScope, batchPlan, grantAccess, grantPeriod, impactSummary, siteImpact } from './access-review.js'
 import { useEmployeeStatus } from './employee-status.js'
 import { grantChannelProblem, siteAccessState, siteEnrollment, siteInput, siteProblem } from './site-onboarding.js'
 import './site-control.scss'
@@ -488,6 +491,7 @@ const vpnHub = ref(null)
 const sitesById = computed(() => new Map(records.value.sites.map((site) => [site.id, site])))
 const peopleCustomer = ref('')
 const showDeletedGrants = ref(false)
+const peopleById = computed(() => new Map(records.value.people.map((p) => [p.id, p])))
 const visibleGrants = computed(() => records.value.grants.filter((grant) => grant.active || showDeletedGrants.value))
 const autoConnect = ref(false)
 const certificateIssuance = ref(false)
@@ -581,20 +585,14 @@ const assignmentChanged = computed(() => {
   return adminUserIds.length !== expectedAdminUserIds.length || adminUserIds.some((id) => !expectedAdminUserIds.includes(id))
 })
 const selectedSite = computed(() => records.value.sites.find((site) => site.id === form.value.siteId))
-const showSiteGroupControl = computed(() => Boolean(form.value.id && (
-  form.value.scopeReviewRequired || !form.value.localWebScopeReady || form.value.mobileEnabled || form.value.notifyEnabled ||
-  records.value.grants.some((grant) => grant.siteId === form.value.id && grant.webScope !== SITE_LOCAL_WEB_SCOPE)
-)))
-const localWebGrant = computed(() => form.value.channel === 'web' && (
-  form.value.webScope === SITE_LOCAL_WEB_SCOPE ||
-  form.value.convertToLocal ||
-  !form.value.id && selectedSite.value?.localWebScopeReady
-))
+const localWebGrant = computed(() => useLocalWebScope(form.value, selectedGrantPerson.value, selectedSite.value?.localWebScopeReady))
+const repairEmployeeScope = computed(() => selectedGrantPerson.value?.kind === 'employee' &&
+  form.value.channel === 'web' && form.value.webScope === SITE_LOCAL_WEB_SCOPE)
 const grantGroups = computed(() => {
   const site = selectedSite.value
   if (!site?.groupIds) return []
   const approved = site.approvedGroupIds?.length ? site.groupIds.filter((id) => site.approvedGroupIds.includes(id)) : site.groupIds
-  return form.value.id && !form.value.updateScope ? approved.filter((id) => form.value.groupIds?.includes(id)) : approved
+  return form.value.id && !form.value.updateScope && !repairEmployeeScope.value ? approved.filter((id) => form.value.groupIds?.includes(id)) : approved
 })
 const channelProblem = computed(() => grantChannelProblem(
   selectedSite.value, form.value.channel, grantGroups.value,
@@ -624,7 +622,7 @@ const existingGrant = computed(() => {
 const saveDisabled = computed(() => overviewStale.value || Boolean(existingGrant.value) ||
   (kind.value === 'grant' && form.value.target === 'customer' && !batch.value.add.length) ||
   (kind.value === 'assignment' && !assignmentChanged.value) ||
-  (kind.value === 'grant' && (loading.value || Boolean(channelProblem.value) || selfGrant.value || (Boolean(form.value.id) && !selectedGrantPerson.value) ||
+  (kind.value === 'grant' && (loading.value || Boolean(channelProblem.value) || (repairEmployeeScope.value && !form.value.updateScope) || selfGrant.value || (Boolean(form.value.id) && !selectedGrantPerson.value) ||
     (localWebGrant.value && !selectedSite.value?.localWebScopeReady))))
 
 function keepEligiblePerson() {
@@ -953,7 +951,8 @@ async function submit() {
     values.expectedGroups = localWebGrant.value ? [] : grantGroups.value
     Object.assign(values, { startsAt: start.toISOString(), endsAt: end.toISOString() })
     if (values.id) Object.assign(values, { grantId: values.id, expectedVersion: values.version })
-    if (localWebGrant.value) Object.assign(values, { webScope: SITE_LOCAL_WEB_SCOPE, updateScope: false })
+    values.webScope = localWebGrant.value ? SITE_LOCAL_WEB_SCOPE : ''
+    if (localWebGrant.value) values.updateScope = false
     delete values.period
   }
   if (['person', 'localPerson'].includes(action) && !values.tenantId) {
@@ -1003,7 +1002,7 @@ async function submit() {
       const removed = records.value.assignments.filter((a) => a.active && a.tenantId === values.tenantId && !values.adminUserIds.includes(a.adminUserId))
       if (removed.length) {
         const affected = records.value.grants.filter((g) => sitesById.value.get(g.siteId)?.tenantId === values.tenantId && removed.some((a) => a.personId === g.personId))
-        if (!await confirmChange('结束派工：' + removed.map((a) => nameOf('people', a.personId)).join('、') + '。' + impactSummary(affected), '确认调整派工')) return
+        if (!await confirmChange('结束派工：' + removed.map((a) => eligibleEngineers.value.get(a.adminUserId)?.label || nameOf('people', a.personId)).join('、') + '。' + impactSummary(affected), '确认调整派工')) return
       }
     }
     const payload = action === 'site' ? { ...siteInput(values), expectedVersion: values.version, confirmRevocation: values.confirmRevocation, confirmScope: values.confirmScope } : Object.fromEntries(fields[action].filter((key) => values[key] !== undefined).map((key) => [key, values[key]]))

@@ -36,20 +36,39 @@ func admittedEngineers(db *gorm.DB) *gorm.DB {
 		Where("NOT EXISTS (SELECT 1 FROM site_control_people AS employee WHERE employee.kind = ? AND employee.issuer = account.issuer AND employee.subject = account.subject)", Employee)
 }
 
-func (s Service) eligibleEngineers(db *gorm.DB) *gorm.DB {
-	query := admittedEngineers(db).
-		Joins("JOIN sys_user_authority AS membership ON membership.sys_user_id = usr.id AND membership.sys_authority_authority_id = usr.authority_id").
-		Joins("JOIN sys_authorities AS company_role ON company_role.authority_id = membership.sys_authority_authority_id AND company_role.deleted_at IS NULL")
-	if s.Issuer != "" {
-		query = query.Where("account.issuer = ?", s.Issuer)
-	}
-	return query.Select("usr.id AS admin_user_id, COALESCE(NULLIF(usr.nick_name, ''), usr.username) AS name, usr.username, account.issuer, account.subject")
+const dispatchProfile = "usr.id AS admin_user_id, COALESCE(NULLIF(usr.nick_name, ''), usr.username) AS name, usr.username"
+
+// Dispatch is an operational assignment. Only access grants require a
+// verified identity, admission and permissions.
+func dispatchUsers(db *gorm.DB) *gorm.DB {
+	return db.Table("sys_users AS usr").Where("usr.enable = ? AND usr.deleted_at IS NULL", 1)
 }
 
 func (s Service) Engineers(ctx context.Context) ([]EngineerCandidate, error) {
 	candidates := []EngineerCandidate{}
-	err := s.eligibleEngineers(s.DB.WithContext(ctx)).Order("usr.username, usr.id").Scan(&candidates).Error
+	err := dispatchUsers(s.DB.WithContext(ctx)).Select(dispatchProfile).Order("usr.username, usr.id").Scan(&candidates).Error
 	return candidates, err
+}
+
+// Store the assignment by account ID even before an identity is linked.
+// Never manufacture a login identity or reuse a customer's site principal.
+func (s Service) assignmentPerson(tx *gorm.DB, userID uint) (string, error) {
+	query := companyIdentities(tx).Where("usr.id = ?", userID)
+	if s.Issuer != "" {
+		query = query.Where("account.issuer = ?", s.Issuer)
+	}
+	var linked []engineerIdentity
+	if err := query.Select(dispatchProfile + ", account.issuer, account.subject").Limit(2).Scan(&linked).Error; err != nil {
+		return "", err
+	}
+	if len(linked) != 1 {
+		return "", nil
+	}
+	person, err := ensureEngineer(tx, linked[0])
+	if errors.Is(err, ErrConflict) {
+		return "", nil
+	}
+	return person.ID, err
 }
 
 func currentEngineer(db *gorm.DB, person Person, requireAdmission bool) error {
@@ -129,7 +148,7 @@ func (s Service) SaveCustomerAssignments(ctx context.Context, actor uint, input 
 		slices.Sort(userIDs)
 		var users []identity.SysUser
 		if len(userIDs) != 0 {
-			if err := lock(tx).Select("id").Where("id IN ?", slices.Compact(userIDs)).Order("id").Find(&users).Error; err != nil {
+			if err := lock(tx).Select("id", "enable").Where("id IN ?", slices.Compact(userIDs)).Order("id").Find(&users).Error; err != nil {
 				return err
 			}
 		}
@@ -153,23 +172,23 @@ func (s Service) SaveCustomerAssignments(ctx context.Context, actor uint, input 
 			return nil
 		}
 
+		enabled := make(map[uint]bool, len(users))
+		for _, u := range users {
+			enabled[u.ID] = u.Enable == 1
+		}
 		var added []CustomerAssignment
 		for _, userID := range want {
 			if _, retained := slices.BinarySearch(current, userID); retained {
 				continue
 			}
-			var linked []engineerIdentity
-			if err := s.eligibleEngineers(tx).Where("usr.id = ?", userID).Limit(2).Scan(&linked).Error; err != nil {
-				return err
-			}
-			if len(linked) != 1 {
+			if !enabled[userID] {
 				return ErrDenied
 			}
-			person, err := ensureEngineer(tx, linked[0])
+			personID, err := s.assignmentPerson(tx, userID)
 			if err != nil {
 				return err
 			}
-			added = append(added, CustomerAssignment{TenantID: tenant.ID, AdminUserID: userID, PersonID: person.ID, Active: true})
+			added = append(added, CustomerAssignment{TenantID: tenant.ID, AdminUserID: userID, PersonID: personID, Active: true})
 		}
 
 		var site Site
@@ -186,8 +205,10 @@ func (s Service) SaveCustomerAssignments(ctx context.Context, actor uint, input 
 			if err := tx.Model(&assignment).Update("active", false).Error; err != nil {
 				return err
 			}
-			if err := revokeGrants(tx, actor, "tenant_id = ? AND person_id = ?", tenant.ID, assignment.PersonID); err != nil {
-				return err
+			if assignment.PersonID != "" {
+				if err := revokeGrants(tx, actor, "tenant_id = ? AND person_id = ?", tenant.ID, assignment.PersonID); err != nil {
+					return err
+				}
 			}
 			if err := recordAudit(tx, Audit{ActorID: actor, Action: "assignment.end", TenantID: tenant.ID, SiteID: site.ID, PersonID: assignment.PersonID}); err != nil {
 				return err

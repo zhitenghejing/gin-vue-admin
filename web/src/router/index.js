@@ -34,7 +34,8 @@ const routes = [
   },
   {
     path: '/layout/site-control/alerts',
-    redirect: '/layout/alerts'
+    alias: '/layout/alerts',
+    redirect: '/layout/notifications/history'
   },
   {
     path: '/:catchAll(.*)',

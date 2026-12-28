@@ -30,6 +30,11 @@ import (
 
 const identityAdmin = "admin"
 
+const (
+	ConsoleIdleTimeout = 30 * time.Minute
+	consoleLifetime    = 8 * time.Hour
+)
+
 type IdentityService struct{}
 
 var identityRuntimeCache struct {
@@ -209,8 +214,7 @@ func (r *identityRuntime) newSession(ctx context.Context, session model.AuthSess
 	session.ID = uuid.NewString()
 	session.CreatedAt = time.Now()
 	session.IdentityCheckedAt = session.CreatedAt
-	lifetime := 8 * time.Hour
-	session.ExpiresAt = session.CreatedAt.Add(lifetime)
+	session.ExpiresAt = session.CreatedAt.Add(ConsoleIdleTimeout)
 	refresh := secret()
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&session).Error; err != nil {
@@ -240,7 +244,11 @@ func (r *identityRuntime) issue(session model.AuthSession, user any, refresh str
 	}
 	claims.RegisteredClaims = jwt.RegisteredClaims{Issuer: r.jwt.Issuer, Subject: strconv.FormatUint(uint64(session.UserID), 10), Audience: jwt.ClaimStrings{aud}, ID: uuid.NewString(), IssuedAt: jwt.NewNumericDate(now), NotBefore: jwt.NewNumericDate(now.Add(-5 * time.Second)), ExpiresAt: jwt.NewNumericDate(expiry)}
 	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(key))
-	return result.IdentityLogin{Token: token, RefreshToken: refresh, ExpiresAt: expiry.UnixMilli(), User: user}, err
+	return result.IdentityLogin{
+		Token: token, RefreshToken: refresh, ExpiresAt: expiry.UnixMilli(), User: user,
+		SessionID: session.ID, IdleRemainingMS: session.ExpiresAt.Sub(now).Milliseconds(),
+		SessionRemainingMS: session.CreatedAt.Add(consoleLifetime).Sub(now).Milliseconds(),
+	}, err
 }
 
 func (r *identityRuntime) localUser(ctx context.Context, session model.AuthSession) (any, error) {
@@ -345,6 +353,32 @@ func (r *identityRuntime) ActivateRole(ctx context.Context, sid string, role uin
 }
 
 func (r *identityRuntime) Refresh(ctx context.Context, refresh, kind string) (result.IdentityLogin, error) {
+	return r.RefreshSession(ctx, refresh, kind, "", nil)
+}
+
+// Passive token rotation (including polling) must keep the same session deadline.
+// A delayed activity report carries elapsed time, never a client-supplied expiry.
+func consoleDeadline(session model.AuthSession, now time.Time, activityAge *time.Duration) time.Time {
+	deadline := session.ExpiresAt
+	if limit := now.Add(ConsoleIdleTimeout); deadline.After(limit) {
+		// Existing sessions issued before idle tracking had an eight-hour expiry.
+		deadline = limit
+	}
+	if activityAge != nil {
+		if candidate := now.Add(ConsoleIdleTimeout - *activityAge); candidate.After(deadline) {
+			deadline = candidate
+		}
+	}
+	if absolute := session.CreatedAt.Add(consoleLifetime); deadline.After(absolute) {
+		return absolute
+	}
+	return deadline
+}
+
+func (r *identityRuntime) RefreshSession(ctx context.Context, refresh, kind, sessionID string, activityAge *time.Duration) (result.IdentityLogin, error) {
+	if activityAge != nil && (sessionID == "" || *activityAge < 0 || *activityAge >= ConsoleIdleTimeout) {
+		return result.IdentityLogin{}, ErrIdentityDenied
+	}
 	if refresh == "" || len(refresh) > 256 {
 		return result.IdentityLogin{}, ErrIdentityDenied
 	}
@@ -363,6 +397,10 @@ func (r *identityRuntime) Refresh(ctx context.Context, refresh, kind string) (re
 		if session.Kind != kind {
 			return ErrIdentityDenied
 		}
+		if sessionID != "" && sessionID != session.ID {
+			// Another tab signed in again. Leave its shared cookie untouched.
+			return ErrIdentityRefreshBusy
+		}
 		if grant.UsedAt != nil {
 			if time.Since(*grant.UsedAt) < 5*time.Second {
 				return ErrIdentityRefreshBusy
@@ -370,9 +408,11 @@ func (r *identityRuntime) Refresh(ctx context.Context, refresh, kind string) (re
 			replaySID = session.ID
 			return ErrIdentityDenied
 		}
-		if session.RevokedAt != nil || !time.Now().Before(session.ExpiresAt) || !time.Now().Before(grant.ExpiresAt) {
+		received := time.Now()
+		if session.RevokedAt != nil || !received.Before(session.ExpiresAt) || !received.Before(grant.ExpiresAt) || !received.Before(session.CreatedAt.Add(consoleLifetime)) {
 			return ErrIdentityDenied
 		}
+		deadline := consoleDeadline(session, received, activityAge)
 		// Use the same transaction so account checks cannot escape to another DB connection.
 		inner := *r
 		inner.db = tx
@@ -399,6 +439,15 @@ func (r *identityRuntime) Refresh(ctx context.Context, refresh, kind string) (re
 			return ErrIdentityDenied
 		}
 		now := time.Now()
+		if !now.Before(deadline) {
+			return ErrIdentityDenied
+		}
+		if !session.ExpiresAt.Equal(deadline) {
+			if err := tx.Model(&session).Update("expires_at", deadline).Error; err != nil {
+				return err
+			}
+			session.ExpiresAt = deadline
+		}
 		updated := tx.Model(&model.AuthRefreshGrant{}).Where("digest = ? AND used_at IS NULL", grant.Digest).Update("used_at", now)
 		if updated.Error != nil {
 			return updated.Error

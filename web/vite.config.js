@@ -44,6 +44,10 @@ export default ({ mode }) => {
       port: Number(env.VITE_CLI_PORT),
       strictPort: mode === 'identity',
       proxy: {
+        '^/oncall123/callback/companyPhone!notice[.]act(?:[?]|$)': {
+          target: `${env.VITE_BASE_PATH}:${env.VITE_SERVER_PORT}`,
+          changeOrigin: true
+        },
         // Keep browser authentication on the same reachable LAN origin.
         '/keycloak': {
           target: 'http://127.0.0.1:18080',
