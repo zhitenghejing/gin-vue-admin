@@ -109,7 +109,27 @@ func TestAutomaticGatewayCustomPublicPort(t *testing.T) {
 	require.Equal(t, u.Hostname(), a.gatewayHost(site.ID))
 }
 
+func TestBrowserSiteIsolation(t *testing.T) {
+	id := "78a4caad-a5fc-4a5c-8555-80988e073d93"
+	other := "78a4caad-a5fc-4a5c-8555-80988e073d94"
+	a := &siteAutomation{domain: "sites.example.org"}
+	a.settings.BrowserSites = map[string]browserSite{id: {Label: "hosp-a", ConsoleAuth: true}}
+	require.True(t, validBrowserSites(a.settings.BrowserSites))
+	require.Equal(t, "https://hosp-a.sites.example.org", a.browserOrigin(Site{ID: id, RemoteOrigin: "https://" + a.gatewayHost(id)}))
+	require.Equal(t, "https://"+a.gatewayHost(other), a.browserOrigin(Site{ID: other, RemoteOrigin: "https://" + a.gatewayHost(other)}))
+	require.Equal(t, "https://manual.example.org", a.browserOrigin(Site{ID: id, RemoteOrigin: "https://manual.example.org"}))
+	for _, label := range []string{"hosp-a", "UPPER", "n9e-test", "test.net", "bad/", "bad-", ""} {
+		a.settings.BrowserSites[other] = browserSite{Label: label}
+		require.False(t, validBrowserSites(a.settings.BrowserSites))
+	}
+}
+
 func TestAutomaticGatewayOnlyServesPairedHostAndReconcilesAfterRenewal(t *testing.T) {
+	t.Run("default", func(t *testing.T) { exerciseGatewayHost(t, false) })
+	t.Run("alias", func(t *testing.T) { exerciseGatewayHost(t, true) })
+}
+
+func exerciseGatewayHost(t *testing.T, alias bool) {
 	f := automaticAPI(t)
 	site := f.add(t)
 	issuer, ca := idpDiscovery(t)
@@ -127,11 +147,18 @@ func TestAutomaticGatewayOnlyServesPairedHostAndReconcilesAfterRenewal(t *testin
 	service := f.api.service
 	service.Issuer = issuer
 	manager := newGatewayManager(service, "mfa")
+	browserOrigin, expectedACR := site.RemoteOrigin, "mfa"
+	if alias {
+		manager.consoleACR = "company-password"
+		a.settings.BrowserSites = map[string]browserSite{site.ID: {Label: "hosp-a", ConsoleAuth: true}}
+		browserOrigin = "https://hosp-a." + a.domain
+		expectedACR = manager.consoleACR
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	defer manager.close()
 	require.NoError(t, manager.refresh(ctx))
-	require.Equal(t, 404, startRequest(t, manager, site.RemoteOrigin).Code)
+	require.Equal(t, 404, startRequest(t, manager, browserOrigin).Code)
 	var paired pairReply
 	f.call(t, "site-vpn/enroll", req, &paired)
 	delete(req, "code")
@@ -153,20 +180,24 @@ func TestAutomaticGatewayOnlyServesPairedHostAndReconcilesAfterRenewal(t *testin
 		}), paired.SiteAccess.IngressCaPem, paired.SiteAccess.IngressCertPem, keys["ingressCsrPem"])
 		upstream.Store(night.Listener.Addr().String())
 		require.NoError(t, manager.refresh(ctx))
-		active := manager.lookup(strings.TrimPrefix(site.RemoteOrigin, "https://"))
+		active := manager.lookup(strings.TrimPrefix(browserOrigin, "https://"))
 		require.NotNil(t, active)
 		if previous != nil {
 			require.NotEqual(t, previous.fingerprint, active.fingerprint)
 			require.Same(t, previous.server, active.server, "same-key rotation keeps the gateway's flow and session store")
 		}
 		previous = active
-		start := startRequest(t, manager, site.RemoteOrigin)
+		start := startRequest(t, manager, browserOrigin)
 		require.Equal(t, http.StatusSeeOther, start.Code)
 		redirect, err := url.Parse(start.Header().Get("Location"))
 		require.NoError(t, err)
 		require.Equal(t, "gva-site-gateway-"+site.ID, redirect.Query().Get("client_id"))
-		require.Equal(t, site.RemoteOrigin+"/access/callback", redirect.Query().Get("redirect_uri"))
-		for _, foreign := range []string{"https://foreign.example.test", site.RemoteOrigin + ".evil.test", site.RemoteOrigin + ":80"} {
+		require.Equal(t, browserOrigin+"/access/callback", redirect.Query().Get("redirect_uri"))
+		require.Equal(t, expectedACR, redirect.Query().Get("acr_values"))
+		if alias {
+			require.Equal(t, 404, startRequest(t, manager, site.RemoteOrigin).Code)
+		}
+		for _, foreign := range []string{"https://foreign.example.test", browserOrigin + ".evil.test", browserOrigin + ":80"} {
 			require.Equal(t, 404, startRequest(t, manager, foreign).Code)
 		}
 		require.Eventually(t, func() bool {
@@ -177,7 +208,7 @@ func TestAutomaticGatewayOnlyServesPairedHostAndReconcilesAfterRenewal(t *testin
 	}
 	require.NoError(t, service.DB.Model(&siteInstallation{}).Where("site_id = ?", site.ID).Update("expires_at", time.Now().UTC().Add(-time.Minute)).Error)
 	require.NoError(t, manager.refresh(ctx))
-	require.Equal(t, 404, startRequest(t, manager, site.RemoteOrigin).Code)
+	require.Equal(t, 404, startRequest(t, manager, browserOrigin).Code)
 }
 
 func TestAutomaticSetupRequiresConstrainedListenersAndMatchingCA(t *testing.T) {

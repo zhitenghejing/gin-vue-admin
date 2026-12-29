@@ -61,19 +61,20 @@ type session struct {
 // Gateway owns the independent browser OIDC session and the site transport.
 // The console remains the authority for every remote Web grant.
 type Gateway struct {
-	origin      *url.URL
-	issuer      *url.URL
-	siteID      string
-	requiredACR string
-	maxAge      time.Duration
-	signingKey  []byte
-	clock       func() time.Time
-	peerMu      sync.RWMutex
-	control     peerClient
-	night       peerClient
-	oidcClient  *http.Client
-	oauth       oauth2.Config
-	verify      func(context.Context, string) (*oidc.IDToken, error)
+	origin            *url.URL
+	nightingaleOrigin string
+	issuer            *url.URL
+	siteID            string
+	requiredACR       string
+	maxAge            time.Duration
+	signingKey        []byte
+	clock             func() time.Time
+	peerMu            sync.RWMutex
+	control           peerClient
+	night             peerClient
+	oidcClient        *http.Client
+	oauth             oauth2.Config
+	verify            func(context.Context, string) (*oidc.IDToken, error)
 
 	mu       sync.Mutex
 	flows    map[string]loginFlow

@@ -23,6 +23,15 @@
 - 院内无互联网的电脑可使用本站 HTTPS 域名和受限统一登录转发。仅在院内 DNS 将这两个域名指向连接服务的 LAN 地址，核对根证书 SHA-256 后在组织受管设备上安装。院外访问需把站点域名的公网解析指向公司侧 HTTPS 网关。[部署步骤](../../deploy/site-vpn/README.md#自动接入与独立网络空间)
 - 使用临时测试库执行 `cd server && GVA_TEST_N9E_DIR=/absolute/nightingale go test ./plugin/sitecontrol -run TestAutomaticNightingale -count=1`。该测试使用隔离的签名身份服务、临时连接服务与夜莺测试入口，验证双向 TLS、两次 OIDC 回调、授权撤销和续期。未提供夜莺工作树时测试跳过。
 
+### 为已配对的站点指定公网别名
+
+在私有自动接入配置的 `browserSites` 中，以业务站点 UUID 为键填写 `{"label":"hosp-a","consoleAuth":true}`。在 `publicDomain=access.example.org` 下，该站点的浏览器入口为 `https://hosp-a.access.example.org`。标签须为独立、不重复的小写 DNS 标签，最长 36 个字符，不能以 `n9e-` 开头。未配置的站点继续使用原入口和认证策略。
+
+1. 为别名配置 DNS、可信证书和精确的 Nginx 虚拟主机。保留 Host 和 Origin，转发至中控的 `gatewayListen`。该监听器只绑定回环地址，容器部署时需从中控网络空间接入，不能直接公开机器端口。
+2. 在 Keycloak 将本站 `gva-site-gateway-<UUID>` 的回调设为新入口加 `/access/callback`。仅当 `consoleAuth` 为真时，选择与中控相同的浏览器流程、认证等级映射、默认和最低 ACR。保持 PKCE S256 和原客户端密钥。
+3. 已配对的夜莺保留原机器域名、证书、远程客户端和兑换授权码所用的回调。仅在认证域名的反向代理将该站点原始 HTTPS 地址加 `/site/v17/callback` 的 Location 精确转发到本站新域名同一路径，保留查询串。不可用通配符跨站点替换。
+4. 重启中控并从「我的客户」进入。校验两个回调均返回同一公开域名、名册已同步且网关健康。正常登录仍要求有效派工、Web 授权和中控会话。撤销别名时同步还原网关客户端、入口和代理配置。
+
 ## 开通顺序
 
 1. 为运行环境设置致慧的 Keycloak Client、回调及管理服务账号。站点中控使用 `identity.require-company-admission: true`、与客户端浏览器流程匹配的 `identity.console-mfa-acr` 及 `GVA_SITE_CONTROL_ENABLED=true`。正式安装入口默认配置密码流程，可按部署设置启用二次认证。见[公司中控安装](../../deploy/company-install/README.md)。

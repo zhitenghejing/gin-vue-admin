@@ -240,7 +240,12 @@ func (g *Gateway) forward(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if r.Header.Get("Origin") == g.origin.String() {
-		req.Header.Set("Origin", g.origin.String())
+		// Translate only after verifying the public browser origin above.
+		origin := g.nightingaleOrigin
+		if origin == "" {
+			origin = g.origin.String()
+		}
+		req.Header.Set("Origin", origin)
 	}
 	for _, cookie := range r.Cookies() {
 		if nightCookie(cookie.Name) {

@@ -117,9 +117,13 @@ func (p *loopbackLogin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		now := time.Now()
+		acr := "mfa"
+		if q.Get("acr_values") == "company-password" {
+			acr = "company-password"
+		}
 		token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
 			"iss": p.f.op.Issuer, "sub": p.f.op.Subject, "aud": client, "azp": client,
-			"nonce": q.Get("nonce"), "acr": "mfa", "iat": now.Unix(), "auth_time": now.Unix(),
+			"nonce": q.Get("nonce"), "acr": acr, "iat": now.Unix(), "auth_time": now.Unix(),
 			"exp": now.Add(5 * time.Minute).Unix(), "preferred_username": "fixture",
 		})
 		token.Header["kid"] = "local"
