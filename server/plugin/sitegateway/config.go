@@ -37,18 +37,19 @@ type Credentials struct {
 }
 
 type Config struct {
-	SiteID         string `json:"siteId"`
-	Origin         string `json:"origin"`
-	Issuer         string `json:"issuer"`
-	OIDCRootCAFile string `json:"oidcRootCAFile"`
-	OIDCProxyURL   string `json:"oidcProxyUrl"`
-	ClientID       string `json:"clientId"`
-	ClientSecret   string `json:"clientSecret"`
-	RequiredACR    string `json:"requiredACR"`
-	MaxMFAAge      int    `json:"maxMFAAgeSeconds"`
-	SigningKey     string `json:"signingKey"`
-	Control        Peer   `json:"control"`
-	Nightingale    Peer   `json:"nightingale"`
+	SiteID            string `json:"siteId"`
+	Origin            string `json:"origin"`
+	Issuer            string `json:"issuer"`
+	OIDCRootCAFile    string `json:"oidcRootCAFile"`
+	OIDCProxyURL      string `json:"oidcProxyUrl"`
+	ClientID          string `json:"clientId"`
+	ClientSecret      string `json:"clientSecret"`
+	RequiredACR       string `json:"requiredACR"`
+	MaxMFAAge         int    `json:"maxMFAAgeSeconds"`
+	SigningKey        string `json:"signingKey"`
+	Control           Peer   `json:"control"`
+	NightingaleOrigin string `json:"-"`
+	Nightingale       Peer   `json:"nightingale"`
 }
 
 // New discovers the configured OIDC issuer and verifies all gateway inputs
@@ -104,8 +105,14 @@ func New(ctx context.Context, config Config) (*Gateway, error) {
 	if provider.Claims(&metadata) != nil || !withinIssuer(issuer, metadata.JWKSURI) {
 		return nil, errors.New("OIDC JWKS endpoint must be under the configured issuer")
 	}
+	if config.NightingaleOrigin != "" {
+		if _, err := parseHTTPS(config.NightingaleOrigin, false); err != nil {
+			return nil, fmt.Errorf("paired origin: %w", err)
+		}
+	}
 	return &Gateway{
-		origin: origin, issuer: issuer, siteID: config.SiteID, requiredACR: config.RequiredACR,
+		nightingaleOrigin: config.NightingaleOrigin,
+		origin:            origin, issuer: issuer, siteID: config.SiteID, requiredACR: config.RequiredACR,
 		maxAge: time.Duration(config.MaxMFAAge) * time.Second, signingKey: signingKey,
 		clock: time.Now, control: control, night: night, oidcClient: oidcClient,
 		oauth: oauth2.Config{

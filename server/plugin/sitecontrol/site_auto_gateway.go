@@ -19,7 +19,14 @@ import (
 	"go.uber.org/zap"
 )
 
+// Browser aliases do not change the DNS identity pinned by the paired connector.
+type browserSite struct {
+	Label       string `json:"label"`
+	ConsoleAuth bool   `json:"consoleAuth,omitempty"`
+}
+
 type automationConfig struct {
+	BrowserSites map[string]browserSite `json:"browserSites,omitempty"`
 	// Only a Nightingale process colocated with the issuer can use a loopback backchannel.
 	OIDCLoopbackByOrigin map[string]string `json:"oidcLoopbackByOrigin,omitempty"`
 	PublicDomain         string            `json:"publicDomain"`
@@ -35,11 +42,12 @@ type automationConfig struct {
 }
 
 type gatewayManager struct {
-	service Service
-	acr     string
-	reload  sync.Mutex
-	mu      sync.RWMutex
-	byHost  map[string]*managedGateway
+	service    Service
+	acr        string
+	consoleACR string
+	reload     sync.Mutex
+	mu         sync.RWMutex
+	byHost     map[string]*managedGateway
 }
 
 type managedGateway struct {
@@ -82,7 +90,7 @@ func (m *gatewayManager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (m *gatewayManager) channel(site Site, channel string) (ChannelPeer, bool) {
-	route := m.lookup(strings.TrimPrefix(site.RemoteOrigin, "https://"))
+	route := m.lookup(strings.TrimPrefix(m.service.automation.browserOrigin(site), "https://"))
 	if route == nil || route.siteID != site.ID || route.tenantID != site.TenantID || route.fingerprint != site.GatewayFingerprint {
 		return ChannelPeer{}, false
 	}
@@ -142,6 +150,7 @@ func (m *gatewayManager) refresh(ctx context.Context) error {
 			failed++
 			continue
 		}
+		host = strings.TrimPrefix(m.service.automation.browserOrigin(site), "https://")
 		prior := m.lookup(host)
 		if prior != nil && prior.fingerprint == site.GatewayFingerprint && prior.tenantID == site.TenantID {
 			next[host] = prior
@@ -218,9 +227,13 @@ func (m *gatewayManager) build(ctx context.Context, site Site, prior *managedGat
 		}
 		route.server = prior.server
 	} else {
-		route.server, err = sitegateway.New(ctx, sitegateway.Config{SiteID: site.ID, Origin: site.RemoteOrigin, Issuer: m.service.Issuer,
+		acr := m.acr
+		if a.settings.BrowserSites[site.ID].ConsoleAuth {
+			acr = m.consoleACR
+		}
+		route.server, err = sitegateway.New(ctx, sitegateway.Config{SiteID: site.ID, Origin: a.browserOrigin(site), NightingaleOrigin: site.RemoteOrigin, Issuer: m.service.Issuer,
 			OIDCRootCAFile: a.settings.OIDCRootCAFile, OIDCProxyURL: os.Getenv("GVA_IDENTITY_HTTP_PROXY"),
-			ClientID: oidc.gatewayID(), ClientSecret: secret, RequiredACR: m.acr, MaxMFAAge: 600, SigningKey: material.SigningKey, Control: control, Nightingale: night})
+			ClientID: oidc.gatewayID(), ClientSecret: secret, RequiredACR: acr, MaxMFAAge: 600, SigningKey: material.SigningKey, Control: control, Nightingale: night})
 		if err != nil {
 			return nil, err
 		}

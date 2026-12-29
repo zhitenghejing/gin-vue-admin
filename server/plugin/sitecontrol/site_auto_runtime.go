@@ -95,6 +95,9 @@ func loadSiteAutomation(file string, vpn *vpnConfig, signer *siteCertificateIssu
 	if dec.Decode(&cfg) != nil || dec.Decode(new(any)) != io.EOF {
 		return nil, errAutoDisabled
 	}
+	if !validBrowserSites(cfg.BrowserSites) {
+		return nil, errAutoDisabled
+	}
 	bind, err := netip.ParseAddrPort(cfg.GatewayListen)
 	if err != nil || !bind.Addr().IsLoopback() || bind.Port() < 1024 || !vpnHostValid(cfg.PublicDomain) || !strings.Contains(cfg.PublicDomain, ".") ||
 		len(cfg.PublicDomain) > 216 || strings.ToLower(cfg.PublicDomain) != cfg.PublicDomain || net.ParseIP(cfg.PublicDomain) != nil ||

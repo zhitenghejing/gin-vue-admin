@@ -138,8 +138,33 @@ func (a *siteAutomation) vpnForCustomer(tx *gorm.DB, actor uint, tenant Tenant) 
 	return customerVPNBinding{}, errSitePool
 }
 
+func validBrowserSites(sites map[string]browserSite) bool {
+	used := make(map[string]bool)
+	for id, entry := range sites {
+		label := entry.Label
+		if !idOK(id) || strings.ToLower(id) != id || len(label) > 36 || !vpnHostValid(label) || strings.Contains(label, ".") || strings.HasPrefix(label, "n9e-") || strings.ToLower(label) != label || used[label] {
+			return false
+		}
+		used[label] = true
+	}
+	return true
+}
+
+func (a *siteAutomation) browserOrigin(site Site) string {
+	if a != nil {
+		if entry, ok := a.settings.BrowserSites[site.ID]; ok && site.RemoteOrigin == "https://"+a.gatewayHost(site.ID) {
+			return "https://" + a.hostForLabel(entry.Label)
+		}
+	}
+	return site.RemoteOrigin
+}
+
 func (a *siteAutomation) gatewayHost(id string) string {
-	host := "n9e-" + strings.ReplaceAll(id, "-", "") + "." + a.domain
+	return a.hostForLabel("n9e-" + strings.ReplaceAll(id, "-", ""))
+}
+
+func (a *siteAutomation) hostForLabel(label string) string {
+	host := label + "." + a.domain
 	if port := a.settings.PublicPort; port != 0 && port != 443 {
 		return net.JoinHostPort(host, strconv.Itoa(int(port)))
 	}

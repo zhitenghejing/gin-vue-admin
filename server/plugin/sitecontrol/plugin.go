@@ -143,7 +143,9 @@ func (Plugin) Register(engine *gin.Engine) {
 	} else if automation != nil {
 		api.service.automation = automation
 		engine.GET(base+"/onboarding-guide", api.guide)
-		configuredGateways.Store(newGatewayManager(api.service, api.siteACR()))
+		manager := newGatewayManager(api.service, api.siteACR())
+		manager.consoleACR = global.GVA_CONFIG.Identity.ConsoleMFAACR
+		configuredGateways.Store(manager)
 	}
 	if api.portal != nil && err == nil {
 		api.registerCustomerPortal(engine)

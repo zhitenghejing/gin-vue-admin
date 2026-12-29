@@ -4,7 +4,7 @@
 
 - [客户站点与员工管理](active/customer-record-management.md)覆盖独立删除、保留审计、自动查询员工状态、简化开户、授权影响确认、批量新增、重新授权、就近解绑微信和 Keycloak 专属资源清理。
 
-- [夜莺客户站点自动接入](active/automatic-site-onboarding.md)覆盖一次性配对、同机续签、站点授权、OIDC 默认登录主题、院内受限网络登录与远程网关。
+- [夜莺客户站点自动接入](active/automatic-site-onboarding.md)覆盖一次性配对、同机续签、站点授权、OIDC 默认登录主题、院内受限网络登录、远程网关别名和按站点选择中控登录策略。
 
 - [Keycloak 集中身份管理](active/keycloak-identity.md)：共享 HTTPS Keycloak、后台统一身份、首个超级管理员、旧库角色名称升级和密码登录默认值、首次登录自动映射、失败后切换账号、令牌过期静默续期、按网页实际操作延长会话和连续空闲 30 分钟退出。
 - [V1.7 托管中控与四端访问](active/v17-site-access.md)覆盖默认管理员权限、站点证书接入、客户派工、工程师本地分配与客户员工业务组授权、授权就绪诊断、微信渠道和独立 OpenVPN 站点接入。

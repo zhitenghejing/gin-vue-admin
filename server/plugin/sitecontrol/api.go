@@ -225,6 +225,7 @@ func (a API) overview(c *gin.Context) {
 		if row, ok := installs[site.ID]; ok {
 			row.describe(site)
 			site.RemoteSSOExported = exported[[3]string{site.ID, site.LocalOrigin, site.RemoteOrigin}]
+			site.RemoteOrigin = a.service.automation.browserOrigin(*site)
 		}
 		site.LocalWebScopeReady = localWebScopeReady(*site, now)
 		sites[site.ID] = *site

@@ -80,6 +80,11 @@ func TestAutomaticNightingaleConnector(t *testing.T) {
 // Site-specific DNS, the control listener and the VPN data path are entirely
 // loopback. An empty PATH prevents the real connector from starting OpenVPN.
 func TestAutomaticNightingaleEndToEnd(t *testing.T) {
+	t.Run("original", func(t *testing.T) { runNightingaleEndToEnd(t, false) })
+	t.Run("console-alias", func(t *testing.T) { runNightingaleEndToEnd(t, true) })
+}
+
+func runNightingaleEndToEnd(t *testing.T, alias bool) {
 	dir := os.Getenv("GVA_TEST_N9E_DIR")
 	if dir == "" {
 		t.Skip("set GVA_TEST_N9E_DIR to the local Nightingale checkout")
@@ -173,6 +178,17 @@ func TestAutomaticNightingaleEndToEnd(t *testing.T) {
 		return (&net.Dialer{}).DialContext(ctx, "tcp", upstream)
 	}
 	manager := newGatewayManager(a.service, "mfa")
+	if alias {
+		settings.settings.BrowserSites = map[string]browserSite{site.ID: {Label: "hosp-a", ConsoleAuth: true}}
+		manager.consoleACR = "company-password"
+		site.RemoteOrigin = settings.browserOrigin(site)
+		id := "gva-site-gateway-" + site.ID
+		entry, ok := f.clients.Load(id)
+		require.True(t, ok)
+		client := entry.(testRegistration)
+		client.RedirectURIs = []string{site.RemoteOrigin + "/access/callback"}
+		f.clients.Store(id, client)
+	}
 	defer manager.close()
 	require.NoError(t, manager.refresh(ctx))
 	require.Eventually(t, func() bool {

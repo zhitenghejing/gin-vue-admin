@@ -282,7 +282,7 @@ func (s Service) StartLaunch(ctx context.Context, actor Actor, siteID string) (L
 		if err := tx.Create(&launch).Error; err != nil {
 			return err
 		}
-		result.URL = site.RemoteOrigin + "/access/start?" + url.Values{"launch": []string{secret}}.Encode()
+		result.URL = s.automation.browserOrigin(site) + "/access/start?" + url.Values{"launch": []string{secret}}.Encode()
 		return recordAudit(tx, Audit{ActorID: actor.ID, Action: "launch.start", SiteID: site.ID,
 			PersonID: person.ID, GrantID: grant.ID, RequestID: requestID})
 	})
